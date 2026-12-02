@@ -17,7 +17,10 @@ import pandas as pd
 from pandas.api import types as _pdt
 from enum import Enum
 from ml.clinical_units import infer_unit
-from ml.physiology_reference import load_reference_bundle, match_variable_key, get_improbability_band
+from ml.physiology_reference import (
+    load_reference_bundle, match_variable_key, get_improbability_band,
+    plausibility_band_exceeded, plausibility_flag_share,
+)
 from ml.outliers import detect_outliers
 
 
@@ -873,7 +876,8 @@ def compute_dataset_profile(
     target_col: Optional[str] = None,
     feature_cols: Optional[List[str]] = None,
     task_type: Optional[str] = None,
-    outlier_method: str = "iqr"
+    outlier_method: str = "iqr",
+    plausibility_preset: Optional[str] = None,
 ) -> DatasetProfile:
     """
     Compute a comprehensive dataset profile.
@@ -883,11 +887,15 @@ def compute_dataset_profile(
         target_col: Name of target column (optional)
         feature_cols: List of feature columns (optional, defaults to all non-target)
         task_type: 'regression' or 'classification' (optional, will infer if not provided)
-    
+        plausibility_preset: name in `ml.physiology_reference.PLAUSIBILITY_PRESETS`;
+            None is the default (Standard).
+
     Returns:
         DatasetProfile with all diagnostics
     """
     from datetime import datetime
+
+    plausibility_flag_share(plausibility_preset)  # an unknown name fails here
     
     n = len(df)
     if n == 0 or len(df.columns) == 0:
@@ -1013,7 +1021,8 @@ def compute_dataset_profile(
             improbable_low, improbable_high, improbable_unit = improbability
             converted = col_data * inferred_unit_info['conversion_factor']
             out_rate = ((converted < improbable_low) | (converted > improbable_high)).sum() / len(converted)
-            if out_rate > 0.05:
+            # The chosen preset's share (`PLAUSIBILITY_PRESETS`); was `> 0.05`.
+            if plausibility_band_exceeded(out_rate, plausibility_preset):
                 # `MISC-018`: p01–p99 is an improbability band, not a reference
                 # interval. Same fact, same register as `ml/eda_actions.py`.
                 physio_flags.append(

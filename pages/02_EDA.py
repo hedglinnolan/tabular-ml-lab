@@ -49,6 +49,10 @@ from ml.regime import (
 )
 from ml.eda_recommender import compute_dataset_signals, recommend_eda, DatasetSignals, EDARecommendation
 from ml import eda_actions
+from ml.physiology_reference import (
+    PLAUSIBILITY_PRESETS, DEFAULT_PLAUSIBILITY_PRESET, PLAUSIBILITY_PRESET_KEY,
+    plausibility_preset_help, plausibility_preset_label,
+)
 from ml.plot_narrative import (
     narrative_eda_influence,
     narrative_eda_normality,
@@ -267,11 +271,22 @@ entity_id_final = cohort_structure_detection.entity_id_final
 regime = detect_regime(df, feature_cols, target_col)
 ledger = get_ledger()
 
+# The plausibility flag setting. Held under a key no widget
+# owns, so it survives a page switch; the control further down claims it.
+# A stored name the presets do not know (an old save file) reads as the
+# default and is rewritten, so the control shows the value in use.
+_plausibility_preset = st.session_state.get(PLAUSIBILITY_PRESET_KEY) or DEFAULT_PLAUSIBILITY_PRESET
+if _plausibility_preset not in PLAUSIBILITY_PRESETS:
+    _plausibility_preset = DEFAULT_PLAUSIBILITY_PRESET
+st.session_state[PLAUSIBILITY_PRESET_KEY] = _plausibility_preset
+
 # Dataset profile (cached)
 @st.cache_data(show_spinner="Profiling dataset structure (one-time per dataset)…")
-def _compute_profile(_df, target, features, task_type, outlier_method, data_id=None):
+def _compute_profile(_df, target, features, task_type, outlier_method,
+                     plausibility_preset=None, data_id=None):
     from ml.dataset_profile import compute_dataset_profile
-    return compute_dataset_profile(_df, target, features, task_type, outlier_method)
+    return compute_dataset_profile(_df, target, features, task_type, outlier_method,
+                                   plausibility_preset=plausibility_preset)
 
 # EDA settings in sidebar
 with st.sidebar:
@@ -286,6 +301,7 @@ with st.sidebar:
 profile = _compute_profile(
     _train_df, target_col or feature_cols[0],
     feature_cols, task_type_final or "regression", outlier_method,
+    plausibility_preset=_plausibility_preset,
     data_id=_train_fingerprint,
 )
 st.session_state["dataset_profile"] = profile
@@ -309,13 +325,16 @@ if _lockbox_scoped:
 
 # Signals (cached)
 @st.cache_data(show_spinner="Scanning statistical signals (one-time per dataset)…")
-def _compute_signals(_df, target, task_type, cohort_type, entity_id, outlier_method, _feature_cols=None, data_id=None):
-    return compute_dataset_signals(_df, target, task_type, cohort_type, entity_id, outlier_method=outlier_method, feature_cols=_feature_cols)
+def _compute_signals(_df, target, task_type, cohort_type, entity_id, outlier_method, _feature_cols=None,
+                     plausibility_preset=None, data_id=None):
+    return compute_dataset_signals(_df, target, task_type, cohort_type, entity_id, outlier_method=outlier_method,
+                                   feature_cols=_feature_cols, plausibility_preset=plausibility_preset)
 
 try:
     signals = _compute_signals(
         df, target_col, task_type_final, cohort_type_final, entity_id_final, outlier_method,
         _feature_cols=feature_cols,
+        plausibility_preset=_plausibility_preset,
         data_id=_data_fingerprint,
     )
 except Exception as e:
@@ -2709,6 +2728,9 @@ def _run_and_show(action_id: str, title: str, run_action: str):
                             "analysis": run_action,
                             "refused": _refused,
                             **({"reason": (result.get("warnings") or [""])[0]} if _refused else {}),
+                            # Settings the action ran under (the plausibility
+                            # preset), so the decision appendix states them.
+                            **(result.get("log_details") or {}),
                         },
                     )
                     # MERGE NOTE: three things happen here and all three are
@@ -2872,6 +2894,23 @@ st.caption(
     "in mmol/L being read as mg/dL — a mix-up that produces no statistical outliers at all."
 )
 if _has_physio_matches:
+    # Claimed on the run that renders it, before instantiation: a keyed
+    # widget's value is dropped at the end of any run that does not render it,
+    # so the setting itself lives under PLAUSIBILITY_PRESET_KEY and this
+    # control only reads and writes it.
+    def _keep_plausibility_preset():
+        st.session_state[PLAUSIBILITY_PRESET_KEY] = st.session_state["plausibility_preset_choice"]
+
+    st.session_state["plausibility_preset_choice"] = _plausibility_preset
+    st.radio(
+        "Flag a column when its share of values outside the band is above",
+        options=list(PLAUSIBILITY_PRESETS),
+        format_func=plausibility_preset_label,
+        key="plausibility_preset_choice",
+        on_change=_keep_plausibility_preset,
+        horizontal=True,
+        help=plausibility_preset_help(),
+    )
     _run_and_show("plausibility_check", "Physiologic Plausibility", "plausibility_check")
 else:
     st.caption(
