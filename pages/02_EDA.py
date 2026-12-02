@@ -68,7 +68,7 @@ render_step_indicator(2, "Exploratory Data Analysis")
 st.title("📈 Explore Your Data")
 render_breadcrumb("02_EDA")
 from utils.test_lockbox import render_lockbox_status
-render_lockbox_status("Descriptive views below cover every row you are working with; automated selection and modeling decisions use training rows only.")
+render_lockbox_status("Every view on this page uses the training rows only: the held-out test rows are left out of every table, chart and check below.")
 render_page_navigation("02_EDA")
 
 # ============================================================================
@@ -110,6 +110,38 @@ if st.session_state.get("feature_engineering_applied"):
         "EDA now analyzes the engineered data. To revert: re-upload on Upload & Audit."
     )
 
+# ── Sealed rows: no view on this page reads them ─────────
+# `utils/test_lockbox.py`'s contract: "Every target-aware step upstream of
+# Train & Compare — feature-engineering fits, feature selection,
+# target-association views — operates on training rows only, via
+# train_row_mask()." This page used to mask only the dataset profile and the
+# quick baselines; its descriptive views (Features vs Target, correlations,
+# distributions, clustering, every EDA action) read every row, so a reader of
+# the held-out rows' outcome relationships could shape the analysis.
+#
+# `df` is rebound to the training rows HERE, before anything reads it, so
+# every view below is scoped by construction rather than call by call.
+# `_all_df` is kept only for the counts the page states about the whole table.
+#
+# Nothing on this page edits data: repairs, unit handling and cleaning live on
+# Upload & Audit, Preprocess and Train & Compare, which read `get_data()`
+# themselves and still apply to every row.
+from utils.test_lockbox import train_row_mask
+
+_all_df = df
+# train_row_mask already returns all-True in exploratory mode and with no
+# lockbox, so the scoping claim below follows from the mask rather than from a
+# second reading of the same state.
+_train_mask = train_row_mask(_all_df.index)
+_train_df = _all_df.loc[_train_mask]
+# A lockbox that sealed everything would leave nothing to show; fall back
+# rather than crash, and do not claim a scoping that did not happen.
+if _train_df.empty:
+    _train_df = _all_df
+    _train_mask = pd.Series(True, index=_all_df.index)
+_lockbox_scoped = bool((~_train_mask).any())
+df = _train_df
+
 target_col = data_config.target_col if data_config else None
 feature_cols = (
     data_config.feature_cols
@@ -147,54 +179,30 @@ _TYPE_COUNT_RULE = (
 # what survives — so a ratio computed over them reported a study that does not
 # exist: 809:1 (21,849/27) inside a draft whose own first sentence said 6,297
 # observations (`DRIVE-066`). Every sentence below that quotes this number also
-# names its denominator.
+# names its denominator — and, with a lockbox set, says these are the training
+# rows, because `df` is the training rows (see "Sealed rows" above).
 _analysis_n = (int(df[target_col].notna().sum()) if _has_target else int(len(df)))
 _analysis_n_is_subset = _analysis_n < len(df)
+_rows_noun = "training rows" if _lockbox_scoped else "rows"
+_obs_noun = "training observations" if _lockbox_scoped else "observations"
 _ANALYSIS_POP_PHRASE = (
-    f"{_analysis_n:,} rows with a value for `{target_col}`"
-    if _analysis_n_is_subset else f"{_analysis_n:,} rows"
+    f"{_analysis_n:,} {_rows_noun} with a value for `{target_col}`"
+    if _analysis_n_is_subset else f"{_analysis_n:,} {_rows_noun}"
 )
 _ANALYSIS_POP_PROSE = (
-    f"{_analysis_n:,} observations with a recorded outcome"
-    if _analysis_n_is_subset else f"{_analysis_n:,} observations"
+    f"{_analysis_n:,} {_obs_noun} with a recorded outcome"
+    if _analysis_n_is_subset else f"{_analysis_n:,} {_obs_noun}"
 )
 
-# ── Sealed rows, quarantined from the paths that model ───────────────────
-# `utils/test_lockbox.py`'s contract: "Every target-aware step upstream of
-# Train & Compare — feature-engineering fits, feature selection,
-# target-association views — operates on training rows only, via
-# train_row_mask()." This page did not call it. The two paths where that costs
-# something real are quarantined here, the same way pages/04 does it:
-#
-#   - the dataset profile, because it drives the model coach's picks, and a
-#     profile computed on held-out people lets the test set choose the models;
-#   - quick_probe_baselines, which runs its own 80/20 split and FITS models —
-#     a modeling step wearing an EDA costume, reporting a score for rows it
-#     has already been shown.
-#
-# Descriptive views elsewhere on this page still cover every row, which is what
-# the lockbox status line above states. See CONTRACT-017 for the remainder.
-from utils.test_lockbox import train_row_mask
-
-# train_row_mask already returns all-True in exploratory mode and with no
-# lockbox, so the scoping claim below follows from the mask rather than from a
-# second reading of the same state.
-_train_mask = train_row_mask(df.index)
-_train_df = df.loc[_train_mask]
-# A lockbox that sealed everything would leave nothing to profile; fall back
-# rather than crash, and do not claim a scoping that did not happen.
-if _train_df.empty:
-    _train_df = df
-    _train_mask = pd.Series(True, index=df.index)
-_lockbox_scoped = bool((~_train_mask).any())
-
-# quick_probe_baselines is the one EDA action that fits models. Anything added
-# here gets the masked frame and says so on screen.
+# quick_probe_baselines is the one EDA action that fits models, and it was the
+# first one scoped to training rows. Every action now gets them (`df` is the
+# training frame), so both branches below return the same rows; the roster is
+# kept because the modeling action says so on screen.
 _TRAIN_ONLY_ACTIONS = {"quick_probe_baselines"}
 
 
 def _frame_for_action(run_action: str) -> pd.DataFrame:
-    """The rows an EDA action may see: training rows only if it models."""
+    """The rows an EDA action sees: the training rows, for every action."""
     return _train_df if run_action in _TRAIN_ONLY_ACTIONS else df
 
 
@@ -297,14 +305,15 @@ st.session_state["dataset_profile"] = profile
 st.session_state["dataset_profile_scope"] = {
     "rows": "training" if _lockbox_scoped else "all",
     "n_rows": int(_train_mask.sum()),
-    "n_rows_total": int(len(df)),
+    "n_rows_total": int(len(_all_df)),
     "reason": ("held-out test rows are excluded to prevent selection leakage"
                if _lockbox_scoped else "no rows are sealed in this analysis"),
 }
 if _lockbox_scoped:
     st.caption(
-        f"The dataset profile and quick baselines see n={int(_train_mask.sum())} "
-        f"training rows; {_TRAIN_SCOPE_CAPTION}"
+        f"Every view on this page, the dataset profile and the quick baselines "
+        f"included, sees the n={int(_train_mask.sum())} training rows of the "
+        f"{len(_all_df):,} rows you are working with; {_TRAIN_SCOPE_CAPTION}"
     )
 
 # Signals (cached)
@@ -786,7 +795,7 @@ def _auto_generate_insights():
             relevant_pages=["06_Train_and_Compare"],
             metadata={"n_p_ratio": float(n_p_ratio),
                       "n_analysis_rows": int(_analysis_n),
-                      "n_uploaded_rows": int(len(df))},
+                      "n_uploaded_rows": int(len(_all_df))},
             resolved=True, resolved_by="Positive signal — no action needed",
             resolved_on_page="02_EDA", auto_generated=True,
         ))
@@ -1318,13 +1327,12 @@ with _eda_tabs[2]:
                 # alone is a single-column scan, not a frame-wide one.
                 _corr_missing_cells += int(df[target_col].isna().sum())
                 _corr_missing_known += 1
-        # The profile describes the TRAINING rows (`_train_df`), so its counts
-        # are exact for this purpose only when no rows are sealed. Where they
-        # are, fall back to the frame-wide flag: over-triggering costs a
-        # slower-but-exact rank path and a disclosed caveat, under-triggering
-        # costs the pairwise-complete cliff — 110.7 s at p=2,000 — that the
-        # substitution exists to avoid. Wrong in the safe direction, on purpose.
-        _corr_counts_exact = _corr_missing_known == len(corr_cols) and not _lockbox_scoped
+        # The profile and this correlation view both read the training rows
+        # (`df` is `_train_df`), so the profile's missing counts are exact for
+        # this view whether or not rows are sealed. They used to differ — the
+        # view read every row — and the sealed case fell back to the
+        # frame-wide flag, the safe direction.
+        _corr_counts_exact = _corr_missing_known == len(corr_cols)
         if _corr_counts_exact:
             _corr_has_missing = _corr_missing_cells > 0
             _corr_missing_fraction = (
