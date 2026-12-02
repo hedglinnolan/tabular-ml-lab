@@ -1,6 +1,9 @@
 """
 Conventional statistical significance tests (distribution-informed).
-Used for EDA association tests, missingness scan, and model comparison.
+Used for EDA association tests, the missingness scan and the Hypothesis Testing
+page. Not for comparing models on cross-validation fold scores: those scores
+share training rows, so these tests' p-values would be too small there
+(see `ml.eval.cv_fold_differences`).
 """
 from __future__ import annotations
 
