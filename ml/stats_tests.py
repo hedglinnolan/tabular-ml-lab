@@ -9,6 +9,24 @@ from typing import Tuple, List, Optional, Union
 from scipy import stats
 
 
+# The name the app prints for its parametric two-sample test. Labels on the
+# Hypothesis Testing page, the decision log, Table 1's test list and the
+# manuscript all read it from here.
+TWO_SAMPLE_T_TEST = "Welch's t-test"
+
+
+def welch_t_test(x1: np.ndarray, x2: np.ndarray) -> Tuple[float, float, float]:
+    """Welch's two-sample t-test, two-sided: `(t, df, p)`.
+
+    `equal_var=False`. SciPy's default is Student's pooled-variance test;
+    Welch's does not assume the groups share a variance, and it is R's
+    `t.test` default. `df` is the Welch–Satterthwaite degrees of freedom.
+    """
+    res = stats.ttest_ind(np.asarray(x1, dtype=float), np.asarray(x2, dtype=float),
+                          equal_var=False)
+    return float(res.statistic), float(res.df), float(res.pvalue)
+
+
 def correlation_test(
     x: np.ndarray,
     y: np.ndarray,
@@ -59,8 +77,8 @@ def two_sample_location_test(
     if len(x1) < 2 or len(x2) < 2:
         return (float("nan"), float("nan"), "two-sample (insufficient n)")
     if parametric:
-        stat, p = stats.ttest_ind(x1, x2)
-        return (float(stat), float(p), "t-test (ind.)")
+        stat, _df, p = welch_t_test(x1, x2)
+        return (stat, p, TWO_SAMPLE_T_TEST)
     else:
         stat, p = stats.mannwhitneyu(x1, x2, alternative="two-sided")
         return (float(stat), float(p), "Mann–Whitney U")

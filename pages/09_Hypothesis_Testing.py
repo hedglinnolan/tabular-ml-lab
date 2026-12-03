@@ -29,7 +29,8 @@ from ml.stats_tests import (
     k_sample_location_test,
     categorical_association_test,
     normality_check,
-    paired_location_test
+    paired_location_test,
+    TWO_SAMPLE_T_TEST,
 )
 
 logger = logging.getLogger(__name__)
@@ -481,7 +482,8 @@ if test_type == "Correlation (two numeric variables)":
 elif test_type == "Two-sample comparison (numeric variable, two groups)":
     st.subheader("Two-Sample Comparison")
     render_guidance(
-        "Compare means between two independent groups. <strong>t-test</strong> (parametric) assumes normality. "
+        f"Compare means between two independent groups. <strong>{TWO_SAMPLE_T_TEST}</strong> (parametric) assumes "
+        "normality within each group and does not assume the two groups share a variance. "
         "<strong>Mann-Whitney U</strong> (non-parametric) is robust when data is skewed or has outliers.",
         icon="📊"
     )
@@ -511,8 +513,8 @@ elif test_type == "Two-sample comparison (numeric variable, two groups)":
         {str(group1_name): group1_data, str(group2_name): group2_data},
         key_prefix="two_sample_parametric",
         scope=f"{numeric_var}|{group_var}",
-        checkbox_label="Use parametric test (t-test)",
-        parametric_name="t-test",
+        checkbox_label=f"Use parametric test ({TWO_SAMPLE_T_TEST})",
+        parametric_name=TWO_SAMPLE_T_TEST,
         nonparametric_name="Mann-Whitney U",
         help_text="Uncheck to use Mann-Whitney U (non-parametric). The box is pre-set from the Shapiro-Wilk result above.",
     )

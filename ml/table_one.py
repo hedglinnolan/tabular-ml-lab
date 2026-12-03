@@ -10,6 +10,7 @@ from typing import Optional, List, Dict, Tuple, Any
 from scipy import stats
 
 from ml import multiplicity
+from ml.stats_tests import TWO_SAMPLE_T_TEST, welch_t_test
 from dataclasses import dataclass, field
 
 
@@ -273,8 +274,8 @@ def generate_table1(
                 if len(clean_groups) >= 2:
                     if len(clean_groups) == 2:
                         if all(_is_normal(cg) for cg in clean_groups):
-                            stat, p = stats.ttest_ind(clean_groups[0], clean_groups[1])
-                            test_name = "t-test"
+                            stat, _df, p = welch_t_test(clean_groups[0], clean_groups[1])
+                            test_name = TWO_SAMPLE_T_TEST
                         else:
                             stat, p = stats.mannwhitneyu(
                                 clean_groups[0], clean_groups[1], alternative='two-sided'
