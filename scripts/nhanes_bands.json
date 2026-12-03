@@ -28,7 +28,7 @@
     "pooling": "pooled weight = 2-year weight / 9",
     "definition": "weighted p-th percentile = the smallest observed x whose cumulative normalized weight, sum(w_i for x_i <= x) / sum(w_i), is at least p; unweighted = the same with equal weights, which is R's quantile(type = 1)",
     "blood_pressure": "each participant's value is the mean of the available readings (BPXSY1-BPXSY4, BPXDI1-BPXDI4); every recorded reading counts, a recorded diastolic of 0 included; a participant with no reading is excluded",
-    "rounding": "values rounded to 6 decimals on reading; percentiles rounded to 2 decimals",
+    "rounding": "values rounded to 6 decimals on reading; percentiles rounded outward to 2 decimals (p01 down, p99 up), so the observed percentile value stays inside the band",
     "population_by_cycle": {
       "2001-2002": {
         "aged_20_plus": 5411,
@@ -822,7 +822,7 @@
         "p99": 180.0
       },
       "unweighted": {
-        "p01": 92.67,
+        "p01": 92.66,
         "p99": 186.67
       }
     },
@@ -925,11 +925,11 @@
         "2017-2018": 4948
       },
       "weighted": {
-        "p01": 36.67,
-        "p99": 99.33
+        "p01": 36.66,
+        "p99": 99.34
       },
       "unweighted": {
-        "p01": 30.67,
+        "p01": 30.66,
         "p99": 100.67
       }
     },

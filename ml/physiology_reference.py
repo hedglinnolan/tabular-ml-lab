@@ -83,7 +83,7 @@ DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
         "bp_sys":       {"unit": "mmHg",  "p01": 92.0, "p99": 180.0, "floor": 40,  "ceiling": 300,
                          "aliases": ["systolic", "systolic_bp", "sbp", "bp_systolic",
                                      "bpxsy1"]},
-        "bp_di":        {"unit": "mmHg",  "p01": 36.67, "p99": 99.33, "floor": 15, "ceiling": 220,
+        "bp_di":        {"unit": "mmHg",  "p01": 36.66, "p99": 99.34, "floor": 15, "ceiling": 220,
                          "aliases": ["diastolic", "diastolic_bp", "dbp", "bp_diastolic",
                                      "bpxdi1"]},
         "kcal":         {"unit": "kcal",  "p01": 549.0, "p99": 5314.0, "floor": 100, "ceiling": 30000,

@@ -28,6 +28,9 @@ What is computed
   whose cumulative normalized weight, sum(w_i for x_i <= x) / sum(w_i), is at
   least p. With equal weights this is R's `quantile(type = 1)`. The unweighted
   percentiles are reported beside the weighted ones as a sanity check.
+- **Rounding:** each percentile is rounded outward to 2 decimals, p01 down and
+  p99 up, so the participant at the percentile stays inside the band. Only the
+  blood pressure means, which can be thirds, are moved by it.
 
 Usage
 -----
@@ -47,6 +50,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import pathlib
 import sys
 import urllib.request
@@ -76,9 +80,11 @@ PERCENTILES = (0.01, 0.99)
 #: and changes no recorded value: NHANES publishes these at 2 decimals or fewer.
 READ_DECIMALS = 6
 
-#: The published bands are rounded to this many decimals. Every single-reading
-#: variable is recorded at 2 decimals or fewer, so this changes only the blood
-#: pressure means, which can be thirds.
+#: The published bands are rounded OUTWARD to this many decimals, p01 down and
+#: p99 up, so the observed percentile value stays inside its own band; rounding
+#: to nearest put a diastolic mean of 36.666... below a p01 of 36.67. Every
+#: single-reading variable is recorded at 2 decimals or fewer, so this changes
+#: only the blood pressure means, which can be thirds.
 OUT_DECIMALS = 2
 
 
@@ -151,6 +157,18 @@ def weighted_percentile(values, weights, p: float) -> float:
     x, w = x[order], w[order]
     cumulative = np.cumsum(w) / w.sum()
     return float(x[np.searchsorted(cumulative, p, side="left")])
+
+
+def round_outward(value: float, p: float, decimals: int = OUT_DECIMALS) -> float:
+    """`value` rounded away from the band's center: down for p < 0.5, up above.
+
+    The scaled value is first rounded to 6 decimals so a recorded 50.3, which
+    is 5029.999... after scaling, is not floored to 50.29.
+    """
+    scale = 10 ** decimals
+    scaled = round(value * scale, 6)
+    edge = math.floor(scaled) if p < 0.5 else math.ceil(scaled)
+    return edge / scale
 
 
 # ── reading ─────────────────────────────────────────────────────────────
@@ -254,9 +272,9 @@ def build(cache: pathlib.Path, download: bool, extract: pathlib.Path | None) -> 
             "nhanes": mapping[key],
             "n": int(len(rows)),
             "n_by_cycle": counts[key],
-            "weighted": {f"p{round(p * 100):02d}": round(weighted_percentile(x, w, p), OUT_DECIMALS)
+            "weighted": {f"p{round(p * 100):02d}": round_outward(weighted_percentile(x, w, p), p)
                          for p in PERCENTILES},
-            "unweighted": {f"p{round(p * 100):02d}": round(weighted_percentile(x, ones, p), OUT_DECIMALS)
+            "unweighted": {f"p{round(p * 100):02d}": round_outward(weighted_percentile(x, ones, p), p)
                            for p in PERCENTILES},
         }
 
@@ -285,7 +303,9 @@ def build(cache: pathlib.Path, download: bool, extract: pathlib.Path | None) -> 
                                "reading counts, a recorded diastolic of 0 included; a "
                                "participant with no reading is excluded"),
             "rounding": (f"values rounded to {READ_DECIMALS} decimals on reading; "
-                         f"percentiles rounded to {OUT_DECIMALS} decimals"),
+                         f"percentiles rounded outward to {OUT_DECIMALS} decimals "
+                         "(p01 down, p99 up), so the observed percentile value "
+                         "stays inside the band"),
             "population_by_cycle": population,
         },
         "no_counterpart": NO_COUNTERPART,

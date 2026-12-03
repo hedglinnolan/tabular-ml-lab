@@ -108,6 +108,20 @@ def test_dividing_every_weight_by_nine_changes_nothing():
         assert wp(x, w, p) == wp(x, w / 9, p)
 
 
+def test_a_band_edge_is_rounded_away_from_the_center():
+    """A diastolic mean of 110/3 rounded to nearest is 36.67, which would put
+    the 1st-percentile participant outside the band that participant defines.
+    Rounded outward, p01 goes down and p99 goes up; a value already at two
+    decimals does not move, even when scaling it by 100 lands a hair below."""
+    ro = _script().round_outward
+    assert ro(110 / 3, 0.01) == 36.66
+    assert ro(298 / 3, 0.99) == 99.34
+    assert ro(50.3, 0.01) == 50.3
+    assert ro(50.3, 0.99) == 50.3
+    assert ro(7.99, 0.99) == 7.99
+    assert ro(92.0, 0.01) == 92.0
+
+
 # ── the built file states what it was built from ────────────────────────
 
 def test_the_build_covers_the_nine_cycles(built):
