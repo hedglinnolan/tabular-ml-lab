@@ -68,6 +68,8 @@ def narrative_residuals_stratified(stats: Dict[str, Any], model_name: Optional[s
         return ""
     pref = f"**{model_name or 'Model'}:** " if model_name else ""
     parts: List[str] = []
+    # What the bins were drawn on (`ml.eval.analyze_residuals_stratified`).
+    span = "the target range" if stats.get("by") == "actual" else "the predicted range"
 
     over_bins = [b for b in bins if b["bias_direction"] == "over" and b["n"] > 0]
     under_bins = [b for b in bins if b["bias_direction"] == "under" and b["n"] > 0]
@@ -75,15 +77,15 @@ def narrative_residuals_stratified(stats: Dict[str, Any], model_name: Optional[s
 
     if over_bins and under_bins:
         parts.append(
-            "The model exhibits mixed bias across the target range — "
+            f"The model exhibits mixed bias across {span} — "
             "over-predicting in some regions and under-predicting in others."
         )
     elif over_bins:
-        parts.append("The model tends to over-predict across the target range.")
+        parts.append(f"The model tends to over-predict across {span}.")
     elif under_bins:
-        parts.append("The model tends to under-predict across the target range.")
+        parts.append(f"The model tends to under-predict across {span}.")
     else:
-        parts.append("Predictions appear unbiased across target-value bins.")
+        parts.append(f"Predictions appear unbiased across {span}.")
 
     if worst and worst["n"] > 0 and abs(worst["mean_bias"]) > 1e-6:
         parts.append(

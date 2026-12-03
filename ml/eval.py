@@ -540,6 +540,181 @@ def describe_fold_failures(model_label: str,
     return ''.join(parts)
 
 
+def _cv_splitter(cv_folds: int, task_type: str, cv_strategy: str,
+                 groups: Optional[np.ndarray]) -> Tuple[Any, Optional[np.ndarray], str]:
+    """The fold scheme for this split: (splitter, groups to pass, strategy).
+
+    One function so the score-only path and the out-of-fold path below cannot
+    disagree about which rows form a fold.
+    """
+    strat = (cv_strategy or 'standard').lower()
+    cv_groups = None
+    if strat == 'group' and groups is not None and len(np.unique(groups)) >= 2:
+        # Never ask for more folds than there are groups.
+        n_splits = max(2, min(cv_folds, int(len(np.unique(groups)))))
+        cv = None
+        if task_type == 'classification':
+            try:
+                from sklearn.model_selection import StratifiedGroupKFold
+                cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
+            except ImportError:
+                cv = None
+        if cv is None:
+            from sklearn.model_selection import GroupKFold
+            cv = GroupKFold(n_splits=n_splits)
+        cv_groups = groups
+    elif strat == 'time':
+        from sklearn.model_selection import TimeSeriesSplit
+        cv = TimeSeriesSplit(n_splits=cv_folds)
+    elif task_type == 'classification':
+        cv = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=42)
+    else:
+        cv = KFold(n_splits=cv_folds, shuffle=True, random_state=42)
+    return cv, cv_groups, strat
+
+
+def _fit_predict_fold(estimator: Any, X: Any, y: np.ndarray, train: np.ndarray,
+                      test: np.ndarray, want_proba: bool) -> Dict[str, Any]:
+    """Fit one fold and predict its held-out rows. Runs in a fold worker.
+
+    A failure is returned, not raised, so one dead fold reads as an absence in
+    the score array (`cv_fold_disclosure`) rather than ending the loop — the
+    same `error_score=np.nan` behavior `cross_val_score` gives the score-only
+    path, with the exception text kept as the reason.
+    """
+    from sklearn.base import clone
+    est = clone(estimator)
+    try:
+        take = (lambda rows: X.iloc[rows]) if hasattr(X, 'iloc') else (lambda rows: X[rows])
+        est.fit(take(train), y[train])
+        X_test = take(test)
+        pred = np.asarray(est.predict(X_test))
+        proba = None
+        if want_proba and hasattr(est, 'predict_proba'):
+            try:
+                proba = np.asarray(est.predict_proba(X_test), dtype=float)
+            except Exception:
+                proba = None
+        return {'test': test, 'pred': pred, 'proba': proba,
+                'classes': getattr(est, 'classes_', None), 'error': None}
+    except Exception as exc:
+        return {'test': test, 'pred': None, 'proba': None, 'classes': None,
+                'error': f"{type(exc).__name__}: {str(exc)[:240]}"}
+
+
+def _cross_validate_with_predictions(model: Any, X: Any, y: Any, cv: Any,
+                                     cv_groups: Optional[np.ndarray], strat: str,
+                                     task_type: str) -> Dict[str, Any]:
+    """Cross-validation that keeps every fold's predictions on its held-out rows.
+
+    The scores are computed FROM the out-of-fold predictions, so the numbers
+    in the performance table and the residuals the validity checks read are
+    the same predictions. `scores` keeps its old meaning (MSE per fold for
+    regression, accuracy per fold for classification) for the surfaces that
+    already print it; `fold_metrics` carries the metrics the page now ranks
+    on. Classification F1 and accuracy in `fold_metrics` are read at a 0.5
+    probability threshold whenever the model gives probabilities, so the
+    threshold can be stated; `scores` uses the model's own `predict`.
+    """
+    from joblib import Parallel, delayed
+    y_arr = np.asarray(y)
+    n = len(y_arr)
+    splits = list(cv.split(X, y_arr, cv_groups))
+    classification = task_type == 'classification'
+    with _worker_thread_pin():
+        outs = Parallel(n_jobs=-1)(
+            delayed(_fit_predict_fold)(_pin_inner_threads(model), X, y_arr, tr, te,
+                                       classification)
+            for tr, te in splits)
+
+    fold_id = np.full(n, -1, dtype=int)
+    all_classes = np.unique(y_arr) if classification else None
+    oof_pred = np.full(n, np.nan) if not classification else np.empty(n, dtype=object)
+    oof_proba = None
+    if classification and any(o['proba'] is not None for o in outs):
+        oof_proba = np.full((n, len(all_classes)), np.nan)
+    reasons: List[str] = []
+    for k, o in enumerate(outs):
+        te = o['test']
+        if o['error'] is not None:
+            if o['error'] not in reasons:
+                reasons.append(o['error'])
+            continue
+        fold_id[te] = k
+        oof_pred[te] = o['pred']
+        if oof_proba is not None and o['proba'] is not None:
+            cls = list(o['classes']) if o['classes'] is not None else list(all_classes)
+            for j, c in enumerate(cls):
+                col = int(np.flatnonzero(all_classes == c)[0])
+                oof_proba[te, col] = o['proba'][:, j]
+
+    nan = float('nan')
+    scores = np.full(len(splits), nan)
+    fold_metrics: Dict[str, List[float]] = (
+        {'RMSE': [], 'MAE': [], 'R2': []} if not classification
+        else {'AUC': [], 'F1': [], 'Accuracy': []})
+    for k, (tr, te) in enumerate(splits):
+        if outs[k]['error'] is not None:
+            for key in fold_metrics:
+                fold_metrics[key].append(nan)
+            continue
+        yt = y_arr[te]
+        if not classification:
+            m = calculate_regression_metrics(yt, oof_pred[te])
+            scores[k] = m['RMSE'] ** 2
+            fold_metrics['RMSE'].append(m['RMSE'])
+            fold_metrics['MAE'].append(m['MAE'])
+            fold_metrics['R2'].append(m['R2'])
+            continue
+        pred = np.asarray(list(oof_pred[te]))
+        scores[k] = float(accuracy_score(yt, pred))
+        proba = oof_proba[te] if oof_proba is not None else None
+        fold_metrics['AUC'].append(_auc_from_proba(yt, proba, all_classes))
+        label = _threshold_labels(proba, all_classes) if proba is not None else pred
+        fold_metrics['F1'].append(f1_metric(yt, label, classes=all_classes))
+        fold_metrics['Accuracy'].append(float(accuracy_score(yt, label)))
+
+    fold_failures = cv_fold_disclosure(scores, reasons)
+    return {
+        'scores': scores,
+        'mean': float(np.mean(scores)),
+        'std': float(np.std(scores)),
+        'folds': int(len(splits)),
+        'strategy': strat,
+        'fold_failures': fold_failures,
+        'fold_metrics': {k: [float(v) for v in vals] for k, vals in fold_metrics.items()},
+        'primary': 'AUC' if classification and oof_proba is not None
+                   else ('Accuracy' if classification else 'RMSE'),
+        'oof': {'pred': oof_pred, 'proba': oof_proba, 'fold_id': fold_id,
+                'classes': all_classes, 'y': y_arr},
+    }
+
+
+def _auc_from_proba(y_true: np.ndarray, proba: Optional[np.ndarray],
+                    classes: np.ndarray) -> float:
+    """AUC for one set of rows: binary on the positive class, otherwise one-vs-rest."""
+    if proba is None or len(np.unique(y_true)) < 2 or not np.all(np.isfinite(proba)):
+        return float('nan')
+    try:
+        if len(classes) == 2:
+            return float(roc_auc_score((y_true == classes[-1]).astype(int), proba[:, 1]))
+        return float(roc_auc_score(y_true, proba, multi_class='ovr', labels=classes))
+    except ValueError:
+        return float('nan')
+
+
+def _threshold_labels(proba: np.ndarray, classes: np.ndarray) -> np.ndarray:
+    """Class labels from probabilities: positive at p >= 0.5, otherwise the argmax."""
+    if len(classes) == 2:
+        return np.where(proba[:, 1] >= 0.5, classes[-1], classes[0])
+    return classes[np.argmax(proba, axis=1)]
+
+
+#: The probability at which F1 and accuracy are read from out-of-fold
+#: probabilities (`_threshold_labels`), stated wherever those numbers appear.
+CLASSIFICATION_THRESHOLD = 0.5
+
+
 def perform_cross_validation(
     model: Any,
     X: np.ndarray,
@@ -549,6 +724,7 @@ def perform_cross_validation(
     scoring: Optional[str] = None,
     cv_strategy: str = 'standard',
     groups: Optional[np.ndarray] = None,
+    return_predictions: bool = False,
 ) -> Dict[str, np.ndarray]:
     """
     Perform k-fold cross-validation, matching the fold scheme to the split.
@@ -572,6 +748,9 @@ def perform_cross_validation(
         scoring: Scoring metric (if None, uses default for task type)
         cv_strategy: 'standard' | 'group' | 'time'
         groups: entity labels aligned to X rows (required for 'group')
+        return_predictions: also keep every fold's predictions on its
+            held-out rows (`_cross_validate_with_predictions`). Train &
+            Compare's performance table and validity checks read these.
 
     Returns:
         Dictionary with metric arrays across folds, the strategy used, and
@@ -583,30 +762,9 @@ def perform_cross_validation(
     if scoring is None:
         scoring = 'neg_mean_squared_error' if task_type == 'regression' else 'accuracy'
 
-    strat = (cv_strategy or 'standard').lower()
-    cv_groups = None  # passed through to cross_val_score for group schemes
-
-    if strat == 'group' and groups is not None and len(np.unique(groups)) >= 2:
-        # Never ask for more folds than there are groups.
-        n_splits = max(2, min(cv_folds, int(len(np.unique(groups)))))
-        cv = None
-        if task_type == 'classification':
-            try:
-                from sklearn.model_selection import StratifiedGroupKFold
-                cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
-            except ImportError:
-                cv = None
-        if cv is None:
-            from sklearn.model_selection import GroupKFold
-            cv = GroupKFold(n_splits=n_splits)
-        cv_groups = groups
-    elif strat == 'time':
-        from sklearn.model_selection import TimeSeriesSplit
-        cv = TimeSeriesSplit(n_splits=cv_folds)
-    elif task_type == 'classification':
-        cv = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=42)
-    else:
-        cv = KFold(n_splits=cv_folds, shuffle=True, random_state=42)
+    cv, cv_groups, strat = _cv_splitter(cv_folds, task_type, cv_strategy, groups)
+    if return_predictions:
+        return _cross_validate_with_predictions(model, X, y, cv, cv_groups, strat, task_type)
 
     # Folds run as processes; each fold's estimator gets ONE compute thread.
     # See "one compute thread per fold worker" above for what each half covers
@@ -812,11 +970,21 @@ def analyze_residuals_stratified(
     y_pred: np.ndarray,
     n_bins: int = 5,
     custom_edges: Optional[List[float]] = None,
+    by: str = "predicted",
 ) -> Dict[str, Any]:
-    """Residual analysis stratified by target-value range.
+    """Residual analysis stratified by the range of the PREDICTED value.
 
     Returns per-bin MAE, mean bias (pred − true), RMSE, sample count,
     and a bias_direction label ('over' / 'under' / 'balanced').
+
+    Grouping rows by their ACTUAL outcome, which this did until the K7
+    redesign, shows regression to the mean as if it were model bias: the rows
+    with the highest outcomes are, on average, the ones whose noise pushed them
+    up, so even a model that predicts the conditional mean exactly
+    "under-predicts" them and "over-predicts" the lowest. Rows grouped by what
+    the model PREDICTED have a mean error near zero in every bin when the model
+    is unbiased, so a bias that shows up there is the model's.
+    (tests/test_residual_stratification.py builds that case.)
 
     Parameters
     ----------
@@ -826,32 +994,36 @@ def analyze_residuals_stratified(
         Number of equal-frequency bins (ignored when *custom_edges* given).
     custom_edges : list of float, optional
         Explicit bin boundaries.  Must be monotonically increasing and span
-        the target range.
+        the binned variable's range.
+    by : 'predicted' (default) or 'actual'
+        Which value the bins are drawn on. 'actual' is kept for the
+        demonstration above and should not be shown as a bias diagnostic.
     """
     yt = np.asarray(y_true, dtype=float).ravel()
     yp = np.asarray(y_pred, dtype=float).ravel()
     valid = np.isfinite(yt) & np.isfinite(yp)
     if valid.sum() < 3:
-        return {"bins": [], "overall_bias_direction": "balanced"}
+        return {"bins": [], "overall_bias_direction": "balanced", "by": by}
 
     yt, yp = yt[valid], yp[valid]
+    xb = yt if by == "actual" else yp
 
     if custom_edges is not None:
         edges = np.array(sorted(custom_edges), dtype=float)
     else:
         percentiles = np.linspace(0, 100, n_bins + 1)
-        edges = np.percentile(yt, percentiles)
+        edges = np.percentile(xb, percentiles)
         # deduplicate edges that collapse on repeated values
         edges = np.unique(edges)
 
     # ensure edges span the full data range
-    edges[0] = min(edges[0], float(np.min(yt)) - 1e-9)
-    edges[-1] = max(edges[-1], float(np.max(yt)) + 1e-9)
+    edges[0] = min(edges[0], float(np.min(xb)) - 1e-9)
+    edges[-1] = max(edges[-1], float(np.max(xb)) + 1e-9)
 
     bins: List[Dict[str, Any]] = []
     for i in range(len(edges) - 1):
         lo, hi = edges[i], edges[i + 1]
-        mask = (yt >= lo) & (yt < hi)
+        mask = (xb >= lo) & (xb < hi)
         n = int(mask.sum())
         if n == 0:
             bins.append({
@@ -885,7 +1057,7 @@ def analyze_residuals_stratified(
     else:
         overall = "balanced"
 
-    return {"bins": bins, "overall_bias_direction": overall}
+    return {"bins": bins, "overall_bias_direction": overall, "by": by}
 
 
 def analyze_confusion_matrix(
