@@ -1018,6 +1018,21 @@ def generate_preprocessing_insights(
 
 # ── Post-Training Diagnostics ──────────────────────────────────────────────
 
+def _f1_name() -> str:
+    """What the app calls F1 for this outcome (`ml.eval.f1_label`).
+
+    Display only: every rule here still reads the metrics' 'F1' key and its
+    thresholds are unchanged.
+    """
+    from ml.eval import f1_display_name
+    return f1_display_name()
+
+
+def _shown(metric: str) -> str:
+    """A metric key as the reader sees it; only F1 is renamed."""
+    return _f1_name() if metric == "F1" else metric
+
+
 def _model_display_name_coach(key: str) -> str:
     """Return a human-readable model name from the coach's model info dict."""
     info = _get_model_info()
@@ -1107,7 +1122,7 @@ def _detect_prefer_simpler(
         best_complex_val = complex_[best_complex_key]
         within_tolerance = best_simple_val >= best_complex_val * (1 - tolerance)
         margin_pct = ((best_complex_val - best_simple_val) / best_complex_val * 100) if best_complex_val else 0
-        metric_name = 'F1'
+        metric_name = _f1_name()
 
     if not within_tolerance:
         return []
@@ -1327,7 +1342,7 @@ def _detect_overfit(
         else:
             train_val = train_m.get('F1', train_m.get('Accuracy'))
             test_val = test_m.get('F1', test_m.get('Accuracy'))
-            metric_name = 'F1' if 'F1' in train_m else 'Accuracy'
+            metric_name = _f1_name() if 'F1' in train_m else 'Accuracy'
 
         if train_val is None or test_val is None:
             continue
@@ -1490,7 +1505,7 @@ def _detect_ci_overlap(
         'id': 'train_ci_overlap_top_models',
         'severity': 'info',
         'finding': (
-            f"The 95% bootstrap CIs of the top two models overlap on {metric}: "
+            f"The 95% bootstrap CIs of the top two models overlap on {_shown(metric)}: "
             f"{n1} [{lo1:.3f}, {hi1:.3f}] vs {n2} [{lo2:.3f}, {hi2:.3f}]. "
             f"The ranking between them is not established."
         ),
@@ -1504,7 +1519,7 @@ def _detect_ci_overlap(
         ),
         'manuscript_text': (
             f"the bootstrap confidence intervals of the two best-performing "
-            f"models overlapped on {metric} ({n1}: {lo1:.3f}\u2013{hi1:.3f}; "
+            f"models overlapped on {_shown(metric)} ({n1}: {lo1:.3f}\u2013{hi1:.3f}; "
             f"{n2}: {lo2:.3f}\u2013{hi2:.3f}), so their ranking should not be "
             f"over-interpreted"
         ),
@@ -1546,7 +1561,7 @@ def _detect_no_bootstrap_ci(
             f"computed for the reported metrics{rank_clause}."
         ),
         'implication': (
-            f"A single test split gives one draw of {metric}; without an "
+            f"A single test split gives one draw of {_shown(metric)}; without an "
             f"interval the number carries no visible sampling error, and a "
             f"difference small enough to be noise reads as a real one."
         ),

@@ -862,7 +862,8 @@ class WorkflowProvenance:
                 if task_type == "regression":
                     selection_criteria = criterion_phrase("RMSE")
                 elif task_type == "classification":
-                    selection_criteria = criterion_phrase("F1")
+                    from ml.eval import f1_display_name
+                    selection_criteria = criterion_phrase(f1_display_name())
             ctx["selection_criteria"] = selection_criteria
             ctx["selected_on_holdout"] = self.training.selected_on_holdout
             ctx["use_cv"] = self.training.use_cv

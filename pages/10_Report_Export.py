@@ -33,6 +33,7 @@ from utils.table_export import table
 from utils.insight_ledger import get_ledger as _get_report_ledger
 from utils.insight_ledger import name_empty_slots, resolution_text
 from ml.table_one import format_pvalue
+from ml.eval import f1_display_name
 
 # Module-level ledger — used by generate_report(), TRIPOD section, and debug panel
 _report_ledger = _get_report_ledger()
@@ -1421,7 +1422,7 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
             if best_model_result['metrics'].get('Accuracy') is not None:
                 report_lines.append(f"**Test Accuracy:** {best_model_result['metrics']['Accuracy']:.4f}")
             if best_model_result['metrics'].get('F1') is not None:
-                report_lines.append(f"**Test F1:** {best_model_result['metrics']['F1']:.4f}")
+                report_lines.append(f"**Test {f1_display_name()}:** {best_model_result['metrics']['F1']:.4f}")
     if manuscript_primary_model:
         report_lines.append(f"**Manuscript Primary Model:** {_export_model_label(manuscript_primary_model)}")
         if best_model_key and manuscript_primary_model != best_model_key:
@@ -1675,7 +1676,8 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         row.update(results['metrics'])
         comparison_data.append(row)
     
-    comparison_df = pd.DataFrame(comparison_data)
+    # The F1 column is named for what it holds (`ml.eval.f1_label`).
+    comparison_df = pd.DataFrame(comparison_data).rename(columns={'F1': f1_display_name()})
     
     # Format the table nicely
     report_lines.append("### Performance Metrics (Test Set)")

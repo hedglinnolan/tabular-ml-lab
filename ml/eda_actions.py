@@ -1855,11 +1855,20 @@ def quick_probe_baselines(
         majority_class = y_train.mode()[0] if len(y_train.mode()) > 0 else y_train.iloc[0]
         constant_pred = np.full(len(y_test), majority_class)
         acc_const = accuracy_score(y_test, constant_pred)
-        f1_const = f1_score(y_test, constant_pred, average='weighted')
+        # Positive-class F1 (binary) or macro F1, named for what it is
+        # (`ml.eval.f1_metric`); the classes are the whole outcome's.
+        from ml.eval import f1_metric, f1_label
+        _f1_classes = np.unique(np.concatenate([np.asarray(y_train), np.asarray(y_test)]))
+        # A text outcome was encoded by the split; name the positive class by
+        # its original level, as Train & Compare does.
+        _f1_pos = ((split.class_encoding or {}).get('positive_class')
+                   if len(_f1_classes) == 2 else None)
+        _f1_name = f1_label(_f1_classes, _f1_pos)
+        f1_const = f1_metric(y_test, constant_pred, classes=_f1_classes)
         results.append({
             'Model': 'Constant (Majority)',
             'Accuracy': f"{acc_const:.3f}",
-            'F1 (weighted)': f"{f1_const:.3f}"
+            _f1_name: f"{f1_const:.3f}"
         })
         
         # Simple Logistic
@@ -1868,11 +1877,11 @@ def quick_probe_baselines(
             logreg.fit(X_train, y_train)
             y_pred_log = logreg.predict(X_test)
             acc_log = accuracy_score(y_test, y_pred_log)
-            f1_log = f1_score(y_test, y_pred_log, average='weighted')
+            f1_log = f1_metric(y_test, y_pred_log, classes=_f1_classes)
             results.append({
                 'Model': 'Logistic Regression',
                 'Accuracy': f"{acc_log:.3f}",
-                'F1 (weighted)': f"{f1_log:.3f}"
+                _f1_name: f"{f1_log:.3f}"
             })
         except Exception as e:
             warnings.append(f"Logistic regression failed: {str(e)}")
@@ -1883,11 +1892,11 @@ def quick_probe_baselines(
             rf.fit(X_train, y_train)
             y_pred_rf = rf.predict(X_test)
             acc_rf = accuracy_score(y_test, y_pred_rf)
-            f1_rf = f1_score(y_test, y_pred_rf, average='weighted')
+            f1_rf = f1_metric(y_test, y_pred_rf, classes=_f1_classes)
             results.append({
                 'Model': 'RF (10 trees, depth=3)',
                 'Accuracy': f"{acc_rf:.3f}",
-                'F1 (weighted)': f"{f1_rf:.3f}"
+                _f1_name: f"{f1_rf:.3f}"
             })
         except Exception as e:
             warnings.append(f"RF failed: {str(e)}")

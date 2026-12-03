@@ -92,26 +92,100 @@ def calculate_regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict
     }
 
 
+# ── What "F1" means in this app ──────────────────────────────────────────────
+#
+# For a binary outcome, the F1 of the POSITIVE class; for more than two
+# classes, macro F1 (the unweighted mean of the per-class F1s). It used to be
+# `average='weighted'` everywhere, which for a binary outcome mixes in the
+# negative class's F1 by its share of the rows, so with a 90/10 split it is
+# mostly the majority class's score and not the number a reader means by F1.
+#
+# The positive class is the label that sorts LAST. That is the rule the rest
+# of the app already follows: `ml/splits.py` encodes a text outcome with
+# LabelEncoder, which sorts, so class 1 is `classes[-1]`; an outcome the user
+# encoded on Upload & Audit (`ml/binary_text.apply_positive_class`) has the
+# event as 1; and every `predict_proba(...)[:, 1]` reads the column of the
+# larger label because scikit-learn sorts `classes_`.
+#
+# The metrics dicts keep the key 'F1'; what the user reads is `f1_label`,
+# recorded per session by Train & Compare under F1_LABEL_KEY.
+MACRO_F1_LABEL = "Macro F1"
+F1_LABEL_KEY = "f1_label"
+
+
+def positive_class_of(labels) -> Any:
+    """The positive class of a binary outcome: the label that sorts last."""
+    return np.unique(np.asarray(labels))[-1]
+
+
+def f1_metric(y_true, y_pred, classes=None) -> float:
+    """F1 as this app reports it: positive-class F1 (binary) or macro F1.
+
+    `classes` are the outcome's classes. Pass them whenever the rows at hand
+    might not show every class — a bootstrap resample, a small test set — or a
+    sample with no positive row would read its only class as the positive one.
+    Without them, the classes are those in `y_true` and `y_pred` together.
+    """
+    yt = np.asarray(y_true)
+    yp = np.asarray(y_pred)
+    cls = np.unique(np.concatenate([yt, yp]) if classes is None else np.asarray(classes))
+    if len(cls) > 2:
+        return float(f1_score(yt, yp, labels=cls, average="macro", zero_division=0))
+    return float(f1_score(yt, yp, labels=cls, average="binary", pos_label=cls[-1],
+                          zero_division=0))
+
+
+def f1_label(classes, positive_name: Optional[str] = None) -> str:
+    """`F1 (positive class: yes)` for two classes, `Macro F1` for more.
+
+    `positive_name` is what to call the positive class when the encoded value
+    is not its name (a text outcome encoded 0/1); default: the label itself.
+    """
+    cls = np.unique(np.asarray(classes))
+    if len(cls) > 2:
+        return MACRO_F1_LABEL
+    name = positive_name if positive_name is not None else cls[-1]
+    return f"F1 (positive class: {name})"
+
+
+def f1_display_name(default: str = "F1") -> str:
+    """The F1 label Train & Compare recorded for this session, else `default`.
+
+    A lazy read of the host's session so the report and manuscript modules can
+    name the class without each being handed it; outside a Streamlit session
+    (tests, the headless engine) it returns `default`.
+    """
+    try:
+        import streamlit as st
+        value = st.session_state.get(F1_LABEL_KEY)
+    except Exception:
+        value = None
+    return str(value) if value else default
+
+
 def calculate_classification_metrics(
     y_true: np.ndarray,
     y_pred: np.ndarray,
-    y_proba: Optional[np.ndarray] = None
+    y_proba: Optional[np.ndarray] = None,
+    classes: Optional[Any] = None,
 ) -> Dict[str, float]:
     """
     Calculate classification metrics.
-    
+
     Args:
         y_true: True labels
         y_pred: Predicted labels
         y_proba: Predicted probabilities (optional)
-        
+        classes: the outcome's classes, for F1 (see `f1_metric`)
+
     Returns:
-        Dictionary with Accuracy, F1, ROC-AUC (if probas), LogLoss, PR-AUC
+        Dictionary with Accuracy, F1 (positive-class F1 for a binary outcome,
+        macro F1 for more classes), ROC-AUC (if probas), LogLoss, PR-AUC
     """
     metrics = {}
-    
+
     metrics['Accuracy'] = float(accuracy_score(y_true, y_pred))
-    metrics['F1'] = float(f1_score(y_true, y_pred, average='weighted'))
+    metrics['F1'] = f1_metric(y_true, y_pred, classes=classes)
     
     if y_proba is not None:
         try:
