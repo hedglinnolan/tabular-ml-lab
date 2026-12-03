@@ -255,7 +255,7 @@ with st.expander("🔍 Full Capabilities & Technical Details", expanded=False):
         - Decision curve analysis (net benefit): available as a library call
           (`ml.calibration.decision_curve_analysis`), not yet wired into a page
         - Subgroup analysis with forest plots
-        - Cross-validation with statistical comparisons
+        - Cross-validation with fold-by-fold differences between models
         """)
     with col_b:
         st.markdown("""

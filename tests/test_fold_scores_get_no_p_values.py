@@ -109,6 +109,13 @@ def test_neither_surface_runs_or_prints_a_test_on_fold_scores(name):
         assert marker not in block, f"{name} still prints {marker!r} beside the fold comparison"
 
 
+def test_the_landing_page_does_not_promise_a_statistical_comparison():
+    with open(os.path.join(ROOT, "app.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert "Cross-validation with statistical comparisons" not in src
+    assert "fold-by-fold differences" in src
+
+
 def test_the_hypothesis_page_keeps_its_paired_test():
     """Paired before/after measurements are really paired; that test stays."""
     src = _page_source("09_Hypothesis_Testing.py")
