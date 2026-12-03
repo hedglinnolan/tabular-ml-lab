@@ -27,6 +27,31 @@ def welch_t_test(x1: np.ndarray, x2: np.ndarray) -> Tuple[float, float, float]:
     return float(res.statistic), float(res.df), float(res.pvalue)
 
 
+# The name the app prints for its parametric k-sample test, read the same way.
+K_SAMPLE_ANOVA = "Welch's ANOVA"
+
+
+def welch_anova(groups: List[np.ndarray]) -> Tuple[float, float, float, float]:
+    """Welch's one-way ANOVA: `(F, df_between, df_within, p)`.
+
+    statsmodels `anova_oneway(use_var="unequal", welch_correction=True)`, which
+    is R's `oneway.test(var.equal = FALSE)`. Unlike the classic ANOVA
+    (`scipy.stats.f_oneway`), it does not pool the group variances. Each group
+    is weighted by n / s², so every group needs at least two values and a
+    non-zero variance; callers check that first (`k_sample_location_test`).
+    """
+    from statsmodels.stats.oneway import anova_oneway
+    res = anova_oneway([np.asarray(g, dtype=float) for g in groups],
+                       use_var="unequal", welch_correction=True)
+    df1, df2 = res.df
+    return float(res.statistic), float(df1), float(df2), float(res.pvalue)
+
+
+def welch_anova_defined(groups: List[np.ndarray]) -> bool:
+    """True when every group has at least two values and some spread."""
+    return all(len(g) >= 2 and np.var(np.asarray(g, dtype=float)) > 0 for g in groups)
+
+
 def correlation_test(
     x: np.ndarray,
     y: np.ndarray,
@@ -99,8 +124,14 @@ def k_sample_location_test(
     if len(groups) < 2:
         return (float("nan"), float("nan"), "k-sample (insufficient groups)")
     if parametric:
-        stat, p = stats.f_oneway(*groups)
-        return (float(stat), float(p), "ANOVA")
+        if not welch_anova_defined(groups):
+            # One value or no spread gives that group no variance estimate,
+            # and Welch's weights (n / s²) are undefined. An absence, labeled.
+            return (float("nan"), float("nan"),
+                    f"{K_SAMPLE_ANOVA} (undefined: a group has fewer than two "
+                    f"values or no spread)")
+        stat, _df1, _df2, p = welch_anova(groups)
+        return (stat, p, K_SAMPLE_ANOVA)
     else:
         stat, p = stats.kruskal(*groups)
         return (float(stat), float(p), "Kruskal–Wallis")

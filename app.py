@@ -269,7 +269,7 @@ with st.expander("🔍 Full Capabilities & Technical Details", expanded=False):
 
         **Publication Tools:**
         - Table 1 generator (stratified, automatic tests)
-        - Statistical validation (Welch's t-test, ANOVA, chi-square, correlation)
+        - Statistical validation (Welch's t-test, Welch's ANOVA, chi-square, correlation)
         - Auto-generated methods section reflecting your workflow
         - TRIPOD checklist tracking
         - CONSORT-style flow diagrams

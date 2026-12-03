@@ -1908,7 +1908,7 @@ else:
     ### Available Tests
     - **Correlation**: Test relationship between two numeric variables
     - **Two-Sample Comparison**: Compare means between two groups
-    - **Multi-Group Comparison**: Compare means across multiple groups (ANOVA)
+    - **Multi-Group Comparison**: Compare means across multiple groups (Welch's ANOVA)
     - **Categorical Association**: Test association between categorical variables (Chi-square)
     - **Normality Test**: Check if a variable is normally distributed
     

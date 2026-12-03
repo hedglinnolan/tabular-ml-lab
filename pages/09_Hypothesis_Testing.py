@@ -31,6 +31,7 @@ from ml.stats_tests import (
     normality_check,
     paired_location_test,
     TWO_SAMPLE_T_TEST,
+    K_SAMPLE_ANOVA,
 )
 
 logger = logging.getLogger(__name__)
@@ -643,7 +644,8 @@ elif test_type == "Two-sample comparison (numeric variable, two groups)":
 elif test_type == "Multi-group comparison (numeric variable, multiple groups)":
     st.subheader("Multi-Group Comparison")
     render_guidance(
-        "Compare means across 3+ groups. <strong>ANOVA</strong> (parametric) assumes normality and equal variances. "
+        f"Compare means across 3+ groups. <strong>{K_SAMPLE_ANOVA}</strong> (parametric) assumes normality "
+        "within each group and does not assume equal variances. "
         "<strong>Kruskal-Wallis</strong> (non-parametric) is robust to violations. "
         "If significant, follow up with post-hoc tests to identify which groups differ.",
         icon="📊"
@@ -674,8 +676,8 @@ elif test_type == "Multi-group comparison (numeric variable, multiple groups)":
         {str(g): d for g, d in zip(unique_groups, groups_data)},
         key_prefix="multi_group_parametric",
         scope=f"{numeric_var}|{group_var}",
-        checkbox_label="Use parametric test (ANOVA)",
-        parametric_name="ANOVA",
+        checkbox_label=f"Use parametric test ({K_SAMPLE_ANOVA})",
+        parametric_name=K_SAMPLE_ANOVA,
         nonparametric_name="Kruskal-Wallis",
         help_text="Uncheck to use Kruskal-Wallis (non-parametric). The box is pre-set from the Shapiro-Wilk results above.",
     )
@@ -733,20 +735,30 @@ elif test_type == "Multi-group comparison (numeric variable, multiple groups)":
         results = st.session_state.hypothesis_test_results
         st.subheader("Results")
         
+        # Welch's ANOVA has no value when a group has fewer than two values or
+        # no spread; `nan < alpha` would otherwise read as "not significant".
+        _k_defined = results['p'] is not None and np.isfinite(results['p'])
         col1, col2 = st.columns(2)
         with col1:
-            st.metric("Test Statistic", f"{results['stat']:.4f}")
+            st.metric("Test Statistic", f"{results['stat']:.4f}" if _k_defined else "—")
         with col2:
             st.metric("p-value", format_pvalue(results['p']))
-        
+
         st.write("**Group Means:**")
         means_df = pd.DataFrame([
             {'Group': group, 'Mean': mean}
             for group, mean in results['group_means'].items()
         ])
         table(means_df, key="group_means", width="stretch", hide_index=True)
-        
-        st.info(f"""
+
+        if not _k_defined:
+            st.warning(
+                f"**{results['test_name']}**: no statistic or p-value was computed, "
+                "so there is no significance verdict. Kruskal-Wallis (untick the "
+                "parametric box) does not need a variance per group."
+            )
+        else:
+            st.info(f"""
         **Summary:**
         - Test: **{results['test_name']}**
         - p-value: **{format_pvalue(results['p'])}** ({'statistically significant' if results['p'] < alpha_level else 'not statistically significant'} at α={alpha_level})

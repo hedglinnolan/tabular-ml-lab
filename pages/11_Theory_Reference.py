@@ -10,7 +10,7 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from utils.theme import inject_custom_css, render_sidebar_workflow
-from ml.stats_tests import TWO_SAMPLE_T_TEST
+from ml.stats_tests import K_SAMPLE_ANOVA, TWO_SAMPLE_T_TEST
 
 # ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -4402,6 +4402,12 @@ is their ratio: if the groups truly have the same mean, both numerator and
 denominator estimate the same variance, and F ≈ 1. A large F means the group
 means are more spread out than you'd expect from the within-group noise alone.
 
+This classic form assumes the groups share one variance. The app runs
+**Welch's ANOVA** instead, as R's `oneway.test` does with `var.equal = FALSE`: each
+group mean is weighted by n_k / s_k², its own sample size over its own variance,
+and the denominator degrees of freedom are adjusted, so unequal variances do not
+inflate the false-positive rate.
+
 A significant result tells you that *at least one* group differs — but not *which*
 groups differ (that requires post-hoc tests like Tukey's HSD).
 
@@ -4411,7 +4417,7 @@ Like Mann-Whitney, it makes no distributional assumptions.
 
         app_connection(
             f"The <strong>Hypothesis Testing</strong> page offers {TWO_SAMPLE_T_TEST} / Mann-Whitney "
-            "for two groups and ANOVA / Kruskal-Wallis for multiple groups. The user "
+            f"for two groups and {K_SAMPLE_ANOVA} / Kruskal-Wallis for multiple groups. The user "
             "selects the grouping variable and outcome, and can toggle between "
             "parametric and non-parametric tests. Results include the test statistic, "
             "p-value, and effect size."
@@ -4588,7 +4594,7 @@ For each variable:
 - **Categorical variables:** Count (percentage) per level.
 
 For each variable, a between-group test is applied:
-- **Continuous, normal:** {TWO_SAMPLE_T_TEST} (or ANOVA for >2 groups).
+- **Continuous, normal:** {TWO_SAMPLE_T_TEST} (or {K_SAMPLE_ANOVA} for >2 groups).
 - **Continuous, non-normal:** Mann-Whitney U (or Kruskal-Wallis).
 - **Categorical:** Chi-squared test (or Fisher's exact test for small expected counts).
 """)

@@ -10,7 +10,9 @@ from typing import Optional, List, Dict, Tuple, Any
 from scipy import stats
 
 from ml import multiplicity
-from ml.stats_tests import TWO_SAMPLE_T_TEST, welch_t_test
+from ml.stats_tests import (
+    K_SAMPLE_ANOVA, TWO_SAMPLE_T_TEST, welch_anova, welch_anova_defined, welch_t_test,
+)
 from dataclasses import dataclass, field
 
 
@@ -283,8 +285,13 @@ def generate_table1(
                             test_name = "Mann-Whitney U"
                     else:
                         if all(_is_normal(cg) for cg in clean_groups):
-                            stat, p = stats.f_oneway(*clean_groups)
-                            test_name = "ANOVA"
+                            # Welch's ANOVA; undefined when a group has no
+                            # spread, and then reported as no p rather than one.
+                            if welch_anova_defined(clean_groups):
+                                stat, _df1, _df2, p = welch_anova(clean_groups)
+                            else:
+                                stat, p = float("nan"), float("nan")
+                            test_name = K_SAMPLE_ANOVA
                         else:
                             stat, p = stats.kruskal(*clean_groups)
                             test_name = "Kruskal-Wallis"
