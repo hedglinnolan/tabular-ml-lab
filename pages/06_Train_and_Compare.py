@@ -2893,52 +2893,24 @@ if st.session_state.get('trained_models'):
                     "full fold loop and their spread is understated."
                 )
 
-            # Pairwise statistical comparison (paired t or Wilcoxon on fold-level metrics)
-            from ml.eval import compare_models_paired_cv
+            # Pairwise fold-by-fold differences. No test and no p-value: the
+            # folds share training rows, so a paired test on fold scores gives
+            # p-values that are too small (Nadeau & Bengio, 2003; see
+            # `ml.eval.cv_fold_differences`). An unpaired fold blanks the
+            # pair's summary inside `fold_difference_rows`.
+            from ml.eval import cv_fold_differences, fold_difference_rows, FOLD_DIFFERENCE_NOTE
             cv_names = [n for n, r in st.session_state.model_results.items() if r.get("cv_results")]
-            paired = compare_models_paired_cv(
-                cv_names,
-                st.session_state.model_results,
-                task_type=data_config.task_type if data_config else "regression",
-            )
-            if paired:
-                with st.expander("Statistical comparison of models (CV)", expanded=False):
-                    st.caption("Pairwise paired tests on fold-level CV scores. Mean Δ = mean(A) − mean(B); p < 0.05 suggests a significant difference. "
-                               "A pair reads — throughout when either model lost a fold: ml/stats_tests.py drops the unpaired folds and would still return a p, but a test over the folds that survived is not a test over the fold loop, and it is not reported as one.")
-                    rows = []
-                    _pair_incomplete = False
-                    for (ma, mb), v in paired.items():
-                        mean_d, stat, p, tname = v["mean_delta"], v["stat"], v["p"], v["test_name"]
-                        # A dead fold in EITHER model unpairs that fold. The
-                        # statistic is still computed — `paired_location_test`
-                        # strips the NaNs — but it is then a test over a
-                        # different, smaller and self-selected set of folds than
-                        # the header claims, so the whole comparison is withheld
-                        # rather than the Mean Δ alone. Blanking only Mean Δ left
-                        # a real-looking p and a confident "Significant: No"
-                        # beside the hole, which is the survivor statistic this
-                        # release exists to stop publishing.
-                        _complete = v.get("n_paired") == v.get("n_folds")
-                        if not _complete:
-                            _pair_incomplete = True
-                        _p_ok = _complete and p is not None and np.isfinite(p)
-                        rows.append({
-                            "Model A": ma.upper(),
-                            "Model B": mb.upper(),
-                            "Mean Δ": round(mean_d, 4) if (_complete and np.isfinite(mean_d)) else None,
-                            "Test": tname if _complete else "not run — unpaired folds",
-                            "Folds Paired": f"{v.get('n_paired', '?')} / {v.get('n_folds', '?')}",
-                            "p": round(p, 4) if _p_ok else None,
-                            "Significant": ("Yes" if (_p_ok and p < 0.05) else "No") if _complete else None,
-                        })
-                    st.dataframe(pd.DataFrame(rows), width="stretch")
-                    if _pair_incomplete:
+            _fold_diffs = cv_fold_differences(cv_names, st.session_state.model_results)
+            if _fold_diffs:
+                with st.expander("Fold-by-fold differences between models (CV)", expanded=False):
+                    st.caption(FOLD_DIFFERENCE_NOTE)
+                    st.dataframe(pd.DataFrame(fold_difference_rows(_fold_diffs)), width="stretch")
+                    if any(v.get("n_paired") != v.get("n_folds") for v in _fold_diffs.values()):
                         st.warning(
-                            "One or more pairs could not be compared: a fold that "
+                            "One or more pairs are not summarized: a fold that "
                             "produced no score for either model leaves that fold "
                             "unpaired, and the remaining folds are not a random "
-                            "subset — they are the ones both models survived. No "
-                            "p-value is reported for those pairs."
+                            "subset — they are the ones both models survived."
                         )
     # ================================================================
     # MODEL SELECTION GUIDANCE

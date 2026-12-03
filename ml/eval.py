@@ -886,62 +886,109 @@ def analyze_bland_altman(a: np.ndarray, b: np.ndarray) -> Dict[str, Any]:
     }
 
 
-def compare_models_paired_cv(
+# Shown under the fold comparison on Train & Compare and in the exported report,
+# so both say the same thing about why there is no p-value.
+FOLD_DIFFERENCE_NOTE = (
+    "Fold-by-fold differences in cross-validation score, Δ = A − B on the "
+    "same fold, with their mean, standard deviation and range. No p-value is "
+    "given: the folds of one cross-validation share most of their training rows, "
+    "so their scores are not independent, and a paired t-test or Wilcoxon test "
+    "on them gives p-values that are too small (Nadeau & Bengio, 2003). Read the "
+    "spread of Δ across folds beside its mean. A pair reads — when either "
+    "model lost a fold: the folds both models survived are not a random subset "
+    "of the loop, so no summary is computed over them."
+)
+
+
+def cv_fold_differences(
     model_names: List[str],
     model_results: Dict[str, Dict[str, Any]],
-    task_type: str = "regression",
 ) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """Fold-by-fold differences in CV score for each pair of models. No test.
+
+    This replaced `compare_models_paired_cv`, which ran a paired t-test (or a
+    Wilcoxon signed-rank test) on these differences and reported `p`. Fold
+    scores from one cross-validation are not independent — every pair of
+    training sets shares most of its rows — so the variance of the mean
+    difference is underestimated and the p-value is too small (Nadeau &
+    Bengio, 2003, Machine Learning 52:239-281). The differences themselves are
+    a fair description; a significance verdict on them is not.
+    `ml.stats_tests.paired_location_test` stays, for page 09, where the pairs
+    are real before/after measurements.
+
+    Returns (model_a, model_b) -> {
+        fold_deltas: A - B per fold (NaN where either model lost the fold),
+        mean_delta, sd_delta (sample SD, ddof=1), min_delta, max_delta,
+        n_a_higher: folds where A's score is higher,
+        n_folds, n_paired: folds configured, folds both models scored }.
+
+    The summary values are NaN (and `n_a_higher` None) unless every fold is
+    paired: a summary over the folds both models survived is a survivor
+    statistic, the thing `cv_fold_disclosure` exists to keep out of print.
     """
-    Pairwise comparison of models using CV fold-level metrics (paired t or Wilcoxon).
-    Use when use_cv is True and cv_results with 'scores' exist per model.
-
-    Returns:
-        Dict mapping (model_a, model_b) ->
-        {mean_delta, stat, p, test_name, n_folds, n_paired}
-        mean_delta = mean(scores_a - scores_b); positive => b better (for MSE).
-
-    `n_paired` is the number of folds BOTH models scored, and it is reported
-    beside the statistic for the same reason `cv_fold_disclosure` reports
-    `n_scored` beside a survivor mean. `ml/stats_tests.py:161` opens with
-    `d = d[~np.isnan(d)]`, so a fold that died for either model is dropped from
-    the paired difference and the test runs on what is left. That is a
-    defensible thing for the statistic to do and it is NOT changed here — but
-    it means `p` can be a three-fold result labeled "paired t-test" while
-    `mean_delta` is NaN, and a caller that prints the `p` without the
-    denominator publishes exactly the survivor statistic this module's other
-    disclosures exist to prevent. Both display sites (pages/06 and pages/10)
-    read `n_paired` against `n_folds` and decline to print the comparison at
-    all when they differ.
-    """
-    from ml.stats_tests import paired_location_test, normality_check
-
-    results = {}
+    results: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for i, ma in enumerate(model_names):
-        for mb in model_names[i + 1 :]:
+        for mb in model_names[i + 1:]:
             ra = model_results.get(ma, {}).get("cv_results") if isinstance(model_results.get(ma), dict) else None
             rb = model_results.get(mb, {}).get("cv_results") if isinstance(model_results.get(mb), dict) else None
             if not ra or not rb or "scores" not in ra or "scores" not in rb:
                 continue
-            sa = np.asarray(ra["scores"])
-            sb = np.asarray(rb["scores"])
+            sa = np.asarray(ra["scores"], dtype=float)
+            sb = np.asarray(rb["scores"], dtype=float)
             if len(sa) != len(sb) or len(sa) < 2:
                 continue
             diff = sa - sb
-            _, norm_p, _ = normality_check(diff)
-            parametric = np.isfinite(norm_p) and norm_p >= 0.05
-            stat, p, name = paired_location_test(diff, parametric)
+            n_paired = int(np.count_nonzero(np.isfinite(diff)))
+            complete = n_paired == len(diff)
+            nan = float("nan")
             results[(ma, mb)] = {
-                "mean_delta": float(np.mean(diff)),
-                "stat": stat,
-                "p": p,
-                "test_name": name,
-                # The denominator the statistic was actually computed over,
-                # carried so no display has to infer it. Equal on the ordinary
-                # path; smaller whenever either model lost a fold.
+                "fold_deltas": [float(d) for d in diff],
+                "mean_delta": float(np.mean(diff)) if complete else nan,
+                "sd_delta": float(np.std(diff, ddof=1)) if complete else nan,
+                "min_delta": float(np.min(diff)) if complete else nan,
+                "max_delta": float(np.max(diff)) if complete else nan,
+                "n_a_higher": int(np.count_nonzero(diff > 0)) if complete else None,
                 "n_folds": int(len(diff)),
-                "n_paired": int(np.count_nonzero(np.isfinite(diff))),
+                "n_paired": n_paired,
             }
     return results
+
+
+def fold_difference_rows(
+    differences: Dict[Tuple[str, str], Dict[str, Any]],
+    label=lambda name: str(name).upper(),
+    decimals: int = 4,
+) -> List[Dict[str, str]]:
+    """The table both surfaces print for `cv_fold_differences`, as strings.
+
+    One builder so Train & Compare and the exported report cannot disagree,
+    and so neither can grow a p-value column back.
+    """
+    def fmt(v):
+        return f"{v:+.{decimals}f}"
+
+    rows: List[Dict[str, str]] = []
+    for (ma, mb), d in differences.items():
+        if d.get("n_paired") == d.get("n_folds"):
+            mean_s = fmt(d["mean_delta"])
+            sd_s = f"{d['sd_delta']:.{decimals}f}"
+            range_s = f"{fmt(d['min_delta'])} to {fmt(d['max_delta'])}"
+            per_fold = ", ".join(fmt(v) for v in d["fold_deltas"])
+            higher = f"{d['n_a_higher']} of {d['n_folds']} folds"
+        else:
+            mean_s = sd_s = range_s = higher = "—"
+            per_fold = "not summarized — unpaired folds"
+        rows.append({
+            "Model A": label(ma),
+            "Model B": label(mb),
+            "Mean Δ (A − B)": mean_s,
+            "SD of Δ": sd_s,
+            "Range of Δ": range_s,
+            "A scored higher": higher,
+            "Per-fold Δ": per_fold,
+            "Folds paired": f"{d.get('n_paired', '?')} / {d.get('n_folds', '?')}",
+        })
+    return rows
 
 
 def compare_importance_ranks(

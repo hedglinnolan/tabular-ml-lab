@@ -293,14 +293,14 @@ def test_the_boxplot_labels_a_model_that_lost_a_fold():
     """Plotly drops the NaN, so an unlabeled box looks tighter than the rest."""
     block = _cv_block(_page_source("06_Train_and_Compare.py"),
                       "# Boxplot of CV scores",
-                      "# Pairwise statistical comparison")
+                      "# Pairwise fold-by-fold differences")
     assert "fold_failures" in block and "folds)" in block
 
 
 def test_the_exported_report_does_not_write_nan_into_the_manuscript():
     block = _cv_block(_page_source("10_Report_Export.py"),
                       '"### Cross-Validation Results"',
-                      "compare_models_paired_cv")
+                      "cv_fold_differences")
     assert "fold_failures" in block
     assert "Folds Scored" in block
     assert "describe_fold_failures" in block, "the failure is never explained"
@@ -449,16 +449,15 @@ def test_a_complete_fold_loop_gets_no_extra_sentence():
 
 # ── the paired comparison ────────────────────────────────────────────────
 
-def test_the_paired_test_reports_the_folds_it_was_actually_computed_over():
-    """`n_paired` travels with `p`, because the test drops unpaired folds.
+def test_the_fold_differences_report_the_folds_they_cover():
+    """`n_paired` travels with the differences, and an unpaired fold blanks them.
 
-    `ml/stats_tests.py` opens `paired_location_test` with
-    `d = d[~np.isnan(d)]`. That is not changed — but it means a pair where one
-    model lost a fold still yields a finite `p`, labeled "paired t-test",
-    computed over a self-selected subset of the loop. The denominator has to
-    come back with it or a display cannot tell the two cases apart.
+    The paired t-test / Wilcoxon on fold scores is gone (`K5`: the folds share
+    training rows, so its p-values were too small). What replaced it reports
+    the per-fold differences, and a pair where one model lost a fold still
+    has to say how many folds it covers rather than print a survivor mean.
     """
-    from ml.eval import compare_models_paired_cv
+    from ml.eval import cv_fold_differences
 
     complete = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     holed = np.array([1.5, 2.5, np.nan, 4.5, np.nan])
@@ -467,38 +466,36 @@ def test_the_paired_test_reports_the_folds_it_was_actually_computed_over():
         "b": {"cv_results": {"scores": complete + 0.5}},
         "c": {"cv_results": {"scores": holed}},
     }
-    paired = compare_models_paired_cv(["a", "b", "c"], results)
+    paired = cv_fold_differences(["a", "b", "c"], results)
 
     ab = paired[("a", "b")]
     assert ab["n_folds"] == 5 and ab["n_paired"] == 5
-    assert np.isfinite(ab["mean_delta"]) and np.isfinite(ab["p"])
+    assert np.isfinite(ab["mean_delta"])
+    assert "p" not in ab
 
     ac = paired[("a", "c")]
     assert ac["n_folds"] == 5 and ac["n_paired"] == 3, (
         "two folds are unpaired and the count must say so")
     assert not np.isfinite(ac["mean_delta"])
-    # The defect this guards: the statistic itself is still finite.
-    assert np.isfinite(ac["p"]), (
-        "if this ever becomes NaN the display gate below is redundant, not "
-        "wrong — but today a survivor p is exactly what comes back")
 
 
-def test_neither_surface_publishes_a_paired_test_over_unpaired_folds():
-    """Blanking Mean Δ alone left a real-looking p beside the hole.
+def test_neither_surface_summarizes_a_pair_over_unpaired_folds():
+    """A pair with an unpaired fold prints its count, not a survivor summary.
 
-    A `Mean Δ` of "—" next to `p = 0.547` and `Significant: No` reads as an
-    effect size that could not be computed beside a test that could — when in
-    fact the test ran on the folds both models happened to survive. Both
-    surfaces gate the whole comparison on `n_paired == n_folds`.
+    Both surfaces gate the summary on `n_paired == n_folds`, inside the shared
+    row builder, and name the absence rather than leave an empty cell. Neither
+    prints a p-value or a significance verdict for fold scores at all.
     """
+    from ml import eval as ev
+    import inspect
+    rows_src = inspect.getsource(ev.fold_difference_rows)
+    assert 'd.get("n_paired") == d.get("n_folds")' in rows_src
+    assert "unpaired" in rows_src
     for name in ("06_Train_and_Compare.py", "10_Report_Export.py"):
         src = _page_source(name)
-        assert '_complete = v.get("n_paired") == v.get("n_folds")' in src, (
-            f"{name} must gate on the paired-fold denominator")
-        assert '_p_ok = _complete and p is not None and np.isfinite(p)' in src, (
-            f"{name} must not print a p for an incomplete pair")
-        assert "unpaired folds" in src, (
-            f"{name} must name the absence rather than leave an empty cell")
+        assert "fold_difference_rows" in src, f"{name} must print the shared rows"
+        assert "_p_ok" not in src and '"Significant"' not in src, (
+            f"{name} still prints a significance verdict for fold scores")
 
 
 def test_the_pages_still_parse():
