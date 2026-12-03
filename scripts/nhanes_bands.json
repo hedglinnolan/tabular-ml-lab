@@ -1,0 +1,1026 @@
+{
+  "provenance": {
+    "built": "2026-12-03",
+    "script": "scripts/build_nhanes_bands.py",
+    "source": "https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/{year}/DataFiles/{file}.xpt",
+    "cycles": [
+      "2001-2002",
+      "2003-2004",
+      "2005-2006",
+      "2007-2008",
+      "2009-2010",
+      "2011-2012",
+      "2013-2014",
+      "2015-2016",
+      "2017-2018"
+    ],
+    "population": "NHANES participants aged 20 and over (RIDAGEYR >= 20)",
+    "exclusions": [
+      "pregnant at the exam (RIDEXPRG == 1)",
+      "a missing value or a missing or zero weight for the variable",
+      "energy intake: a day-one recall not coded reliable (DRDDRSTZ / DR1DRSTZ != 1)"
+    ],
+    "weights": {
+      "WTDRD1": "dietary day-one 2-year weight",
+      "WTMEC2YR": "MEC exam 2-year weight",
+      "WTSAF2YR": "fasting-subsample 2-year weight"
+    },
+    "pooling": "pooled weight = 2-year weight / 9",
+    "definition": "weighted p-th percentile = the smallest observed x whose cumulative normalized weight, sum(w_i for x_i <= x) / sum(w_i), is at least p; unweighted = the same with equal weights, which is R's quantile(type = 1)",
+    "blood_pressure": "each participant's value is the mean of the available readings (BPXSY1-BPXSY4, BPXDI1-BPXDI4); every recorded reading counts, a recorded diastolic of 0 included; a participant with no reading is excluded",
+    "rounding": "values rounded to 6 decimals on reading; percentiles rounded to 2 decimals",
+    "population_by_cycle": {
+      "2001-2002": {
+        "aged_20_plus": 5411,
+        "pregnant_excluded": 317,
+        "in_population": 5094
+      },
+      "2003-2004": {
+        "aged_20_plus": 5041,
+        "pregnant_excluded": 233,
+        "in_population": 4808
+      },
+      "2005-2006": {
+        "aged_20_plus": 4979,
+        "pregnant_excluded": 336,
+        "in_population": 4643
+      },
+      "2007-2008": {
+        "aged_20_plus": 5935,
+        "pregnant_excluded": 57,
+        "in_population": 5878
+      },
+      "2009-2010": {
+        "aged_20_plus": 6218,
+        "pregnant_excluded": 68,
+        "in_population": 6150
+      },
+      "2011-2012": {
+        "aged_20_plus": 5560,
+        "pregnant_excluded": 57,
+        "in_population": 5503
+      },
+      "2013-2014": {
+        "aged_20_plus": 5769,
+        "pregnant_excluded": 65,
+        "in_population": 5704
+      },
+      "2015-2016": {
+        "aged_20_plus": 5719,
+        "pregnant_excluded": 70,
+        "in_population": 5649
+      },
+      "2017-2018": {
+        "aged_20_plus": 5569,
+        "pregnant_excluded": 55,
+        "in_population": 5514
+      }
+    }
+  },
+  "no_counterpart": [],
+  "variables": {
+    "glucose": {
+      "unit": "mg/dL",
+      "weight": "WTSAF2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "L10AM_B",
+          "variables": [
+            "LBXGLU"
+          ]
+        },
+        "2003-2004": {
+          "file": "L10AM_C",
+          "variables": [
+            "LBXGLU"
+          ]
+        },
+        "2005-2006": {
+          "file": "GLU_D",
+          "variables": [
+            "LBXGLU"
+          ]
+        },
+        "2007-2008": {
+          "file": "GLU_E",
+          "variables": [
+            "LBXGLU"
+          ]
+        },
+        "2009-2010": {
+          "file": "GLU_F",
+          "variables": [
+            "LBXGLU"
+          ]
+        },
+        "2011-2012": {
+          "file": "GLU_G",
+          "variables": [
+            "LBXGLU"
+          ]
+        },
+        "2013-2014": {
+          "file": "GLU_H",
+          "variables": [
+            "LBXGLU"
+          ]
+        },
+        "2015-2016": {
+          "file": "GLU_I",
+          "variables": [
+            "LBXGLU"
+          ]
+        },
+        "2017-2018": {
+          "file": "GLU_J",
+          "variables": [
+            "LBXGLU"
+          ]
+        }
+      },
+      "n": 19912,
+      "n_by_cycle": {
+        "2001-2002": 2080,
+        "2003-2004": 1875,
+        "2005-2006": 1836,
+        "2007-2008": 2337,
+        "2009-2010": 2595,
+        "2011-2012": 2294,
+        "2013-2014": 2370,
+        "2015-2016": 2246,
+        "2017-2018": 2279
+      },
+      "weighted": {
+        "p01": 77.0,
+        "p99": 254.0
+      },
+      "unweighted": {
+        "p01": 77.0,
+        "p99": 286.0
+      }
+    },
+    "bmi": {
+      "unit": "kg/m²",
+      "weight": "WTMEC2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "BMX_B",
+          "variables": [
+            "BMXBMI"
+          ]
+        },
+        "2003-2004": {
+          "file": "BMX_C",
+          "variables": [
+            "BMXBMI"
+          ]
+        },
+        "2005-2006": {
+          "file": "BMX_D",
+          "variables": [
+            "BMXBMI"
+          ]
+        },
+        "2007-2008": {
+          "file": "BMX_E",
+          "variables": [
+            "BMXBMI"
+          ]
+        },
+        "2009-2010": {
+          "file": "BMX_F",
+          "variables": [
+            "BMXBMI"
+          ]
+        },
+        "2011-2012": {
+          "file": "BMX_G",
+          "variables": [
+            "BMXBMI"
+          ]
+        },
+        "2013-2014": {
+          "file": "BMX_H",
+          "variables": [
+            "BMXBMI"
+          ]
+        },
+        "2015-2016": {
+          "file": "BMX_I",
+          "variables": [
+            "BMXBMI"
+          ]
+        },
+        "2017-2018": {
+          "file": "BMX_J",
+          "variables": [
+            "BMXBMI"
+          ]
+        }
+      },
+      "n": 45769,
+      "n_by_cycle": {
+        "2001-2002": 4413,
+        "2003-2004": 4431,
+        "2005-2006": 4356,
+        "2007-2008": 5550,
+        "2009-2010": 5926,
+        "2011-2012": 5181,
+        "2013-2014": 5455,
+        "2015-2016": 5337,
+        "2017-2018": 5120
+      },
+      "weighted": {
+        "p01": 18.0,
+        "p99": 50.3
+      },
+      "unweighted": {
+        "p01": 17.9,
+        "p99": 50.84
+      }
+    },
+    "hba1c": {
+      "unit": "%",
+      "weight": "WTMEC2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "L10_B",
+          "variables": [
+            "LBXGH"
+          ]
+        },
+        "2003-2004": {
+          "file": "L10_C",
+          "variables": [
+            "LBXGH"
+          ]
+        },
+        "2005-2006": {
+          "file": "GHB_D",
+          "variables": [
+            "LBXGH"
+          ]
+        },
+        "2007-2008": {
+          "file": "GHB_E",
+          "variables": [
+            "LBXGH"
+          ]
+        },
+        "2009-2010": {
+          "file": "GHB_F",
+          "variables": [
+            "LBXGH"
+          ]
+        },
+        "2011-2012": {
+          "file": "GHB_G",
+          "variables": [
+            "LBXGH"
+          ]
+        },
+        "2013-2014": {
+          "file": "GHB_H",
+          "variables": [
+            "LBXGH"
+          ]
+        },
+        "2015-2016": {
+          "file": "GHB_I",
+          "variables": [
+            "LBXGH"
+          ]
+        },
+        "2017-2018": {
+          "file": "GHB_J",
+          "variables": [
+            "LBXGH"
+          ]
+        }
+      },
+      "n": 44411,
+      "n_by_cycle": {
+        "2001-2002": 4493,
+        "2003-2004": 4317,
+        "2005-2006": 4195,
+        "2007-2008": 5306,
+        "2009-2010": 5687,
+        "2011-2012": 4970,
+        "2013-2014": 5331,
+        "2015-2016": 5141,
+        "2017-2018": 4971
+      },
+      "weighted": {
+        "p01": 4.5,
+        "p99": 10.0
+      },
+      "unweighted": {
+        "p01": 4.5,
+        "p99": 10.9
+      }
+    },
+    "cholesterol": {
+      "unit": "mmol/L",
+      "weight": "WTMEC2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "L13_B",
+          "variables": [
+            "LBDTCSI"
+          ]
+        },
+        "2003-2004": {
+          "file": "L13_C",
+          "variables": [
+            "LBDTCSI"
+          ]
+        },
+        "2005-2006": {
+          "file": "TCHOL_D",
+          "variables": [
+            "LBDTCSI"
+          ]
+        },
+        "2007-2008": {
+          "file": "TCHOL_E",
+          "variables": [
+            "LBDTCSI"
+          ]
+        },
+        "2009-2010": {
+          "file": "TCHOL_F",
+          "variables": [
+            "LBDTCSI"
+          ]
+        },
+        "2011-2012": {
+          "file": "TCHOL_G",
+          "variables": [
+            "LBDTCSI"
+          ]
+        },
+        "2013-2014": {
+          "file": "TCHOL_H",
+          "variables": [
+            "LBDTCSI"
+          ]
+        },
+        "2015-2016": {
+          "file": "TCHOL_I",
+          "variables": [
+            "LBDTCSI"
+          ]
+        },
+        "2017-2018": {
+          "file": "TCHOL_J",
+          "variables": [
+            "LBDTCSI"
+          ]
+        }
+      },
+      "n": 43909,
+      "n_by_cycle": {
+        "2001-2002": 4414,
+        "2003-2004": 4277,
+        "2005-2006": 4173,
+        "2007-2008": 5282,
+        "2009-2010": 5632,
+        "2011-2012": 4863,
+        "2013-2014": 5281,
+        "2015-2016": 5097,
+        "2017-2018": 4890
+      },
+      "weighted": {
+        "p01": 2.95,
+        "p99": 7.99
+      },
+      "unweighted": {
+        "p01": 2.9,
+        "p99": 7.99
+      }
+    },
+    "triglyceride": {
+      "unit": "mg/dL",
+      "weight": "WTSAF2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "L13AM_B",
+          "variables": [
+            "LBXTR"
+          ]
+        },
+        "2003-2004": {
+          "file": "L13AM_C",
+          "variables": [
+            "LBXTR"
+          ]
+        },
+        "2005-2006": {
+          "file": "TRIGLY_D",
+          "variables": [
+            "LBXTR"
+          ]
+        },
+        "2007-2008": {
+          "file": "TRIGLY_E",
+          "variables": [
+            "LBXTR"
+          ]
+        },
+        "2009-2010": {
+          "file": "TRIGLY_F",
+          "variables": [
+            "LBXTR"
+          ]
+        },
+        "2011-2012": {
+          "file": "TRIGLY_G",
+          "variables": [
+            "LBXTR"
+          ]
+        },
+        "2013-2014": {
+          "file": "TRIGLY_H",
+          "variables": [
+            "LBXTR"
+          ]
+        },
+        "2015-2016": {
+          "file": "TRIGLY_I",
+          "variables": [
+            "LBXTR"
+          ]
+        },
+        "2017-2018": {
+          "file": "TRIGLY_J",
+          "variables": [
+            "LBXTR"
+          ]
+        }
+      },
+      "n": 19696,
+      "n_by_cycle": {
+        "2001-2002": 2043,
+        "2003-2004": 1865,
+        "2005-2006": 1814,
+        "2007-2008": 2325,
+        "2009-2010": 2567,
+        "2011-2012": 2265,
+        "2013-2014": 2345,
+        "2015-2016": 2230,
+        "2017-2018": 2242
+      },
+      "weighted": {
+        "p01": 31.0,
+        "p99": 511.0
+      },
+      "unweighted": {
+        "p01": 31.0,
+        "p99": 514.0
+      }
+    },
+    "weight": {
+      "unit": "kg",
+      "weight": "WTMEC2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "BMX_B",
+          "variables": [
+            "BMXWT"
+          ]
+        },
+        "2003-2004": {
+          "file": "BMX_C",
+          "variables": [
+            "BMXWT"
+          ]
+        },
+        "2005-2006": {
+          "file": "BMX_D",
+          "variables": [
+            "BMXWT"
+          ]
+        },
+        "2007-2008": {
+          "file": "BMX_E",
+          "variables": [
+            "BMXWT"
+          ]
+        },
+        "2009-2010": {
+          "file": "BMX_F",
+          "variables": [
+            "BMXWT"
+          ]
+        },
+        "2011-2012": {
+          "file": "BMX_G",
+          "variables": [
+            "BMXWT"
+          ]
+        },
+        "2013-2014": {
+          "file": "BMX_H",
+          "variables": [
+            "BMXWT"
+          ]
+        },
+        "2015-2016": {
+          "file": "BMX_I",
+          "variables": [
+            "BMXWT"
+          ]
+        },
+        "2017-2018": {
+          "file": "BMX_J",
+          "variables": [
+            "BMXWT"
+          ]
+        }
+      },
+      "n": 45954,
+      "n_by_cycle": {
+        "2001-2002": 4508,
+        "2003-2004": 4448,
+        "2005-2006": 4371,
+        "2007-2008": 5560,
+        "2009-2010": 5935,
+        "2011-2012": 5193,
+        "2013-2014": 5468,
+        "2015-2016": 5341,
+        "2017-2018": 5130
+      },
+      "weighted": {
+        "p01": 46.2,
+        "p99": 149.0
+      },
+      "unweighted": {
+        "p01": 45.6,
+        "p99": 148.1
+      }
+    },
+    "height": {
+      "unit": "cm",
+      "weight": "WTMEC2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "BMX_B",
+          "variables": [
+            "BMXHT"
+          ]
+        },
+        "2003-2004": {
+          "file": "BMX_C",
+          "variables": [
+            "BMXHT"
+          ]
+        },
+        "2005-2006": {
+          "file": "BMX_D",
+          "variables": [
+            "BMXHT"
+          ]
+        },
+        "2007-2008": {
+          "file": "BMX_E",
+          "variables": [
+            "BMXHT"
+          ]
+        },
+        "2009-2010": {
+          "file": "BMX_F",
+          "variables": [
+            "BMXHT"
+          ]
+        },
+        "2011-2012": {
+          "file": "BMX_G",
+          "variables": [
+            "BMXHT"
+          ]
+        },
+        "2013-2014": {
+          "file": "BMX_H",
+          "variables": [
+            "BMXHT"
+          ]
+        },
+        "2015-2016": {
+          "file": "BMX_I",
+          "variables": [
+            "BMXHT"
+          ]
+        },
+        "2017-2018": {
+          "file": "BMX_J",
+          "variables": [
+            "BMXHT"
+          ]
+        }
+      },
+      "n": 45988,
+      "n_by_cycle": {
+        "2001-2002": 4560,
+        "2003-2004": 4433,
+        "2005-2006": 4366,
+        "2007-2008": 5560,
+        "2009-2010": 5933,
+        "2011-2012": 5193,
+        "2013-2014": 5465,
+        "2015-2016": 5348,
+        "2017-2018": 5130
+      },
+      "weighted": {
+        "p01": 147.0,
+        "p99": 191.1
+      },
+      "unweighted": {
+        "p01": 145.6,
+        "p99": 190.1
+      }
+    },
+    "waist": {
+      "unit": "cm",
+      "weight": "WTMEC2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "BMX_B",
+          "variables": [
+            "BMXWAIST"
+          ]
+        },
+        "2003-2004": {
+          "file": "BMX_C",
+          "variables": [
+            "BMXWAIST"
+          ]
+        },
+        "2005-2006": {
+          "file": "BMX_D",
+          "variables": [
+            "BMXWAIST"
+          ]
+        },
+        "2007-2008": {
+          "file": "BMX_E",
+          "variables": [
+            "BMXWAIST"
+          ]
+        },
+        "2009-2010": {
+          "file": "BMX_F",
+          "variables": [
+            "BMXWAIST"
+          ]
+        },
+        "2011-2012": {
+          "file": "BMX_G",
+          "variables": [
+            "BMXWAIST"
+          ]
+        },
+        "2013-2014": {
+          "file": "BMX_H",
+          "variables": [
+            "BMXWAIST"
+          ]
+        },
+        "2015-2016": {
+          "file": "BMX_I",
+          "variables": [
+            "BMXWAIST"
+          ]
+        },
+        "2017-2018": {
+          "file": "BMX_J",
+          "variables": [
+            "BMXWAIST"
+          ]
+        }
+      },
+      "n": 43946,
+      "n_by_cycle": {
+        "2001-2002": 4460,
+        "2003-2004": 4256,
+        "2005-2006": 4188,
+        "2007-2008": 5322,
+        "2009-2010": 5640,
+        "2011-2012": 4924,
+        "2013-2014": 5210,
+        "2015-2016": 5053,
+        "2017-2018": 4893
+      },
+      "weighted": {
+        "p01": 68.7,
+        "p99": 144.7
+      },
+      "unweighted": {
+        "p01": 68.7,
+        "p99": 144.4
+      }
+    },
+    "bp_sys": {
+      "unit": "mmHg",
+      "weight": "WTMEC2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "BPX_B",
+          "variables": [
+            "BPXSY1",
+            "BPXSY2",
+            "BPXSY3",
+            "BPXSY4"
+          ]
+        },
+        "2003-2004": {
+          "file": "BPX_C",
+          "variables": [
+            "BPXSY1",
+            "BPXSY2",
+            "BPXSY3",
+            "BPXSY4"
+          ]
+        },
+        "2005-2006": {
+          "file": "BPX_D",
+          "variables": [
+            "BPXSY1",
+            "BPXSY2",
+            "BPXSY3",
+            "BPXSY4"
+          ]
+        },
+        "2007-2008": {
+          "file": "BPX_E",
+          "variables": [
+            "BPXSY1",
+            "BPXSY2",
+            "BPXSY3",
+            "BPXSY4"
+          ]
+        },
+        "2009-2010": {
+          "file": "BPX_F",
+          "variables": [
+            "BPXSY1",
+            "BPXSY2",
+            "BPXSY3",
+            "BPXSY4"
+          ]
+        },
+        "2011-2012": {
+          "file": "BPX_G",
+          "variables": [
+            "BPXSY1",
+            "BPXSY2",
+            "BPXSY3",
+            "BPXSY4"
+          ]
+        },
+        "2013-2014": {
+          "file": "BPX_H",
+          "variables": [
+            "BPXSY1",
+            "BPXSY2",
+            "BPXSY3",
+            "BPXSY4"
+          ]
+        },
+        "2015-2016": {
+          "file": "BPX_I",
+          "variables": [
+            "BPXSY1",
+            "BPXSY2",
+            "BPXSY3",
+            "BPXSY4"
+          ]
+        },
+        "2017-2018": {
+          "file": "BPX_J",
+          "variables": [
+            "BPXSY1",
+            "BPXSY2",
+            "BPXSY3",
+            "BPXSY4"
+          ]
+        }
+      },
+      "n": 44539,
+      "n_by_cycle": {
+        "2001-2002": 4486,
+        "2003-2004": 4198,
+        "2005-2006": 4210,
+        "2007-2008": 5377,
+        "2009-2010": 5718,
+        "2011-2012": 5021,
+        "2013-2014": 5333,
+        "2015-2016": 5248,
+        "2017-2018": 4948
+      },
+      "weighted": {
+        "p01": 92.0,
+        "p99": 180.0
+      },
+      "unweighted": {
+        "p01": 92.67,
+        "p99": 186.67
+      }
+    },
+    "bp_di": {
+      "unit": "mmHg",
+      "weight": "WTMEC2YR",
+      "nhanes": {
+        "2001-2002": {
+          "file": "BPX_B",
+          "variables": [
+            "BPXDI1",
+            "BPXDI2",
+            "BPXDI3",
+            "BPXDI4"
+          ]
+        },
+        "2003-2004": {
+          "file": "BPX_C",
+          "variables": [
+            "BPXDI1",
+            "BPXDI2",
+            "BPXDI3",
+            "BPXDI4"
+          ]
+        },
+        "2005-2006": {
+          "file": "BPX_D",
+          "variables": [
+            "BPXDI1",
+            "BPXDI2",
+            "BPXDI3",
+            "BPXDI4"
+          ]
+        },
+        "2007-2008": {
+          "file": "BPX_E",
+          "variables": [
+            "BPXDI1",
+            "BPXDI2",
+            "BPXDI3",
+            "BPXDI4"
+          ]
+        },
+        "2009-2010": {
+          "file": "BPX_F",
+          "variables": [
+            "BPXDI1",
+            "BPXDI2",
+            "BPXDI3",
+            "BPXDI4"
+          ]
+        },
+        "2011-2012": {
+          "file": "BPX_G",
+          "variables": [
+            "BPXDI1",
+            "BPXDI2",
+            "BPXDI3",
+            "BPXDI4"
+          ]
+        },
+        "2013-2014": {
+          "file": "BPX_H",
+          "variables": [
+            "BPXDI1",
+            "BPXDI2",
+            "BPXDI3",
+            "BPXDI4"
+          ]
+        },
+        "2015-2016": {
+          "file": "BPX_I",
+          "variables": [
+            "BPXDI1",
+            "BPXDI2",
+            "BPXDI3",
+            "BPXDI4"
+          ]
+        },
+        "2017-2018": {
+          "file": "BPX_J",
+          "variables": [
+            "BPXDI1",
+            "BPXDI2",
+            "BPXDI3",
+            "BPXDI4"
+          ]
+        }
+      },
+      "n": 44539,
+      "n_by_cycle": {
+        "2001-2002": 4486,
+        "2003-2004": 4198,
+        "2005-2006": 4210,
+        "2007-2008": 5377,
+        "2009-2010": 5718,
+        "2011-2012": 5021,
+        "2013-2014": 5333,
+        "2015-2016": 5248,
+        "2017-2018": 4948
+      },
+      "weighted": {
+        "p01": 36.67,
+        "p99": 99.33
+      },
+      "unweighted": {
+        "p01": 30.67,
+        "p99": 100.67
+      }
+    },
+    "kcal": {
+      "unit": "kcal",
+      "weight": "WTDRD1",
+      "nhanes": {
+        "2001-2002": {
+          "file": "DRXTOT_B",
+          "variables": [
+            "DRXTKCAL"
+          ],
+          "reliable_if": "DRDDRSTZ == 1"
+        },
+        "2003-2004": {
+          "file": "DR1TOT_C",
+          "variables": [
+            "DR1TKCAL"
+          ],
+          "reliable_if": "DR1DRSTZ == 1"
+        },
+        "2005-2006": {
+          "file": "DR1TOT_D",
+          "variables": [
+            "DR1TKCAL"
+          ],
+          "reliable_if": "DR1DRSTZ == 1"
+        },
+        "2007-2008": {
+          "file": "DR1TOT_E",
+          "variables": [
+            "DR1TKCAL"
+          ],
+          "reliable_if": "DR1DRSTZ == 1"
+        },
+        "2009-2010": {
+          "file": "DR1TOT_F",
+          "variables": [
+            "DR1TKCAL"
+          ],
+          "reliable_if": "DR1DRSTZ == 1"
+        },
+        "2011-2012": {
+          "file": "DR1TOT_G",
+          "variables": [
+            "DR1TKCAL"
+          ],
+          "reliable_if": "DR1DRSTZ == 1"
+        },
+        "2013-2014": {
+          "file": "DR1TOT_H",
+          "variables": [
+            "DR1TKCAL"
+          ],
+          "reliable_if": "DR1DRSTZ == 1"
+        },
+        "2015-2016": {
+          "file": "DR1TOT_I",
+          "variables": [
+            "DR1TKCAL"
+          ],
+          "reliable_if": "DR1DRSTZ == 1"
+        },
+        "2017-2018": {
+          "file": "DR1TOT_J",
+          "variables": [
+            "DR1TKCAL"
+          ],
+          "reliable_if": "DR1DRSTZ == 1"
+        }
+      },
+      "n": 43353,
+      "n_by_cycle": {
+        "2001-2002": 4464,
+        "2003-2004": 4241,
+        "2005-2006": 4204,
+        "2007-2008": 5364,
+        "2009-2010": 5695,
+        "2011-2012": 4752,
+        "2013-2014": 4985,
+        "2015-2016": 4954,
+        "2017-2018": 4694
+      },
+      "weighted": {
+        "p01": 549.0,
+        "p99": 5314.0
+      },
+      "unweighted": {
+        "p01": 521.0,
+        "p99": 5334.0
+      }
+    }
+  }
+}

@@ -1,8 +1,9 @@
 """
 Physiologic plausibility reference framework.
 
-Empirical plausibility intervals are derived from NHANES-like population distributions
-and are distinct from clinical guideline thresholds, which are informational only.
+Empirical plausibility intervals are the survey-weighted 1st and 99th percentiles
+of NHANES 2001-2018 adults (`scripts/build_nhanes_bands.py`) and are distinct
+from clinical guideline thresholds, which are informational only.
 
 **Two tiers, not one.** An improbability band says a value is unusual for the
 reference population; an impossibility band says it cannot describe a living
@@ -21,7 +22,7 @@ repair proposal (set the entry to missing) with the affected rows shown.
 any more (`MISC-018`).** A reference interval is the central 95% of a healthy
 reference population — the 2.5th to 97.5th percentile, CLSI EP28-A3c, minimum
 reference sample n=120. `p01`/`p99` is the central 98% and is a different
-quantity; for `bp_sys` it gives 90-200 mmHg where the published adult reference
+quantity; for `bp_sys` it gives 92-180 mmHg where the published adult reference
 interval is 90-120. Calling it one asserted a clinical term of art this file
 does not hold, to both doors.
 
@@ -41,8 +42,10 @@ from ml.clinical_units import CLINICAL_VARIABLES
 
 
 DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
-    "version": "nhanes_reference_demo_v3_aliases",
-    "source": "NHANES (reference population, demo defaults)",
+    "version": "nhanes_2001_2018_weighted_p01_p99_v4",
+    "source": ("NHANES 2001–2018 (9 cycles), adults aged 20+, non-pregnant, "
+               "survey-weighted 1st and 99th percentiles; "
+               "built by scripts/build_nhanes_bands.py"),
     # `aliases` is how a column earns this variable's bounds. Matching is exact
     # against the key or one of these, after case and separators are stripped —
     # never by substring, which would let `hba1c_proxy` inherit HbA1c's floor
@@ -51,36 +54,39 @@ DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
     "variables": {
         # p01/p99  — the improbability band: unusual for this population.
         #   NOT a reference interval, which is the central 95% (`MISC-018`).
+        #   Copied from scripts/nhanes_bands.json, which
+        #   scripts/build_nhanes_bands.py writes with its provenance; a test
+        #   holds them equal, so change them by rebuilding, not by hand.
         # floor/ceiling — the impossibility band: incompatible with a living
         #   person, or with the instrument that produced the number. Deliberately
         #   generous: this tier proposes a repair, so a false positive here costs
         #   more than a missed one, and the improbability band still catches
         #   the merely improbable.
-        "glucose":      {"unit": "mg/dL", "p01": 70,  "p99": 200,  "floor": 10,   "ceiling": 2000,
+        "glucose":      {"unit": "mg/dL", "p01": 77.0, "p99": 254.0, "floor": 10,  "ceiling": 2000,
                          "aliases": ["blood_glucose", "serum_glucose", "plasma_glucose",
                                      "fasting_glucose", "glucose_mgdl", "glu", "lbxglu"]},
-        "bmi":          {"unit": "kg/m²", "p01": 15,  "p99": 50,   "floor": 8,    "ceiling": 200,
+        "bmi":          {"unit": "kg/m²", "p01": 18.0, "p99": 50.3, "floor": 8,    "ceiling": 200,
                          "aliases": ["body_mass_index", "bmxbmi"]},
-        "hba1c":        {"unit": "%",     "p01": 4.0, "p99": 15.0, "floor": 2.0,  "ceiling": 30.0,
+        "hba1c":        {"unit": "%",     "p01": 4.5, "p99": 10.0, "floor": 2.0,  "ceiling": 30.0,
                          "aliases": ["a1c", "hemoglobin_a1c", "glycated_hemoglobin",
                                      "hgba1c", "lbxgh"]},
-        "cholesterol":  {"unit": "mmol/L", "p01": 2.0, "p99": 10.0, "floor": 0.3, "ceiling": 40.0,
+        "cholesterol":  {"unit": "mmol/L", "p01": 2.95, "p99": 7.99, "floor": 0.3, "ceiling": 40.0,
                          "aliases": ["total_cholesterol", "chol", "tc", "lbxtc"]},
-        "triglyceride": {"unit": "mg/dL", "p01": 50,  "p99": 500,  "floor": 5,    "ceiling": 10000,
+        "triglyceride": {"unit": "mg/dL", "p01": 31.0, "p99": 511.0, "floor": 5,  "ceiling": 10000,
                          "aliases": ["triglycerides", "trig", "tg", "lbxtr"]},
-        "weight":       {"unit": "kg",    "p01": 35,  "p99": 200,  "floor": 0.4,  "ceiling": 650,
+        "weight":       {"unit": "kg",    "p01": 46.2, "p99": 149.0, "floor": 0.4, "ceiling": 650,
                          "aliases": ["body_weight", "wt", "weight_kg", "bmxwt"]},
-        "height":       {"unit": "cm",    "p01": 140, "p99": 210,  "floor": 20,   "ceiling": 280,
+        "height":       {"unit": "cm",    "p01": 147.0, "p99": 191.1, "floor": 20, "ceiling": 280,
                          "aliases": ["standing_height", "ht", "height_cm", "bmxht"]},
-        "waist":        {"unit": "cm",    "p01": 55,  "p99": 150,  "floor": 20,   "ceiling": 350,
+        "waist":        {"unit": "cm",    "p01": 68.7, "p99": 144.7, "floor": 20,  "ceiling": 350,
                          "aliases": ["waist_circumference", "waist_cm", "bmxwaist"]},
-        "bp_sys":       {"unit": "mmHg",  "p01": 90,  "p99": 200,  "floor": 40,   "ceiling": 300,
+        "bp_sys":       {"unit": "mmHg",  "p01": 92.0, "p99": 180.0, "floor": 40,  "ceiling": 300,
                          "aliases": ["systolic", "systolic_bp", "sbp", "bp_systolic",
                                      "bpxsy1"]},
-        "bp_di":        {"unit": "mmHg",  "p01": 50,  "p99": 120,  "floor": 15,   "ceiling": 220,
+        "bp_di":        {"unit": "mmHg",  "p01": 36.67, "p99": 99.33, "floor": 15, "ceiling": 220,
                          "aliases": ["diastolic", "diastolic_bp", "dbp", "bp_diastolic",
                                      "bpxdi1"]},
-        "kcal":         {"unit": "kcal",  "p01": 800, "p99": 4500, "floor": 100,  "ceiling": 30000,
+        "kcal":         {"unit": "kcal",  "p01": 549.0, "p99": 5314.0, "floor": 100, "ceiling": 30000,
                          "aliases": ["energy", "calories", "kilocalories", "energy_kcal",
                                      "dr1tkcal"]},
     },
@@ -192,7 +198,7 @@ def get_improbability_band(reference: Dict[str, Any],
     CLSI EP28-A3c, which also sets a minimum reference sample of n=120
     (`research/CLINICAL_SURVEY_PACK.md` §A1.2). What this returns is the
     central **98%**, from a percentile pair, and for `bp_sys` that is
-    `90–200 mmHg` where §A1.2's own table gives the typical adult reference
+    `92–180 mmHg` where §A1.2's own table gives the typical adult reference
     interval as `90–120`. The upper bound was wrong by a **category**, not by
     calibration.
 
