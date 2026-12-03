@@ -1859,7 +1859,7 @@ class NarrativeEngine:
                     best_name = self._model_name(sorted_models[0][0])
                     worst_name = self._model_name(sorted_models[-1][0])
                     parts.append(
-                        f"{best_name} achieved the highest F1 score, "
+                        f"{best_name} achieved the highest {self._metric_name('F1')}, "
                         f"while {worst_name} demonstrated the lowest classification performance."
                     )
         
@@ -1963,7 +1963,7 @@ class NarrativeEngine:
                 if acc is not None:
                     headline = f"accuracy = {self._fmt_param(acc)}"
                 elif f1 is not None:
-                    headline = f"F1 = {self._fmt_param(f1)}"
+                    headline = f"{self._metric_name('F1')} = {self._fmt_param(f1)}"
                 if headline:
                     if _comparative:
                         parts.append(
@@ -2437,7 +2437,14 @@ class NarrativeEngine:
         return key.replace("_", " ").title()
 
     def _metric_name(self, key: str) -> str:
-        """Return human-readable metric name, falling back to the key itself."""
+        """Return human-readable metric name, falling back to the key itself.
+
+        F1 is named for what it holds — the positive class's F1, or macro F1
+        (`ml.eval.f1_label`) — when Train & Compare recorded which.
+        """
+        if key == "F1":
+            from ml.eval import f1_display_name
+            return f1_display_name(_METRIC_NAMES["F1"])
         return _METRIC_NAMES.get(key, key)
 
     def _fmt_param(self, v: Any) -> str:
