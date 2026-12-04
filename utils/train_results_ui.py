@@ -207,10 +207,10 @@ def _fold_figure(order: List[Dict[str, Any]], task_type: str, basis: up.Basis,
         vals = r.get("fold_values")
         if not vals:
             continue
-        colour = _ACCENT if r["model"] in best else _MUTED
+        color = _ACCENT if r["model"] in best else _MUTED
         fig.add_trace(go.Box(y=vals, name=model_label(r["model"], task_type), boxpoints="all",
-                             jitter=0.35, pointpos=0, marker=dict(color=colour, size=6),
-                             line=dict(color=colour), fillcolor="rgba(102,126,234,0.10)"
+                             jitter=0.35, pointpos=0, marker=dict(color=color, size=6),
+                             line=dict(color=color), fillcolor="rgba(102,126,234,0.10)"
                              if r["model"] in best else "rgba(148,163,184,0.10)",
                              showlegend=False))
     fig.update_layout(template="plotly_white", height=330, margin=dict(l=10, r=10, t=40, b=10),
@@ -479,14 +479,14 @@ def _render_validity(mr: Dict[str, Any], task_type: str, basis: up.Basis,
         m = keys[picked[0]]
         key = next(k for k, t in checks if t == picked[1])
         c = _cells(mr[m], task_type)[key]
-        badge_colour = {mv.PASS: "#15803d", mv.WARN: "#b45309", mv.NOT_APPLICABLE: "#64748b",
+        badge_color = {mv.PASS: "#15803d", mv.WARN: "#b45309", mv.NOT_APPLICABLE: "#64748b",
                         mv.NOT_COMPUTED: "#b91c1c"}.get(c["status"], "#64748b")
         left, right = st.columns([2, 3])
         with left:
             st.markdown(
                 f"<div style='margin-top:0.4rem'><span style='font-size:1.05rem;font-weight:600'>"
                 f"{model_label(m, task_type)} · {titles[key]}</span>&nbsp;&nbsp;"
-                f"<span style='background:{badge_colour};color:white;border-radius:10px;"
+                f"<span style='background:{badge_color};color:white;border-radius:10px;"
                 f"padding:2px 10px;font-size:0.78rem;font-weight:600'>{c['status']}</span></div>",
                 unsafe_allow_html=True)
             st.markdown(c["reason"])
