@@ -82,8 +82,15 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
 
 # Stability selection (Meinshausen–Bühlmann) with a cutoff and an error bound
 .faq_print('stability-selection', local({
-  p <- 50; cutoff <- 0.75; PFER <- 1; q <- floor(sqrt(PFER * (2 * cutoff - 1) * p))
-  c(q = q, `bound on E[V]` = q^2 / ((2 * cutoff - 1) * p), kept = sum(c(0.80, 0.75, 0.74, 0.30) >= cutoff))
+  pars <- function(p, cutoff = NULL, q = NULL, PFER = NULL) {   # stabs::stabsel_parameters, assumption 'none'
+    if (is.null(cutoff)) cutoff <- min(1, (q^2 / (PFER * p) + 1) / 2)
+    if (is.null(q)) q <- floor(sqrt(PFER * (2 * cutoff - 1) * p))
+    c(q = q, cutoff = cutoff, bound = q^2 / ((2 * cutoff - 1) * p)) }
+  one <- pars(20, cutoff = 0.75, PFER = 1); two <- pars(20, cutoff = 0.8, q = 3)
+  ever <- c(); chosen <- c()
+  for (nz in list(3, c(3, 7), c(3, 7, 1, 9))) { if (length(union(ever, nz)) > one[['q']]) break; ever <- union(ever, nz); chosen <- nz }
+  c(q = one[['q']], bound = one[['bound']], `bound, q = 3 and cutoff 0.8` = two[['bound']],
+    `selected on this half` = length(chosen), kept = sum(c(92, 75, 74, 12) / 100 >= one[['cutoff']]))
 }))
 
 # Regression metrics: RMSE, MAE, R² and median absolute error
