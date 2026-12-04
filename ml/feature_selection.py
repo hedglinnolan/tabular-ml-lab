@@ -67,9 +67,13 @@ def lasso_path_selection(
             model = LassoCV(cv=cv_folds, alphas=n_alphas, random_state=random_state, max_iter=10000)
     else:
         from sklearn.linear_model import LogisticRegressionCV
+        # L1 spelled the scikit-learn >= 1.8 way (`penalty=` goes in 1.10), and
+        # `scoring` pinned to accuracy, today's default, which becomes
+        # neg_log_loss in 1.11. Fits the same model as before.
         model = LogisticRegressionCV(
-            cv=cv_folds, penalty='l1', solver='saga',
+            cv=cv_folds, l1_ratios=(1.0,), solver='saga',
             Cs=n_alphas, random_state=random_state, max_iter=10000,
+            scoring='accuracy', use_legacy_attributes=False,
         )
 
     model.fit(X, y)
@@ -84,7 +88,8 @@ def lasso_path_selection(
         alphas, path_coefs, _ = lasso_path(X, y, alphas=alphas_grid)
     else:
         coefs = model.coef_.ravel() if model.coef_.ndim > 1 else model.coef_
-        optimal_alpha = 1.0 / model.C_[0] if hasattr(model, 'C_') else 0.0
+        # `C_` is a float without the legacy attributes, an array with them.
+        optimal_alpha = 1.0 / float(np.atleast_1d(model.C_)[0]) if hasattr(model, 'C_') else 0.0
         alphas, path_coefs = None, None
 
     # Selected features (non-zero coefficients)
@@ -292,7 +297,7 @@ def stability_selection(
             model = Lasso(alpha=0.01, max_iter=10000, random_state=rng.randint(10000))
         else:
             model = LogisticRegression(
-                penalty='l1', solver='saga', C=100.0,
+                l1_ratio=1.0, solver='saga', C=100.0,   # L1 (`penalty=` goes in 1.10)
                 max_iter=10000, random_state=rng.randint(10000),
             )
 
