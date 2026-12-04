@@ -49,6 +49,7 @@ def test_the_theory_reference_states_the_bound_and_its_assumptions():
     assert "q = floor(√(bound × (2 × cutoff − 1) × p))" in theory
     assert "equally likely to be picked by the lasso" in theory
     assert "no worse than random" in theory
+    assert "below the bound of 0.8 or 1 the runs stated" in theory   # the simulation
     assert "selection-frequency screen" not in theory
 
 

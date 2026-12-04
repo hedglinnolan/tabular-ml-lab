@@ -16,7 +16,41 @@ the run states, the share of data sets with at least one, and the share of
 the related features found. The bound is on the expected value of V, so the
 mean over data sets is what is compared with it.
 
-Run from the repository root:
+Result with 40 data sets per setting (Dec 2026, this commit's code). V is the
+number of stable features unrelated to the outcome; "found" is the share of
+the three related features in the stable set.
+
+    outcome      data    n    p   q  bound  mean V  (se)    V >= 1  found
+    numeric      null    100  10  2  0.8    0.025   (0.025) 2.5%
+    numeric      null    100  50  5  1.0    0.100   (0.048) 10%
+    numeric      null    400  10  2  0.8    0.250   (0.069) 25%
+    numeric      null    400  50  5  1.0    0.125   (0.053) 12.5%
+    numeric      signal  100  10  2  0.8    0       (0)     0%      40%
+    numeric      signal  100  50  5  1.0    0       (0)     0%      50%
+    numeric      signal  400  10  2  0.8    0       (0)     0%      60%
+    numeric      signal  400  50  5  1.0    0.050   (0.035) 5%      99%
+    two-class    null    100  10  2  0.8    0.050   (0.035) 5%
+    two-class    null    100  50  5  1.0    0.150   (0.057) 15%
+    two-class    null    400  10  2  0.8    0.100   (0.048) 10%
+    two-class    null    400  50  5  1.0    0.125   (0.053) 12.5%
+    two-class    signal  100  10  2  0.8    0       (0)     0%      24%
+    two-class    signal  100  50  5  1.0    0       (0)     0%      22.5%
+    two-class    signal  400  10  2  0.8    0       (0)     0%      58%
+    two-class    signal  400  50  5  1.0    0       (0)     0%      77.5%
+    three-class  null    100  10  2  0.8    0.025   (0.025) 2.5%
+    three-class  null    100  50  5  1.0    0.025   (0.025) 2.5%
+    three-class  null    400  10  2  0.8    0.075   (0.042) 7.5%
+    three-class  null    400  50  5  1.0    0.100   (0.048) 10%
+    three-class  signal  100  10  2  0.8    0       (0)     0%      20%
+    three-class  signal  100  50  5  1.0    0.025   (0.025) 2.5%    17.5%
+    three-class  signal  400  10  2  0.8    0       (0)     0%      43%
+    three-class  signal  400  50  5  1.0    0       (0)     0%      97%
+
+In every setting the mean V is below the stated bound. With q = 2 and a cutoff
+of 0.75, at most two features can be stable (the selection frequencies sum to
+at most q), so the p = 10 rows cannot find all three related features.
+
+Run from the repository root (about 15 minutes on six cores):
 
     python scripts/stability_selection_error_simulation.py 40 6
 """

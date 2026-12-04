@@ -2025,6 +2025,14 @@ per half at or below q, so the bound holds.
 **Tradeoff.** The bound makes stability selection cautious. With few rows or weak
 effects it may keep no feature at all, which is a statement about what the data
 can support.
+
+**In simulation.** We ran the app's stability selection at its defaults on 40
+simulated data sets per setting: 100 or 400 rows, 10 or 50 features, a numeric,
+two-class or three-class outcome, and either no feature related to the outcome or
+three. In every setting the average number of kept features unrelated to the
+outcome was at most 0.25, below the bound of 0.8 or 1 the runs stated. With three
+related features, it found 18% to 99% of them: few with 100 rows and weak effects,
+nearly all with 400 rows.
 """)
         section("Consensus Approach")
         st.markdown("""
