@@ -113,6 +113,57 @@ def categorical_association_test(
         return (float("nan"), float("nan"), "chi-squared")
 
 
+def cramers_v(contingency) -> float:
+    """Cramér's V from the UNCORRECTED Pearson chi-square.
+
+    sqrt(X2 / (n * (min(r, c) - 1))), as R's
+    sqrt(chisq.test(t, correct = FALSE)$statistic / (n * (min(dim(t)) - 1)))
+    and DescTools::CramerV(correct = FALSE). scipy applies Yates' correction
+    to a 2x2 table by default, which would understate V.
+    """
+    table = np.asarray(contingency, dtype=float)
+    if table.ndim != 2:
+        return float("nan")
+    n = float(table.sum())
+    min_dim = min(table.shape) - 1
+    if n <= 0 or min_dim <= 0:
+        return float("nan")
+    try:
+        chi2 = float(stats.chi2_contingency(table, correction=False)[0])
+    except Exception:
+        return float("nan")
+    return float(np.sqrt(chi2 / (n * min_dim)))
+
+
+def categorical_association_summary(contingency, use_fisher: bool = False) -> dict:
+    """Everything the Hypothesis Testing page reports for two categorical variables.
+
+    The test is `categorical_association_test` (chi-square as R's chisq.test
+    default, Yates on a 2x2 only; Fisher's exact test when asked on a 2x2).
+    Cramér's V is the effect size, from the uncorrected chi-square whichever
+    test gave the p-value. `dof` and `min_expected` describe the chi-square
+    approximation (expected counts under independence).
+    """
+    stat, p, test_name = categorical_association_test(contingency, use_fisher=use_fisher)
+    table = np.asarray(contingency, dtype=float)
+    out = {
+        "stat": stat,
+        "p": p,
+        "test_name": test_name,
+        "n": int(table.sum()) if table.size else 0,
+        "dof": None,
+        "min_expected": None,
+        "cramers_v": cramers_v(table) if table.size else float("nan"),
+    }
+    try:
+        _, _, dof, expected = stats.chi2_contingency(table)
+        out["dof"] = int(dof)
+        out["min_expected"] = float(np.min(expected))
+    except Exception:
+        pass
+    return out
+
+
 def normality_check(series: Union[np.ndarray, list]) -> Tuple[float, float, str]:
     """
     Shapiro–Wilk normality test. Sample capped at 5000 for performance.
