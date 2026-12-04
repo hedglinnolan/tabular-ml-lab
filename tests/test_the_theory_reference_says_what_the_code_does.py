@@ -638,3 +638,47 @@ def test_the_shapiro_wilk_cap_and_the_pretest_caveat_are_stated():
     text = ST()
     assert "above 5,000 values it tests a random sample of 5,000" in text
     assert "[Rochon et al., 2012]" in text
+
+
+# ── Sensitivity & Robustness ─────────────────────────────────────────────────
+
+def SE() -> str:
+    return _chapter("render_sensitivity")
+
+
+def test_the_seed_labels_and_defaults_are_the_sensitivity_pages():
+    page = _source("pages", "08_Sensitivity_Analysis.py")
+    for label in ("**Highly robust.**", "**Moderately robust.**", "**Some instability.**",
+                  "**Unstable.**"):
+        assert label in page
+    assert 'st.slider("Number of seeds to test", 3, 20, 8' in page
+    text = SE()
+    assert "**CV 2–5%:** Moderately robust" in text and "**CV 5–10%:** Some instability" in text
+    assert "**CV 2–5%:** Acceptable" not in text
+    assert "(8 by default, from 3 to 20)" in text
+    assert "not to be confused with cross-validation" in text
+    src = THEORY.read_text(encoding="utf-8")
+    assert '"Moderately robust" if cv_pct < 5 else "Some instability"' in src
+
+
+def test_feature_dropout_is_not_called_causal_and_matches_the_page():
+    page = _source("pages", "08_Sensitivity_Analysis.py")
+    assert "_fill = _col.median()" in page
+    assert "1, min(len(feature_names), 30), min(len(feature_names), 15)" in page
+    text = SE()
+    assert "This provides a *causal* complement" not in text
+    assert "None of the three is causal" in text
+    assert "the feature is replaced by a constant on every row" in text
+    assert "it can safely be removed" not in text
+    assert "Removing it is beneficial." not in text
+    assert "15 by default, up to 30" in text
+
+
+def test_the_bootstrap_text_matches_the_bca_code_and_the_statistics():
+    assert "Jackknife over every row" in _source("ml", "bootstrap.py")
+    text = SE()
+    assert "Its acceleration term comes from a full jackknife" in text
+    assert "the CI tightens" not in text
+    assert "The interval does not get narrower with more resamples" in text
+    assert "(1,000 resamples) for every primary metric on every model" not in text
+    assert "for the models you mark for reporting, once the test set is opened" in text

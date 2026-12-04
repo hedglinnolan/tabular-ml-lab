@@ -4958,8 +4958,8 @@ useful than a p-value; an SMD above 0.1 is a common flag.
 
 def render_sensitivity():
     intro(
-        "A result that changes dramatically with a different random seed or a slightly "
-        "different sample is not a result — it's an accident. Sensitivity analysis "
+        "A result that changes a lot with a different random seed or a slightly "
+        "different sample is fragile. Sensitivity analysis "
         "quantifies how stable your findings are and where fragility lurks. "
         "This covers the theory behind the <strong>Sensitivity Analysis</strong> page."
     )
@@ -4999,29 +4999,38 @@ instability can arise from:
 
         section("How the App Tests Seed Sensitivity")
         st.markdown("""
-The app retrains the selected model across multiple seeds (default: 8, configurable
-up to 20). For each seed:
+The app retrains the selected model across several seeds (8 by default, from 3 to 20).
+It pools the training, validation and test rows, and for each seed:
 
-1. A new train/test split is generated.
+1. A new train/test split is drawn, with the same test share.
 2. The model is retrained from scratch on the new training set.
 3. Performance metrics are computed on the new test set.
 
+Because the pool includes the sealed test rows, the app records that they were used
+here. Your reported numbers still come from the original test set on Train & Compare.
+
 The result is a distribution of metric values across seeds, from which the app
-computes the mean, standard deviation, and **coefficient of variation (CV)**:
+computes the mean, standard deviation, and **coefficient of variation** (shown as
+"CV (%)" — not to be confused with cross-validation):
 """)
         st.latex(r"""
         \text{CV} = \frac{\sigma_{\text{metric}}}{\mu_{\text{metric}}} \times 100\%
         """)
         st.markdown("""
 The coefficient of variation expresses the standard deviation as a percentage of
-the mean. The app uses these thresholds:
+the mean. The app labels it with its own rules of thumb, not cut-offs from the
+literature:
 
 - **CV < 2%:** Highly robust — results are stable across random splits.
-- **CV 2–5%:** Acceptable — some variation, but conclusions are likely reliable.
-- **CV 5–10%:** Concerning — consider ensemble methods, larger training sets, or
+- **CV 2–5%:** Moderately robust — some variation, acceptable for most applications.
+- **CV 5–10%:** Some instability — consider ensemble methods, larger training sets, or
   simpler models.
-- **CV > 10%:** Unstable — the result is not reliable and should not be reported
-  as a single number without the variation range.
+- **CV > 10%:** Unstable — the result should not be reported as a single number
+  without the variation range.
+
+The coefficient of variation suits metrics that stay well away from zero, such as RMSE
+or AUC. For R², which can be near zero or negative, it can be huge or meaningless; read
+the standard deviation and the range instead.
 """)
 
         with st.expander("🧮 Interactive: See how seed choice affects reported performance"):
@@ -5050,7 +5059,7 @@ the mean. The app uses these thresholds:
                 seed_scores.append(1 - ss_res_s / max(ss_tot_s, 1e-10))
 
             cv_pct = np.std(seed_scores, ddof=1) / max(abs(np.mean(seed_scores)), 1e-10) * 100
-            stability = "Highly robust" if cv_pct < 2 else "Acceptable" if cv_pct < 5 else "Concerning" if cv_pct < 10 else "Unstable"
+            stability = "Highly robust" if cv_pct < 2 else "Moderately robust" if cv_pct < 5 else "Some instability" if cv_pct < 10 else "Unstable"
             bar_colors = ["rgba(220, 38, 38, 0.7)" if s == min(seed_scores) or s == max(seed_scores) else "rgba(99, 102, 241, 0.7)" for s in seed_scores]
 
             fig_seed = go.Figure()
@@ -5065,7 +5074,8 @@ the mean. The app uses these thresholds:
             st.plotly_chart(fig_seed)
             st.markdown(
                 "**Train your eye:** The red bars are the best and worst seeds — they define the range of results you might have reported. "
-                "Slide the signal-to-noise ratio down: the bars spread apart, the CV% climbs, and the stability label shifts from 'Robust' toward 'Unstable.' "
+                "Slide the signal-to-noise ratio down: the bars spread apart, the CV% climbs, and the stability label shifts from 'Highly robust' toward 'Unstable.' "
+                "(This demo scores R², so at low signal its CV% grows large partly because the mean R² nears zero.) "
                 "**The key question:** would you feel comfortable putting the best red bar in a paper? "
                 "If the worst red bar would tell a different story, you should report the mean ± SD across seeds, not a single run."
             )
@@ -5089,8 +5099,9 @@ the mean. The app uses these thresholds:
     with tabs[1]:
         st.markdown("""
 Feature dropout analysis removes one feature at a time, retrains the model, and
-measures the change in performance. This provides a *causal* complement to
-SHAP and permutation importance, which are *observational*.
+measures the change in performance. It complements SHAP and permutation importance,
+which describe one fitted model, by asking what a model refit without the feature can
+do. None of the three is causal: they describe the model, not the biology.
 """)
 
         section("How Feature Dropout Differs from Permutation Importance")
@@ -5101,35 +5112,39 @@ was trained with that feature present, so its internal structure still "expects"
 it. Shuffling creates unrealistic data points (e.g., a 25-year-old with the
 income of a 60-year-old) that the model was never trained to handle.
 
-Feature dropout takes the stronger approach: it *removes* the feature entirely and
+Feature dropout takes the other approach: it *removes* the feature's information and
 *retrains from scratch*. This measures what the model would have learned *if the
 feature had never been available*. It is slower (one full retraining per feature)
-but answers a more informative question: "Does the model genuinely need this feature,
-or can it reconstruct the same information from other features?"
+but answers a different question: "Does the model need this feature, or can it
+reconstruct the same information from other features?" In this app, the feature is
+replaced by a constant on every row (its training median, or its most frequent value),
+the preprocessing and the model are refit, and the held-out test set is scored.
 """)
 
         section("Interpreting Dropout Results")
         st.markdown("""
 Three outcomes are possible when feature *j* is removed:
 
-- **Performance drops significantly:** Feature *j* carries unique signal that no
-  other feature can substitute for. It is genuinely important.
+- **Performance drops clearly:** Feature *j* carries signal that no other feature can
+  substitute for. The model needs it.
 - **Performance is unchanged:** Feature *j* is either redundant (its information is
-  captured by other features) or irrelevant (it was never useful). Either way, it
-  can safely be removed.
-- **Performance improves:** Feature *j* was actively hurting the model — likely adding
-  noise, introducing overfitting, or causing the model to learn a spurious
-  association. Removing it is beneficial.
+  captured by other features) or irrelevant (it was never useful). Either way, the
+  model does not need it to predict — though a covariate you need for interpretation
+  or adjustment may still belong in the model.
+- **Performance improves:** the feature may have been adding noise or helping the
+  model overfit. A small improvement can also be chance: each refit and the single
+  test split have their own noise, so check it across seeds before acting on it.
 
-The last case is particularly valuable: it identifies features that look
-important by simpler metrics (they may have high permutation importance) but are
-actually harmful when the model can adapt without them.
+Be careful with the last case. These scores come from the held-out test set, so
+dropping a feature *because* its test score rose makes the test set part of model
+selection, and the test score is then no longer an honest estimate.
 """)
 
         app_connection(
             "The <strong>Sensitivity Analysis</strong> page runs feature dropout for the "
-            "selected model across up to 30 features. It shows a bar chart of performance "
-            "change per feature, highlighting features whose removal improves performance. "
+            "selected model on the first features in column order: 15 by default, up to 30. "
+            "It shows a bar chart of performance change per feature (RMSE or accuracy on the "
+            "held-out test set), highlighting features whose removal improves performance. "
             "This complements the SHAP analysis from the Explainability page."
         )
 
@@ -5162,18 +5177,21 @@ distribution as the 95% CI. Simple and intuitive, but can have poor coverage
 when the bootstrap distribution is skewed.
 
 **BCa (Bias-Corrected and accelerated):** Adjusts for both bias and skewness in
-the bootstrap distribution. More reliable than the percentile method, especially
-for small samples. This is the method used by the app.
+the bootstrap distribution. In theory it is more accurate than the percentile method
+(it is "second-order accurate"), though with very small samples any bootstrap interval
+can fall short of 95% coverage. This is the method the app uses. Its acceleration
+term comes from a full jackknife: the statistic is recomputed with each row left out
+in turn, for every row.
 """)
         st.latex(r"""
         \text{CI}_{95\%}^{\text{BCa}} = \left[\hat{\theta}^*_{(\alpha_1)}, \;\hat{\theta}^*_{(\alpha_2)}\right]
         """)
-        st.markdown("""
+        st.markdown(f"""
 Here *θ̂*_(α₁)* and *θ̂*_(α₂)* are adjusted percentiles of the bootstrap distribution.
 The adjustment accounts for the fact that the bootstrap distribution may not be
-centered on the true parameter (bias correction) and may be wider in one direction
-than the other (acceleration).
-""")
+centered on the true parameter (bias correction), and that its spread can change with
+the value of the statistic, which makes it lopsided (acceleration). {cite("DiCiccio & Efron, 1996")}
+""", unsafe_allow_html=True)
 
         with st.expander("🧮 Interactive: Watch the bootstrap distribution build up"):
             boot_B = st.slider(
@@ -5213,9 +5231,10 @@ than the other (acceleration).
             st.markdown(
                 f"**Train your eye:** The green dotted lines mark the 95% CI: [{ci_lo:.2f}, {ci_hi:.2f}]. "
                 "Start at B = 20: the histogram is choppy and the CI boundaries jump around. "
-                "Slide B up to 500+: the shape stabilizes, the CI tightens, and you can see the slight **right skew** in the distribution. "
-                "That asymmetry means the upper and lower CI bounds are not equidistant from the mean — "
-                "this is exactly why BCa correction exists. "
+                "Slide B up to 500+: the shape stabilizes, the ends of the interval stop jumping, and you can see the slight **right skew** in the distribution. "
+                "The interval does not get narrower with more resamples: its width is set by the sample size (40 here), and B only removes the simulation noise. "
+                "The skew means the upper and lower CI bounds are not equidistant from the mean — "
+                "this is exactly why BCa correction exists (the green lines here are simple percentile bounds). "
                 "**In your own results:** overlapping bootstrap CIs for two models do not show that the models perform the same, "
                 "and overlap is not a test of their difference: models scored on the same test rows can differ reliably "
                 "even when their intervals overlap."
@@ -5226,14 +5245,15 @@ than the other (acceleration).
         )
 
         self_check(
-            "If two models differ by 0.01 in AUROC but their bootstrap confidence intervals overlap heavily, how strong is the evidence that one model is truly better?"
+            "Two models differ by 0.01 in AUROC and their bootstrap confidence intervals overlap heavily. Overlap is not a test of their difference — so what would you look at to judge whether one model is truly better?"
         )
 
         app_connection(
-            "The <strong>Train & Compare</strong> page computes BCa bootstrap 95% CIs "
-            "(1,000 resamples) for every primary metric on every model. These CIs "
-            "appear alongside point estimates and provide the uncertainty quantification "
-            "needed for publication."
+            "<strong>Train &amp; Compare</strong> computes 95% BCa bootstrap intervals "
+            "(1,000 resamples of the test rows) for the models you mark for reporting, once "
+            "the test set is opened. Before that, the spread across cross-validation folds "
+            "shows how much the scores move. Subgroup intervals on the Explainability page "
+            "use 200 resamples."
         )
 
         references([
@@ -5287,10 +5307,10 @@ credible range:
 """)
 
         app_connection(
-            "The <strong>Sensitivity Analysis</strong> page provides all the raw material "
-            "for these reporting patterns: seed sensitivity results with CV percentages, "
-            "feature dropout impact charts, and the <strong>Train & Compare</strong> page "
-            "provides bootstrap CIs for every metric."
+            "The <strong>Sensitivity Analysis</strong> page provides the raw material "
+            "for these reporting patterns: seed sensitivity results with coefficients of "
+            "variation, and feature dropout impact charts. The <strong>Train &amp; Compare</strong> "
+            "page provides bootstrap intervals for the test-set metrics of the models you mark."
         )
 
 
