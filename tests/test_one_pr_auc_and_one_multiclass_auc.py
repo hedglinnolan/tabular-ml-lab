@@ -48,7 +48,8 @@ def test_no_page_titles_a_pr_curve_with_the_trapezoidal_area():
 
 
 def test_the_tables_use_the_display_name():
-    assert "comparison_df.rename(columns=METRIC_DISPLAY_NAMES)" in _src("pages", "10_Report_Export.py")
+    # `metric_display_names()` is `METRIC_DISPLAY_NAMES` naming the event.
+    assert "comparison_df.rename(columns=metric_display_names())" in _src("pages", "10_Report_Export.py")
     # Train & Compare's tables (utils/train_results_ui.py) show no PR-AUC
     # column, so none can carry the bare key.
     ui = _src("utils", "train_results_ui.py")

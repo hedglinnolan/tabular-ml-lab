@@ -260,9 +260,14 @@ def _get_pipeline_and_data(name):
                     X_raw = raw_candidate.loc[:, [c for c in fallback_cols if c in raw_candidate.columns]].copy()
 
                 y_raw = raw_candidate[data_config.target_col].values
-                # Encode string labels to match what the model was trained on
+                # Encode the labels as the model was trained on them. A two-class
+                # outcome is encoded with its event as 1 whatever its dtype
+                # (`ml.event_class.EventEncoder`), so a 0/1 outcome whose event
+                # is 0 is recoded here too.
                 label_encoder = st.session_state.get('target_label_encoder')
-                if label_encoder is not None and y_raw.dtype == object:
+                from ml.event_class import EventEncoder as _EventEncoder
+                if label_encoder is not None and (
+                        y_raw.dtype == object or isinstance(label_encoder, _EventEncoder)):
                     y_raw = label_encoder.transform(y_raw)
 
                 if len(X_raw.columns) > 0:
@@ -1999,6 +2004,19 @@ with _explain_tabs[2]:
                         from utils.workflow_provenance import get_provenance
 
                         ext_y = ext_df[data_config.target_col].values
+                        # The models predict the encoded classes (a two-class
+                        # outcome's event is 1), so the external outcome is
+                        # encoded the same way before it is compared.
+                        _ext_enc = st.session_state.get('target_label_encoder')
+                        if data_config.task_type != "regression" and _ext_enc is not None:
+                            from ml.event_class import EventEncoder as _ExtEventEncoder
+                            if isinstance(_ext_enc, _ExtEventEncoder) or ext_y.dtype == object:
+                                try:
+                                    ext_y = _ext_enc.transform(ext_y)
+                                except ValueError as _ext_err:
+                                    st.error(f"The external file's outcome holds a class the "
+                                             f"training data did not: {_ext_err}")
+                                    st.stop()
                         ext_X = ext_df[selected_features]
                         _n_boot = 500
                         ext_per_model = {}

@@ -852,6 +852,11 @@ class NarrativeEngine:
                 parts.append(_restriction)
         if target:
             parts.append(f"The outcome variable was {target}.")
+            if task_type == "classification":
+                from ml.event_class import event_sentence
+                _event = event_sentence(target)
+                if _event:
+                    parts.append(_event)
 
         # Split strategy
         split_prov = self.prov.split

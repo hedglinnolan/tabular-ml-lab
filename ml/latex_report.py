@@ -964,6 +964,11 @@ def generate_latex_report(
 \subsection{Outcome Definition}
 """)
         sections.append(f"The outcome variable was {_escape_latex(target_name)}.")
+        if task_type == "classification":
+            from ml.event_class import event_sentence
+            _event = event_sentence(target_name)
+            if _event:
+                sections.append(_escape_latex(_event))
         sections.append(r"""
 \subsection{Predictor Variables}""")
         if feature_names:

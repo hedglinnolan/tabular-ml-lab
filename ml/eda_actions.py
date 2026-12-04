@@ -1815,9 +1815,13 @@ def quick_probe_baselines(
     if grouped:
         probe_frame[entity_col] = df.loc[valid_mask, entity_col]
 
+    # The event the researcher named on Upload & Audit, so the probe's F1 is
+    # about the same class as Train & Compare's.
+    _dc = session_state.get('data_config') if hasattr(session_state, 'get') else None
     spec = SplitSpec(train_size=0.70, val_size=0.10, test_size=0.20,
                      random_state=42, use_group_split=grouped,
-                     entity_id_col=entity_col if grouped else None)
+                     entity_id_col=entity_col if grouped else None,
+                     event_class=getattr(_dc, 'event_class', None))
     try:
         split = make_split(probe_frame, list(X.columns), target,
                            signals.task_type_final or 'regression', spec)

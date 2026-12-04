@@ -1795,9 +1795,9 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     
     # Metric keys named for what they hold: 'PR-AUC' is average precision,
     # and the F1 column names its class (`ml.eval.f1_label`).
-    from ml.eval import METRIC_DISPLAY_NAMES
+    from ml.eval import metric_display_names
     comparison_df = pd.DataFrame(comparison_data)
-    comparison_df = comparison_df.rename(columns=METRIC_DISPLAY_NAMES)
+    comparison_df = comparison_df.rename(columns=metric_display_names())
     comparison_df = comparison_df.rename(columns={'F1': f1_display_name()})
 
     # Format the table nicely
@@ -1868,15 +1868,23 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         # fold scores share training rows, so a paired test on them gives
         # p-values that are too small (Nadeau & Bengio, 2003). The rows are the
         # ones Train & Compare prints, from the same builder.
-        from ml.eval import cv_fold_differences, fold_difference_rows, FOLD_DIFFERENCE_NOTE
+        from ml.eval import (cv_fold_differences, fold_difference_direction,
+                             fold_difference_rows, FOLD_DIFFERENCE_NOTE)
         cv_names = [n for n, r in model_results.items() if r.get("cv_results")]
         _fold_diffs = cv_fold_differences(cv_names, model_results)
         if _fold_diffs:
+            # Which score the folds hold, so the table can say whether a higher
+            # one is better: the results' own record, else the task's default
+            # (`perform_cross_validation`: RMSE for regression, accuracy otherwise).
+            _fd_metrics = {d.get("metric") for d in _fold_diffs.values()} - {None}
+            _fd_metric = (_fd_metrics.pop() if len(_fd_metrics) == 1 else
+                          "RMSE" if data_config.task_type == "regression" else "Accuracy")
             report_lines.append("### Fold-by-fold differences between models (CV)")
             report_lines.append("")
-            report_lines.append(FOLD_DIFFERENCE_NOTE)
+            report_lines.append(FOLD_DIFFERENCE_NOTE + " " + fold_difference_direction(_fd_metric))
             report_lines.append("")
-            _fd_rows = fold_difference_rows(_fold_diffs, label=_export_model_label)
+            _fd_rows = fold_difference_rows(_fold_diffs, label=_export_model_label,
+                                            metric=_fd_metric)
             _fd_cols = list(_fd_rows[0])
             report_lines.append("| " + " | ".join(_fd_cols) + " |")
             report_lines.append("|" + "|".join("---" for _ in _fd_cols) + "|")
@@ -3179,8 +3187,10 @@ with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
                                     # Average precision, the metrics table's number.
                                     from sklearn.metrics import average_precision_score
                                     pr_auc_val = average_precision_score(y_true, proba_pos)
+                                    from ml.event_class import with_event as _with_event
                                     fig_pr = px.area(x=rec, y=prec, labels=dict(x="Recall", y="Precision"),
-                                                     title=f"{name.upper()} - PR Curve (average precision={pr_auc_val:.3f})")
+                                                     title=f"{name.upper()} - {_with_event('PR Curve')} "
+                                                           f"(average precision={pr_auc_val:.3f})")
                                     plot_bytes = save_plotly_fig(fig_pr, f"pr_{name}.png")
                                     if plot_bytes:
                                         zip_file.writestr(f"plots/train/{name}_pr_curve.png", plot_bytes)
