@@ -286,8 +286,9 @@ def plausibility_check(
             manuscript_text=manuscript,
             affected_features=list(out_of_range),
             relevant_pages=["01_Upload_and_Audit", "10_Report_Export"],
-            # Explicit: the category default for data_quality is TRIPOD 9
+            # Explicit: the category default for data_quality is TRIPOD+AI 11
             # (missing data), and a units check does not satisfy that item.
+            # A declaration only; `ml.tripod_ai` reads 9b from the predictor list.
             tripod_keys=["predictors_defined"],
             # model_scope omitted -> implausible values affect every model family.
             metadata={

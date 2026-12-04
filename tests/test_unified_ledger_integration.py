@@ -6,7 +6,7 @@ Simulates a real user workflow across all 10 pages, verifying that:
 2. Insights surface on the correct downstream pages
 3. Resolution on one page marks resolved across all views
 4. log_methodology calls create pre-resolved ledger entries
-5. TRIPOD auto-completes from ledger resolutions
+5. The decision log certifies TRIPOD+AI items only from an entry's own record
 6. Manuscript narrative groups by workflow phase correctly
 7. Report Export can generate a complete narrative
 8. No legacy references remain functional
@@ -127,7 +127,9 @@ def test_data_model(r: TestResults):
         relevant_pages=["03_Feature_Engineering", "05_Preprocess"],
         affected_features=["BMI"], metadata={"skewness": 3.2},
     )
-    r.assert_true(i.tripod_keys == ["predictor_handling"], "Auto tripod_keys from category")
+    # A distribution bucket declares no TRIPOD+AI item: predictor handling (12b)
+    # is read from the preprocessing record, not from a resolved skew note.
+    r.assert_true(i.tripod_keys == [], "No tripod_keys from the distribution bucket")
     r.assert_true(len(i.relevant_pages) == 2, "relevant_pages set correctly")
     r.assert_true(i.auto_generated == True, "Default auto_generated")
     r.assert_true(i.resolved == False, "Default not resolved")
@@ -302,10 +304,13 @@ def test_tripod(r: TestResults):
         resolved=True, resolved_by="Trained RF", resolved_on_page="06_Train_and_Compare",
     ))
     status3 = ledger.get_tripod_status()
-    r.assert_true(status3.get("model_building", False), "model_selection category → model_building TRIPOD")
+    # TRIPOD+AI: a log bucket is not evidence. Model building (12c) is read from
+    # the training record by `ml.tripod_ai`, never from a model_selection entry.
+    r.assert_true(not status3.get("model_building", False),
+                  "model_selection bucket no longer ticks model_building")
 
     progress = ledger.get_tripod_progress()
-    r.assert_true(progress[0] >= 2, f"At least 2 TRIPOD items done (got {progress[0]})")
+    r.assert_true(progress[0] == 1, f"Only missing_data is certified (got {progress[0]})")
     r.assert_true(progress[1] > 0, f"Total TRIPOD items > 0 (got {progress[1]})")
 
 
@@ -532,9 +537,12 @@ def test_full_workflow_simulation(r: TestResults):
     # TRIPOD
     tripod = ledger.get_tripod_status()
     completed_keys = [k for k, v in tripod.items() if v]
-    r.assert_true("missing_data" in completed_keys, "TRIPOD: missing_data complete")
-    r.assert_true("predictor_handling" in completed_keys, "TRIPOD: predictor_handling complete")
-    r.assert_true("model_building" in completed_keys, "TRIPOD: model_building complete")
+    r.assert_true("missing_data" in completed_keys, "TRIPOD+AI: missing_data certified")
+    # Read from the preprocessing and training records instead (`ml.tripod_ai`).
+    r.assert_true("predictor_handling" not in completed_keys,
+                  "TRIPOD+AI: predictor_handling is not a decision-log tick")
+    r.assert_true("model_building" not in completed_keys,
+                  "TRIPOD+AI: model_building is not a decision-log tick")
 
     # Manuscript narrative
     narratives = ledger.to_manuscript_narrative()

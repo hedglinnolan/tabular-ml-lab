@@ -5347,30 +5347,31 @@ credible range:
 def render_reporting():
     intro(
         "The app's last step is a report you can defend and reproduce. Reporting "
-        "standards like TRIPOD exist because readers need to assess <em>how</em> you "
+        "standards like TRIPOD+AI exist because readers need to assess <em>how</em> you "
         "built your model, not just <em>how well</em> it performed. This chapter explains "
-        "the standards the <strong>Report Export</strong> page helps you meet."
+        "the standard the <strong>Report Export</strong> page helps you meet."
     )
 
     tabs = st.tabs([
-        "TRIPOD Guidelines",
+        "TRIPOD+AI Guidelines",
         "Methods Section Writing",
         "Reproducibility",
     ])
 
-    # ── TRIPOD ───────────────────────────────────────────────────────────────
+    # ── TRIPOD+AI ────────────────────────────────────────────────────────────
     with tabs[0]:
         st.markdown(f"""
 **TRIPOD** (Transparent Reporting of a multivariable prediction model for Individual
-Prognosis or Diagnosis) is a reporting checklist for prediction model studies,
+Prognosis Or Diagnosis) is a reporting checklist for prediction model studies,
 written by an international group of methodologists to address poor reporting in
-prediction modeling research. The 2015 statement has 22 items. {cite("Collins et al., 2015")}
-In 2024 it was replaced by **TRIPOD+AI**, 27 items that cover regression and
-machine-learning models alike; its authors ask that the 2015 checklist no longer be
-used. {cite("Collins et al., 2024")}
+prediction modeling research. The 2015 statement had 22 items. {cite("Collins et al., 2015")}
+In 2024 it was replaced by **TRIPOD+AI**: 27 items (52 with their sub-items) that
+cover regression and machine-learning models alike, and a separate 13-item checklist
+for abstracts. Its authors ask that the 2015 checklist no longer be used.
+{cite("Collins et al., 2024")}
 """, unsafe_allow_html=True)
 
-        section("Why TRIPOD Exists")
+        section("Why TRIPOD+AI Exists")
         st.markdown("""
 Systematic reviews have found that most published prediction model studies fail
 to report basic information needed to evaluate or reproduce the work:
@@ -5380,51 +5381,64 @@ to report basic information needed to evaluate or reproduce the work:
 - Few describe the full modeling process (feature selection, hyperparameter tuning).
 - Performance is often reported without confidence intervals or on training data only.
 
-TRIPOD provides a standardized checklist so that readers and future researchers can
-evaluate the quality and applicability of a prediction model.
+TRIPOD+AI gives a standard checklist so that readers and future researchers can
+evaluate the quality and applicability of a prediction model. It describes what to
+report, not how to build the model.
 """)
 
-        section("Key TRIPOD Items")
+        section("Key TRIPOD+AI Items")
         st.markdown("""
 The items span the whole study, section by section. Some of the main ones:
 
-**Title & Abstract:**
-- Identify the study as developing and/or validating a prediction model.
-- Specify the target population and outcome.
+**Title & Abstract (1–2):**
+- Identify the study as developing or evaluating a prediction model, and name the
+  target population and the outcome.
+- Write the abstract to the 13-item TRIPOD+AI for Abstracts checklist.
 
-**Methods:**
-- Describe the data source, eligibility criteria, and study dates.
-- Report the outcome definition and how it was measured.
-- Describe all candidate predictors and how they were handled.
-- Explain how the sample size was arrived at, and report the number of outcome events.
-- Describe the modeling approach: selection method, model type, any shrinkage/regularization.
-- Describe how missing data was handled.
+**Methods (5–17):**
+- The data sources and dates, the setting, and the eligibility criteria.
+- Data preparation and quality checks (7), the outcome and its time horizon (8a),
+  and how the predictors were chosen and defined (9a–9b).
+- How the sample size was arrived at (10) and how missing data were handled (11).
+- How the data were partitioned, how predictors were handled, the model type with
+  its reason, tuning and internal validation, and every performance measure (12a–12e).
+- New in TRIPOD+AI: class imbalance methods (13), fairness (14) and what the model
+  outputs, with how any threshold was chosen (15).
 
-**Results:**
-- Report the flow of participants (how many excluded and why — often as a flow diagram).
-- Describe participant characteristics (**Table 1**).
-- Report model performance with confidence intervals.
-- Report discrimination (AUROC) and calibration (a calibration plot, with the
-  calibration slope and calibration-in-the-large).
+**Open science and patient involvement (18–19):**
+- Funding, conflicts of interest, protocol, registration, and data and code sharing.
+- Any patient and public involvement, or a statement that there was none.
 
-**Discussion:**
-- Discuss limitations, including overfitting risk and generalizability.
-- Discuss implications for clinical use.
+**Results (20–24):**
+- The flow of participants, often as a flow diagram, and their characteristics
+  (**Table 1**).
+- The participants and outcome events in each analysis, and the full model.
+- Performance with confidence intervals, including in key subgroups. For a
+  probability model that means discrimination (AUROC) and calibration (a calibration
+  plot, with the calibration slope and calibration-in-the-large).
+
+**Discussion (25–27):**
+- An overall interpretation, including fairness, and the limitations.
+- How the model would be used in practice, and the next steps for research.
 """)
 
         app_connection(
-            "The <strong>Report Export</strong> page includes a TRIPOD checklist tracker "
-            "that automatically checks items based on your workflow (e.g., Table 1 generated, "
-            "calibration computed, CI reported). Items that need manual attention are flagged. "
-            "The tracker lists 22 items drawn from the 2015 checklist, so check your report "
-            "against the TRIPOD+AI checklist as well. The generated methods section is "
-            "structured to address TRIPOD reporting items."
+            "The <strong>Report Export</strong> page lists every TRIPOD+AI item and abstract "
+            "item, and reads each one from the record the app keeps for it: the split, the "
+            "preprocessing, the training record, the opened test set, the bootstrap "
+            "intervals, Table 1, the flow diagram. An item is <strong>covered</strong> only "
+            "when that record holds all of what the item asks (for example how missing data "
+            "were handled, or how the data were partitioned), <strong>partly</strong> when the "
+            "app has some of it and you add the rest, and <strong>yours</strong> when the app "
+            "cannot know it, such as funding, ethics approval, data sharing or patient "
+            "involvement. The count above the table covers only the items the app can help "
+            "with. The generated methods section is structured to address these items."
         )
 
         references([
             "Collins, G.S., Reitsma, J.B., Altman, D.G., & Moons, K.G.M. (2015). Transparent Reporting of a multivariable prediction model for Individual Prognosis or Diagnosis (TRIPOD): The TRIPOD Statement. *Annals of Internal Medicine*, 162(1), 55–63.",
             "Collins, G.S., Moons, K.G.M., Dhiman, P., et al. (2024). TRIPOD+AI statement: Updated guidance for reporting clinical prediction models that use regression or machine learning methods. *BMJ*, 385, e078378.",
-            "Moons, K.G.M., Altman, D.G., Reitsma, J.B., et al. (2015). Transparent Reporting of a multivariable prediction model for Individual Prognosis or Diagnosis (TRIPOD): Explanation and Elaboration. *Annals of Internal Medicine*, 162(1), W1–W73.",
+            "Moons, K.G.M., Altman, D.G., Reitsma, J.B., et al. (2015). Transparent Reporting of a multivariable prediction model for Individual Prognosis or Diagnosis (TRIPOD): Explanation and Elaboration. *Annals of Internal Medicine*, 162(1), W1–W73. (The TRIPOD+AI authors still point to it for background and examples.)",
         ])
 
     # ── Methods Section ──────────────────────────────────────────────────────
@@ -5528,7 +5542,7 @@ The app generates a flow diagram showing how data moved through the pipeline:
 how many observations were in the original dataset, how many were excluded (and why),
 how many ended up in training vs. test sets, and how many were used for each analysis.
 This is modeled on the CONSORT flow diagram used in randomized controlled trials.
-TRIPOD asks you to report the flow of participants, and a diagram is the usual way.
+TRIPOD+AI asks you to report the flow of participants (item 20a), and a diagram is the usual way.
 """)
 
         app_connection(
@@ -5536,7 +5550,7 @@ TRIPOD asks you to report the flow of participants, and a diagram is the usual w
             "and predictions, the plots, a LaTeX version, and a manifest that records software "
             "versions, seeds and a hash of the data. It can also hold the fitted models and "
             "pipelines as joblib files; those load only with matching library versions, and, "
-            "like any pickle, should be opened only from a trusted source. The TRIPOD checklist "
+            "like any pickle, should be opened only from a trusted source. The TRIPOD+AI checklist "
             "downloads separately, the flow diagram is generated in its own panel, and the "
             "session itself is saved from the sidebar."
         )

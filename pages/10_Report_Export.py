@@ -35,7 +35,7 @@ from utils.insight_ledger import name_empty_slots, resolution_text
 from ml.table_one import format_pvalue
 from ml.eval import f1_display_name
 
-# Module-level ledger — used by generate_report(), TRIPOD section, and debug panel
+# Module-level ledger — used by generate_report(), TRIPOD+AI section, and debug panel
 _report_ledger = _get_report_ledger()
 st.set_page_config(page_title="Report Export", page_icon="📄", layout="wide")
 inject_custom_css()
@@ -56,7 +56,7 @@ This page should feel like the end of one coherent journey: upload data, build a
 It can generate:
 
 1. **Methods Section Draft** — Auto-generated from your actual workflow choices
-2. **TRIPOD Checklist Materials** — Prediction model reporting support
+2. **TRIPOD+AI Checklist** — What the app recorded for each reporting item, and what is yours to write
 3. **Results Tables** — Model performance with bootstrap CIs
 4. **Figures** — Calibration, feature importance, SHAP plots
 
@@ -506,7 +506,7 @@ def build_export_context() -> Dict[str, Any]:
         'shap': {'status': 'present' if shap_results else ('inferred' if legacy_shap else 'missing'), 'detail': f"SHAP results available for {len(shap_results)} model(s)" if shap_results else ('Legacy shap_values detected, but export uses shap_results payloads.' if legacy_shap else 'SHAP results not computed.')},
         'partial_dependence': {'status': 'present' if pdp_results else 'missing', 'detail': f"PDP results available for {len(pdp_results)} model(s)" if pdp_results else 'Partial dependence not computed.'},
         'bootstrap': {'status': 'present' if st.session_state.get('bootstrap_results') else 'missing', 'detail': 'Bootstrap confidence intervals available.' if st.session_state.get('bootstrap_results') else 'Bootstrap confidence intervals not found.'},
-        'tripod_table1': {'status': table1_status, 'detail': table1_detail},
+        'table1': {'status': table1_status, 'detail': table1_detail},
         'bland_altman': {'status': 'inferred' if len([1 for r in model_results.values() if r.get('y_test_pred') is not None]) >= 2 and (data_config.task_type if data_config else None) == 'regression' else 'missing', 'detail': 'Can be recomputed from stored test predictions for regression models; not stored as a persistent artifact.' if len([1 for r in model_results.values() if r.get('y_test_pred') is not None]) >= 2 and (data_config.task_type if data_config else None) == 'regression' else 'Requires at least two regression models with test predictions.'},
     }
 
@@ -2461,7 +2461,7 @@ include_results = st.checkbox("Include draft Results section with actual metrics
                                key="report_include_results",
                                help="Adds a Results section populated with your model's actual performance numbers and CIs.")
 
-# Compute the export bundle ONCE — used by TRIPOD, Validation, and LaTeX
+# Compute the export bundle ONCE — used by TRIPOD+AI, Validation, and LaTeX
 _cached_bundle = _build_latex_export_bundle(
     selected_for_report=selected_for_report,
     selected_explain=selected_explain,
@@ -2527,83 +2527,79 @@ report_text = generate_report(export_ctx, title=paper_title)
 # SECTION 4: CONTENT CHECK
 # ============================================================================
 st.header("✅ Content Check")
-st.caption("Review what's available for export and verify TRIPOD compliance before downloading.")
+st.caption("Review what's available for export and check the TRIPOD+AI checklist before downloading.")
 
 # 4a: Export Readiness Audit
 render_export_readiness_audit(export_ctx)
 
-# 4b: TRIPOD Checklist
+# 4b: TRIPOD+AI Checklist
 table1_bundle = _cached_bundle
 
-with st.expander("✅ TRIPOD Checklist", expanded=False):
-    st.markdown("""
-    The [TRIPOD statement](https://www.tripod-statement.org/) is the reporting guideline for
-    prediction model studies. Track your compliance here.
-    """)
-    from ml.publication import TRIPODTracker, TRIPOD_ITEMS
+with st.expander("✅ TRIPOD+AI Checklist", expanded=False):
+    from ml.tripod_ai import (
+        ABSTRACT as _TRIPOD_ABSTRACT, CHECKLIST_URL as _TRIPOD_URL,
+        CHECKLIST_VERSION as _TRIPOD_VERSION, COVERED as _T_COVERED, MAIN as _TRIPOD_MAIN,
+        NOT_YET as _T_NOT_YET, PARTLY as _T_PARTLY, SOURCE_CITATION as _TRIPOD_CITATION,
+        SOURCE_DOI_URL as _TRIPOD_DOI, TRIPODTracker, YOURS as _T_YOURS,
+    )
+    st.markdown(
+        "TRIPOD+AI is the reporting guideline for studies that develop or evaluate a "
+        "prediction model, with regression or machine learning. It replaced the 2015 "
+        "TRIPOD checklist. Items and numbers follow "
+        f"[{_TRIPOD_CITATION}]({_TRIPOD_DOI}) and the official checklist "
+        f"(version {_TRIPOD_VERSION}, [tripod-statement.org]({_TRIPOD_URL})). The wording "
+        "below is a short paraphrase; use the official checklist for the exact text."
+    )
 
-    tracker = TRIPODTracker()
-
-    # Auto-mark from ledger resolutions. `DRIVE-074`: the note and the page
-    # reference come from the entry that CERTIFIED the item, not from the first
-    # resolved entry that happened to carry its key — a tick that cannot name
-    # its own evidence is a tick no reader can check.
-    from utils.insight_ledger import _page_to_step_name as _tripod_step_name
-    for auto_key, _ins in _report_ledger.get_tripod_evidence().items():
-        # "Ran  on 3 models" ticked two TRIPOD items with the analysis name
-        # missing; the gap is named, not hidden.
-        note = name_empty_slots(_ins.resolved_by)
-        tracker.mark_complete(
-            auto_key,
-            note or "Auto-detected from analysis",
-            _tripod_step_name(_ins.resolved_on_page or _ins.source_page) or "Ledger",
-        )
-
-    # Auto-mark from workflow state
-    if data_config and data_config.target_col:
-        tracker.mark_complete("outcome_defined", f"Target: {data_config.target_col}", "Upload & Audit")
-    finalized_features = st.session_state.get('selected_features') or (data_config.feature_cols if data_config else [])
-    if finalized_features:
-        tracker.mark_complete("predictors_defined", f"{len(finalized_features)} features", "Upload & Audit")
-    if trained_models:
-        tracker.mark_complete("model_building", f"Models: {', '.join(trained_models.keys())}", "Train & Compare")
-    if model_results:
-        tracker.mark_complete("performance_measures", "Test set metrics computed", "Train & Compare")
-    if st.session_state.get("bootstrap_results"):
-        tracker.mark_complete("performance_ci", "Bootstrap CIs computed", "Train & Compare")
-    if table1_bundle.get("table1_df_local") is not None:
-        tracker.mark_complete("table1", "Table 1 regenerated from the final analysis cohort", "Report Export")
-    prep_config = st.session_state.get('preprocessing_config', {})
-    if prep_config:
-        tracker.mark_complete("predictor_handling", "Preprocessing configured", "Preprocess")
-        # `DRIVE-074`. Item 9 is *how missing data were handled*, and this read a
-        # `numeric_imputation` key `preprocessing_config` has not carried since
-        # preprocessing became per-model — so the branch never fired and the tick
-        # came from whatever else held the key, which was a target dtype recode.
-        # The strategy is read where it lives, and the note names it.
-        _imputations = sorted({
-            str(cfg.get("numeric_imputation"))
-            for cfg in (st.session_state.get('preprocessing_config_by_model') or {}).values()
-            if isinstance(cfg, dict)
-            and str(cfg.get("numeric_imputation", "none")).lower() != "none"
-        })
-        if not _imputations and prep_config.get("numeric_imputation", "none") != "none":
-            _imputations = [str(prep_config["numeric_imputation"])]
-        if _imputations:
-            tracker.mark_complete(
-                "missing_data", f"Imputation: {', '.join(_imputations)}", "Preprocess")
+    # Every item is read from the record that holds its content
+    # (`ml.tripod_ai.EVIDENCE`), and the decision log can certify only what an
+    # entry's own record states (`DRIVE-074`). The 2015 version of this block
+    # ticked items from a column name, a model count and a page bucket.
+    tracker = TRIPODTracker.from_session(st.session_state, _report_ledger)
+    st.session_state["tripod_tracker"] = tracker
 
     done, total = tracker.get_progress()
-    st.progress(done / total)
-    st.markdown(f"**{done}/{total} items addressed** (auto-completed from your workflow)")
+    _tally = tracker.summary()
+    if total:
+        st.progress(done / total)
+    st.markdown(
+        f"**The app has recorded its part of {done} of the {total} items it can help "
+        f"with** ({_tally[_T_COVERED]} in full, {_tally[_T_PARTLY]} in part"
+        + (f", {_tally[_T_NOT_YET]} not recorded yet" if _tally[_T_NOT_YET] else "")
+        + f"). **{_tally[_T_YOURS]} items are yours to complete**: the app cannot know "
+        "them (for example funding, ethics approval, data sharing and patient involvement)."
+    )
+    st.caption(
+        "A tick means the app holds the facts for that item, not that your text reports "
+        "them. **Partly** means the app has some of the content and the *You add* column "
+        "names the rest. Check every item against your own text."
+    )
 
-    checklist_df = tracker.get_checklist_df()
-    table(checklist_df, hide_index=True)
+    # Status first and every row on screen: the app's facts and the researcher's
+    # part are the columns people read, and a 52-row table scrolled inside a
+    # 10-row frame hid most of the checklist. Hover a cell for its full text;
+    # the CSV carries every column in full.
+    _shown_cols = ["Item", "Status", "What to report", "From the app", "You add"]
+    _col_cfg = {
+        "Item": st.column_config.TextColumn(width="small"),
+        "Status": st.column_config.TextColumn(width="medium"),
+        "What to report": st.column_config.TextColumn(width="large"),
+        "From the app": st.column_config.TextColumn(width="large"),
+        "You add": st.column_config.TextColumn(width="medium"),
+    }
+    st.markdown("**TRIPOD+AI checklist (27 items, 52 sub-items)**")
+    checklist_df = tracker.get_checklist_df(_TRIPOD_MAIN)
+    table(checklist_df[_shown_cols], hide_index=True, column_config=_col_cfg,
+          height=36 * (len(checklist_df) + 1) + 4)
+    st.markdown("**TRIPOD+AI for Abstracts (item 2: 13 items)**")
+    abstract_df = tracker.get_checklist_df(_TRIPOD_ABSTRACT)
+    table(abstract_df[_shown_cols], hide_index=True, column_config=_col_cfg,
+          height=36 * (len(abstract_df) + 1) + 4)
 
     st.download_button(
-        "📥 Download TRIPOD Checklist",
-        checklist_df.to_csv(index=False),
-        "tripod_checklist.csv", "text/csv",
+        "📥 Download TRIPOD+AI Checklist",
+        tracker.get_checklist_df().to_csv(index=False),
+        "tripod_ai_checklist.csv", "text/csv",
         key="dl_tripod",
     )
 
@@ -2865,6 +2861,9 @@ with st.expander("📊 Sample Flow Diagram", expanded=False):
             n_test=test_n,
         )
         st.session_state["flow_diagram"] = mermaid
+        # The TRIPOD+AI checklist above reads the diagram (item 20a); rerun so
+        # it does not go on saying "not recorded yet" beside the diagram.
+        st.rerun()
 
     if st.session_state.get("flow_diagram"):
         mermaid_code = st.session_state["flow_diagram"]

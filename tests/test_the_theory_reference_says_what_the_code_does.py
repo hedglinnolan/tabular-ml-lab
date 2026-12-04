@@ -707,11 +707,12 @@ def test_the_session_file_is_described_as_the_session_manager_writes_it():
 
 def test_tripod_plus_ai_is_named_and_the_trackers_basis_stated():
     from ml.publication import TRIPOD_ITEMS
-    assert len(TRIPOD_ITEMS) == 22
+    assert len(TRIPOD_ITEMS) == 52 + 13
     text = RP()
-    assert "In 2024 it was replaced by **TRIPOD+AI**, 27 items" in text
-    assert "The tracker lists 22 items drawn from the 2015 checklist" in text
+    assert "In 2024 it was replaced by **TRIPOD+AI**: 27 items (52 with their sub-items)" in text
+    assert "The tracker lists 22 items drawn from the 2015 checklist" not in text
     assert "is a 22-item checklist for reporting prediction model" not in text
+    assert "The count above the table covers only the items the app can help" in text
 
 
 def test_the_export_callouts_list_what_is_exported():

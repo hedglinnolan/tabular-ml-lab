@@ -1366,7 +1366,7 @@ def generate_latex_report(
 \begin{spacing}{1.0}
 \begin{enumerate}""")
     sections.append(r"\item " + _styled_placeholder("[PLACEHOLDER: Add references in journal format]"))
-    sections.append(r"\item Collins GS, et al. Transparent reporting of a multivariable prediction model for individual prognosis or diagnosis (TRIPOD). BMJ. 2015;350:g7594.")
+    sections.append(r"\item Collins GS, Moons KGM, Dhiman P, et al. TRIPOD+AI statement: updated guidance for reporting clinical prediction models that use regression or machine learning methods. BMJ. 2024;385:e078378.")
     sections.append(r"\item Steyerberg EW, et al. Assessing the performance of prediction models: a framework for some traditional and novel measures. Epidemiology. 2010;21(1):128--138.")
     sections.append(r"\item Efron B, Tibshirani RJ. An Introduction to the Bootstrap. New York: Chapman \& Hall; 1993.")
     if explainability_summary and explainability_summary.get('shap_available'):
@@ -1383,8 +1383,8 @@ def generate_latex_report(
 \renewcommand{\thesubsection}{S\arabic{subsection}}
 \section{Supplementary Material}
 
-\subsection{TRIPOD Checklist}""")
-    sections.append(_styled_placeholder("[See exported TRIPOD checklist CSV/PDF]"))
+\subsection{TRIPOD+AI Checklist}""")
+    sections.append(_styled_placeholder("[See the exported TRIPOD+AI checklist CSV]"))
     sections.append(r"""
 \subsection{Reproducibility}
 This analysis was conducted using Tabular ML Lab (Python). Full reproducibility manifest including software versions, random seeds, and data hashes is available in the exported analysis package.

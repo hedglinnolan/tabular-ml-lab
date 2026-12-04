@@ -773,7 +773,7 @@ class WorkflowProvenance:
     def get_completeness(self) -> Dict[str, bool]:
         """Returns which workflow stages have been recorded.
 
-        Useful for TRIPOD compliance checking. Derived from the record's own
+        Useful for TRIPOD+AI checking. Derived from the record's own
         schema (like the reset's section list), so a new section cannot be
         forgotten here; exclusions are named, not implicit.
         """
