@@ -1,0 +1,133 @@
+"""Every Technical FAQ worked example agrees three ways: hand, live, and R.
+
+For each entry in `ml/technical_faq`, the snippet shown on the Theory Reference
+page is run here exactly as the page runs it, and every number it produces is
+held to
+
+* the hand calculation written in the registry as arithmetic, and
+* R 4.6.0's value for the entry's R code, pinned in
+  `ml/technical_faq/r_values.json` by running `tests/r/technical_faq_examples.R`
+  (`Rscript --vanilla`; see `scripts/export_verification_table.py --pin`).
+
+R is not needed to run this file. It also holds the bold numbers in each
+hand calculation to the values, the committed R script and verification table
+to what the registry writes, and the registry's anchors to the page's links.
+"""
+import math
+import os
+import re
+import sys
+import warnings
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from ml import technical_faq as faq  # noqa: E402
+
+EXAMPLES = [e for e in faq.ENTRIES if e.example is not None]
+
+
+def _close(a: float, b: float, rel: float) -> bool:
+    return math.isclose(a, b, rel_tol=rel, abs_tol=1e-12)
+
+
+@pytest.fixture(scope="module")
+def live():
+    out = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for e in EXAMPLES:
+            out[e.anchor] = faq.run_example(e.example)
+    return out
+
+
+@pytest.mark.parametrize("e", EXAMPLES, ids=lambda e: e.anchor)
+def test_hand_equals_live(e, live):
+    res = live[e.anchor]
+    for v in e.example.values:
+        assert v.name in res, f"{e.anchor}: the snippet does not produce {v.name!r}"
+        if v.hand is None:
+            continue
+        got = float(res[v.name])
+        assert _close(got, float(v.hand), v.tol), (e.anchor, v.name, got, v.hand)
+
+
+@pytest.mark.parametrize("e", EXAMPLES, ids=lambda e: e.anchor)
+def test_live_equals_r(e, live):
+    pins = faq.r_values().get(e.anchor)
+    assert pins is not None, f"{e.anchor}: no R values pinned; rerun the R script and --pin"
+    for v in e.example.values:
+        assert v.name in pins, f"{e.anchor}: R printed no {v.name!r}"
+        got = float(live[e.anchor][v.name])
+        tol = v.r_tol if v.r_tol is not None else v.tol
+        assert _close(got, pins[v.name], tol), (e.anchor, v.name, got, pins[v.name])
+
+
+def test_every_entry_has_a_worked_example_checked_by_hand():
+    for e in faq.ENTRIES:
+        assert e.example is not None, e.anchor
+        assert any(v.hand is not None for v in e.example.values), e.anchor
+
+
+def test_the_pins_and_the_values_name_the_same_numbers():
+    pins = faq.r_values()
+    for e in EXAMPLES:
+        assert set(pins.get(e.anchor, {})) == {v.name for v in e.example.values}, e.anchor
+    assert set(pins) == {e.anchor for e in EXAMPLES}
+    assert faq.r_version() == "4.6.0"
+
+
+_BOLD = re.compile(r"\*\*([−\-]?[0-9][0-9.,]*)%?\*\*")
+
+
+@pytest.mark.parametrize("e", EXAMPLES, ids=lambda e: e.anchor)
+def test_the_hand_steps_print_the_numbers_they_claim(e):
+    """Each hand-checked value appears, rounded as printed, in bold in the steps."""
+    bolds = []
+    for s in _BOLD.findall(e.example.hand):
+        s = s.replace("−", "-").replace(",", "")
+        bolds.append((float(s), len(s.split(".")[1]) if "." in s else 0))
+    for v in e.example.values:
+        if v.hand is None:
+            continue
+        assert any(abs(b - v.hand) <= 0.5 * 10 ** (-d) + 1e-9 for b, d in bolds), (
+            f"{e.anchor}: no bold number in the hand steps shows {v.name} = {v.hand}")
+
+
+def test_anchors_are_unique_slugs_and_groups_exist():
+    anchors = [e.anchor for e in faq.ENTRIES]
+    assert len(anchors) == len(set(anchors))
+    groups = {g.key for g in faq.GROUPS}
+    for e in faq.ENTRIES:
+        assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", e.anchor), e.anchor
+        assert e.group in groups, e.anchor
+        assert e.rows, e.anchor
+
+
+def test_the_hard_limits_entry_keeps_its_anchor():
+    from utils.hard_limit_card import HARD_LIMITS_ANCHOR
+    assert faq.entry(HARD_LIMITS_ANCHOR).group == "upload"
+
+
+def test_the_r_script_is_what_the_registry_writes():
+    committed = (ROOT / faq.R_SCRIPT_PATH).read_text(encoding="utf-8")
+    assert committed == faq.r_script(), (
+        "tests/r/technical_faq_examples.R is stale: run "
+        "python scripts/export_verification_table.py --r-script")
+
+
+def test_the_verification_table_is_what_the_registry_writes():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import export_verification_table as ex
+    out = ROOT / ex.DEFAULT_OUT
+    assert (out / "verification_table.csv").read_text(encoding="utf-8") == ex.table_csv()
+    assert (out / "verification_table.md").read_text(encoding="utf-8") == ex.table_markdown()
+
+
+def test_the_scripts_and_tests_an_entry_names_exist():
+    for e in faq.ENTRIES:
+        for p in (*e.r_scripts, *e.pytests):
+            assert (ROOT / p).exists(), (e.anchor, p)
