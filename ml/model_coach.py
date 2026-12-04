@@ -1195,10 +1195,16 @@ def _detect_low_overall_performance(
             'metadata': {'best_r2': float(best_r2)},
         }]
     else:
-        best_auc = max(
-            (r.get('metrics', {}).get('AUC', 0) for r in model_results.values()),
-            default=0,
-        )
+        # `ml/eval.py` writes 'ROC-AUC'; bootstrap and baselines write 'AUC'.
+        # A model with neither (no predict_proba) has no AUC, not an AUC of 0.
+        import math
+        aucs = []
+        for r in model_results.values():
+            m = r.get('metrics', {})
+            val = m.get('ROC-AUC', m.get('AUC'))
+            if isinstance(val, (int, float)) and math.isfinite(val):
+                aucs.append(float(val))
+        best_auc = max(aucs, default=0)
         if best_auc >= 0.60 or best_auc <= 0:
             return []
         return [{
