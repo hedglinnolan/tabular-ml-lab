@@ -1676,7 +1676,10 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         comparison_data.append(row)
     
     comparison_df = pd.DataFrame(comparison_data)
-    
+    # Metric keys named for what they hold ('PR-AUC' is average precision).
+    from ml.eval import METRIC_DISPLAY_NAMES
+    comparison_df = comparison_df.rename(columns=METRIC_DISPLAY_NAMES)
+
     # Format the table nicely
     report_lines.append("### Performance Metrics (Test Set)")
     report_lines.append("")
@@ -3044,9 +3047,11 @@ with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
                                         zip_file.writestr(f"plots/train/{name}_roc_curve.png", plot_bytes)
 
                                     prec, rec, _ = precision_recall_curve(y_true, proba_pos)
-                                    pr_auc_val = sk_auc(rec, prec)
+                                    # Average precision, the metrics table's number.
+                                    from sklearn.metrics import average_precision_score
+                                    pr_auc_val = average_precision_score(y_true, proba_pos)
                                     fig_pr = px.area(x=rec, y=prec, labels=dict(x="Recall", y="Precision"),
-                                                     title=f"{name.upper()} - PR Curve (AUC={pr_auc_val:.3f})")
+                                                     title=f"{name.upper()} - PR Curve (average precision={pr_auc_val:.3f})")
                                     plot_bytes = save_plotly_fig(fig_pr, f"pr_{name}.png")
                                     if plot_bytes:
                                         zip_file.writestr(f"plots/train/{name}_pr_curve.png", plot_bytes)

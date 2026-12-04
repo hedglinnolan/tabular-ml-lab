@@ -2484,7 +2484,7 @@ if st.session_state.get('trained_models'):
             - **Accuracy:** Proportion of correct predictions. Can be misleading with class imbalance.
             - **F1 Score:** Harmonic mean of precision and recall. Better for imbalanced data.
             - **ROC-AUC:** Area under ROC curve. Measures separability of classes.
-            - **PR-AUC:** Precision-Recall AUC. Better for imbalanced data than ROC-AUC.
+            - **Average precision (PR-AUC):** The precision-recall curve summarized as average precision (step-wise, not the trapezoidal area). Better for imbalanced data than ROC-AUC.
             - **Log Loss:** Penalizes confident wrong predictions. Lower is better.
             
             **Calibration:**
@@ -2593,7 +2593,8 @@ if st.session_state.get('trained_models'):
         f"Data scope: unprefixed metrics are computed on the held-out test set "
         f"(n={_n_te}); 'Train'-prefixed columns use the training rows (n={_n_tr})."
     )
-    table(comparison_df, key="model_metrics")
+    from ml.eval import METRIC_DISPLAY_NAMES
+    table(comparison_df.rename(columns=METRIC_DISPLAY_NAMES), key="model_metrics")
 
     # ================================================================
     # BOOTSTRAP CONFIDENCE INTERVALS
@@ -3437,9 +3438,12 @@ Poor performance may be due to:
 
                             # Precision-Recall curve
                             prec, rec, _ = precision_recall_curve(y_true, proba_pos)
-                            pr_auc = auc(rec, prec)
+                            # Average precision, the same number as the metrics
+                            # table, not the trapezoidal area (`METRIC_DISPLAY_NAMES`).
+                            from sklearn.metrics import average_precision_score
+                            pr_auc = average_precision_score(y_true, proba_pos)
                             fig_pr = px.area(x=rec, y=prec, labels=dict(x="Recall", y="Precision"),
-                                             title=f"Precision-Recall Curve (AUC = {pr_auc:.3f})")
+                                             title=f"Precision-Recall Curve (average precision = {pr_auc:.3f})")
                             baseline = np.mean(y_true == unique_classes[1]) if len(unique_classes) == 2 else 0.5
                             fig_pr.add_shape(type="line", x0=0, x1=1, y0=baseline, y1=baseline, line=dict(dash="dash", color="gray"))
                             fig_pr.update_layout(template="plotly_white")
@@ -3448,7 +3452,7 @@ Poor performance may be due to:
                             # LLM interpretation for ROC + PR (combined)
                             _bg_roc = {k: v for k, v in _bg.items() if k not in ("feature_names", "sample_size", "task_type")}
                             _class_balance = f"class balance: {np.mean(y_true == unique_classes[1]):.1%} positive" if len(unique_classes) == 2 else ""
-                            roc_pr_summary = f"ROC AUC={roc_auc:.3f}; PR AUC={pr_auc:.3f}; {_class_balance}"
+                            roc_pr_summary = f"ROC AUC={roc_auc:.3f}; average precision (PR-AUC)={pr_auc:.3f}; {_class_balance}"
                             ctx_roc = build_llm_context("roc_curve", roc_pr_summary, model_name=name, model_family=_model_family,
                                                          metrics=results.get("metrics"), feature_names=_feats,
                                                          sample_size=_n_test, task_type=_task, **_bg_roc)
