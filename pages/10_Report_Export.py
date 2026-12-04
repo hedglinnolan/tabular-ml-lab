@@ -1868,15 +1868,23 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         # fold scores share training rows, so a paired test on them gives
         # p-values that are too small (Nadeau & Bengio, 2003). The rows are the
         # ones Train & Compare prints, from the same builder.
-        from ml.eval import cv_fold_differences, fold_difference_rows, FOLD_DIFFERENCE_NOTE
+        from ml.eval import (cv_fold_differences, fold_difference_direction,
+                             fold_difference_rows, FOLD_DIFFERENCE_NOTE)
         cv_names = [n for n, r in model_results.items() if r.get("cv_results")]
         _fold_diffs = cv_fold_differences(cv_names, model_results)
         if _fold_diffs:
+            # Which score the folds hold, so the table can say whether a higher
+            # one is better: the results' own record, else the task's default
+            # (`perform_cross_validation`: RMSE for regression, accuracy otherwise).
+            _fd_metrics = {d.get("metric") for d in _fold_diffs.values()} - {None}
+            _fd_metric = (_fd_metrics.pop() if len(_fd_metrics) == 1 else
+                          "RMSE" if data_config.task_type == "regression" else "Accuracy")
             report_lines.append("### Fold-by-fold differences between models (CV)")
             report_lines.append("")
-            report_lines.append(FOLD_DIFFERENCE_NOTE)
+            report_lines.append(FOLD_DIFFERENCE_NOTE + " " + fold_difference_direction(_fd_metric))
             report_lines.append("")
-            _fd_rows = fold_difference_rows(_fold_diffs, label=_export_model_label)
+            _fd_rows = fold_difference_rows(_fold_diffs, label=_export_model_label,
+                                            metric=_fd_metric)
             _fd_cols = list(_fd_rows[0])
             report_lines.append("| " + " | ".join(_fd_cols) + " |")
             report_lines.append("|" + "|".join("---" for _ in _fd_cols) + "|")

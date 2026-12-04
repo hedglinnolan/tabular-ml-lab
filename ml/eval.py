@@ -1315,22 +1315,60 @@ def cv_fold_differences(
                 "n_a_higher": int(np.count_nonzero(diff > 0)) if complete else None,
                 "n_folds": int(len(diff)),
                 "n_paired": n_paired,
+                # What the scores are, so the table can say whether higher is
+                # better (`fold_difference_rows`). None when the two disagree.
+                "metric": ra.get("metric") if ra.get("metric") == rb.get("metric") else None,
             }
     return results
+
+
+#: Scores where a lower value is the better one. A fold-difference table that
+#: says "A scored higher" of these is saying A did worse.
+LOWER_IS_BETTER = frozenset({"RMSE", "MAE", "MSE", "MedianAE", "Brier score", "Log loss"})
+
+
+def fold_difference_direction(metric: Optional[str]) -> str:
+    """One sentence saying which sign of Δ favors A, or "" for an unknown metric."""
+    if not metric:
+        return ""
+    name = metric if metric.isupper() else metric.lower()
+    if metric in LOWER_IS_BETTER:
+        return (f"For {name}, lower is better, so a positive Δ means A did worse "
+                f"than B on that fold.")
+    return (f"For {name}, higher is better, so a positive Δ means A did better "
+            f"than B on that fold.")
+
+
+def _higher_column(metric: Optional[str]) -> str:
+    if not metric:
+        return "A scored higher"
+    name = metric if metric.isupper() else metric.lower()
+    return f"A's {name} is higher, i.e. {'worse' if metric in LOWER_IS_BETTER else 'better'}"
 
 
 def fold_difference_rows(
     differences: Dict[Tuple[str, str], Dict[str, Any]],
     label=lambda name: str(name).upper(),
     decimals: int = 4,
+    metric: Optional[str] = None,
 ) -> List[Dict[str, str]]:
     """The table both surfaces print for `cv_fold_differences`, as strings.
 
     One builder so Train & Compare and the exported report cannot disagree,
     and so neither can grow a p-value column back.
+
+    The fold-count column is worded by the score's direction: "A's RMSE is
+    higher, i.e. worse", "A's accuracy is higher, i.e. better". `metric`
+    names the score when the results do not; with neither it reads
+    "A scored higher".
     """
     def fmt(v):
         return f"{v:+.{decimals}f}"
+
+    recorded = {d.get("metric") for d in differences.values()}
+    if metric is None and len(recorded) == 1:
+        metric = recorded.pop()
+    higher_col = _higher_column(metric)
 
     rows: List[Dict[str, str]] = []
     for (ma, mb), d in differences.items():
@@ -1349,7 +1387,7 @@ def fold_difference_rows(
             "Mean Δ (A − B)": mean_s,
             "SD of Δ": sd_s,
             "Range of Δ": range_s,
-            "A scored higher": higher,
+            higher_col: higher,
             "Per-fold Δ": per_fold,
             "Folds paired": f"{d.get('n_paired', '?')} / {d.get('n_folds', '?')}",
         })
