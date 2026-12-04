@@ -26,6 +26,15 @@ from typing import Any, Dict, Optional, Tuple
 #: What computes the number. "library" is a call to a published package whose
 #: result the app reports; "custom" is the application's own code; "rule" is
 #: a decision rule with a stated cut point; "reference" is reference data.
+#: How the event of a two-class outcome is set, for every entry whose number
+#: is read for one class (F1, average precision, calibration, decision curves).
+EVENT_CLASS = (
+    "Class 1 is the event named on Upload & Audit (*Which class is the event?*, which "
+    "suggests 1, True or yes, and otherwise the less frequent class). `ml/splits.py` "
+    "`make_split` encodes that class as 1 and the other as 0 (`ml/event_class.py` "
+    "`EventEncoder`), so `y_proba[:, 1]` is each row's predicted probability of the event, "
+    "whatever the labels are called or how they sort.")
+
 KINDS = {
     "library": "Library call",
     "custom": "The application's own code",

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from ml.technical_faq.model import F, S, T, Convention, Entry, Example, TableRow, Value
+from ml.technical_faq.model import EVENT_CLASS, F, S, T, Convention, Entry, Example, TableRow, Value
 
 SKL = "scikit-learn 1.9.0"
 
@@ -157,10 +157,11 @@ ACCURACY_LOG_LOSS = Entry(
 
 F1_SCORE = Entry(
     anchor="f1-score",
-    title="F1: the positive class's F1, or macro F1 for three or more classes",
+    title="F1: the event class's F1, or macro F1 for three or more classes",
     group="performance",
     summary="For a two-class outcome, F1 is the harmonic mean of precision and recall for the event class the header names; for three or more classes it is the unweighted mean of the classes' F1.",
-    surfaces=("Train & Compare", "Report Export", "Sensitivity Analysis"),
+    surfaces=("Train & Compare", "Report Export", "Sensitivity Analysis",
+              "Upload & Audit (where the event is chosen)"),
     kind="library",
     formula=(
         F(r"\text{precision} = \frac{TP}{TP + FP} \qquad \text{recall} = \frac{TP}{TP + FN}",
@@ -171,13 +172,16 @@ F1_SCORE = Entry(
     ),
     implementation=(
         "`ml/eval.py` `f1_metric(y_true, y_pred, classes)` calls `sklearn.metrics.f1_score` "
-        "with `average='binary'`, `pos_label` = the event class and `zero_division=0` for two "
+        "with `average='binary'`, `pos_label=1` (the event) and `zero_division=0` for two "
         "classes, and `average='macro'` for more. `classes` are the outcome's classes, so a "
         "bootstrap resample or small test set with no event row is still scored on the event "
-        "class. The column header names the event class, for example *F1 (positive class: "
-        "diabetes = 1)* (`f1_label`). The event class is the one set on Upload & Audit; "
-        "where none is set it is the label that sorts last, and the header says when that "
-        "was an alphabetical choice."),
+        "class. The column header names the event, for example *F1 (event: obese)* "
+        "(`f1_label`). " + EVENT_CLASS + "\n\n"
+        "The same choice sets the precision and recall in the confusion-matrix summary, whose "
+        "rows and columns carry the outcome's own class names, and the Methods text, which "
+        "says: *The event class of <outcome> was obese; F1, precision, recall, average "
+        "precision and calibration are reported for that class.* (`ml/event_class.py` "
+        "`event_sentence`)."),
     meaning=(
         "F1 answers: among the rows the model calls events, and among the real events, how "
         "well does it do? It ignores true negatives, so it does not reward a model for the "
@@ -191,7 +195,8 @@ F1_SCORE = Entry(
     rows=(TableRow("f1_metric (f1_score, average='binary' with pos_label, or 'macro')", SKL,
                    "R 4.6.0 base-R 2TP/(2TP+FP+FN) and macro mean (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py, tests/test_f1_means_the_positive_class.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/library_metrics_reference.R",),
-    pytests=("tests/test_library_metrics_match_r.py", "tests/test_f1_means_the_positive_class.py"),
+    pytests=("tests/test_library_metrics_match_r.py", "tests/test_f1_means_the_positive_class.py",
+             "tests/test_the_event_class_is_chosen_at_upload.py"),
     conventions=(
         Convention("Positive-class F1 versus weighted or micro F1",
                    "scikit-learn also offers `average='weighted'` (each class's F1 weighted by "
@@ -201,33 +206,54 @@ F1_SCORE = Entry(
                    "class's score. The app reports the event class's F1, the number a reader "
                    "means by F1 for a binary outcome. In the example below the weighted F1 "
                    "would be 0.8 against the event-class F1 of 0.75."),
+        Convention("Which class other tools take as the event",
+                   "scikit-learn's default `pos_label=1` is the event, because the app encodes "
+                   "the event as 1. R's `caret::confusionMatrix` takes the first factor level as "
+                   "the positive class, and `yardstick` uses `event_level = 'first'` by default. "
+                   "For an outcome coded 0/1 they report class 0's F1, and for text labels the "
+                   "class that sorts first, unless told otherwise (`positive = '1'`, "
+                   "`event_level = 'second'`). Name the event explicitly when reproducing the "
+                   "app's numbers in R. In the example below, *control* as the event would give "
+                   "0.833 instead of 0.75."),
     ),
     references=("Van Rijsbergen CJ. Information Retrieval, 2nd ed. 1979 (the F measure).",
                 "scikit-learn User Guide, section 3.4 'Precision, recall and F-measures'."),
     example=Example(
-        data=(T(("", "predicted 1", "predicted 0"), ("observed 1 (4 rows)", 3, 1), ("observed 0 (6 rows)", 1, 5),
-                caption="Ten rows; the event class is 1."),),
+        data=(T(("", "called case", "called control"), ("observed case (4 rows)", 3, 1),
+                ("observed control (6 rows)", 1, 5),
+                caption="Ten rows; the app suggests *case*, the less frequent class, as the event"),),
         code=(
             "import numpy as np\n"
             "from sklearn.metrics import f1_score\n"
             "from ml.eval import f1_metric\n"
-            "y = np.array([1, 1, 1, 1, 0, 0, 0, 0, 0, 0])\n"
-            "pred = np.array([1, 1, 1, 0, 1, 0, 0, 0, 0, 0])\n"
-            "result = {'F1': f1_metric(y, pred, classes=[0, 1]),\n"
-            "          # for contrast only; the app does not report this one\n"
+            "from ml.event_class import EventEncoder, default_event\n"
+            "observed = np.array(['case'] * 4 + ['control'] * 6)\n"
+            "called = np.array(['case', 'case', 'case', 'control', 'case'] + ['control'] * 5)\n"
+            "event, why = default_event(observed)      # Upload & Audit's suggestion\n"
+            "enc = EventEncoder(other='control', event=event)\n"
+            "y, pred = enc.transform(observed), enc.transform(called)   # the event is 1\n"
+            "result = {'event': f'{event} ({why})',\n"
+            "          'F1': f1_metric(y, pred, classes=[0, 1]),\n"
+            "          # for contrast only; the app does not report these\n"
+            "          'F1_control': f1_metric(1 - y, 1 - pred, classes=[0, 1]),\n"
             "          'F1_weighted': f1_score(y, pred, average='weighted')}"),
         steps=(
-            S("Event class 1", r"TP = 3,\quad FN = 1,\quad FP = 1"),
+            S("The event is the less frequent class, 4 of 10 rows; the split encodes it as 1",
+              r"\text{case} \to 1,\quad \text{control} \to 0"),
+            S("Counts for the event", r"TP = 3,\quad FN = 1,\quad FP = 1"),
             S("Its F1", r"F_1 = \frac{2\cdot 3}{2\cdot 3 + 1 + 1} = 0.75"),
-            S("For contrast, class 0", r"F_{1,0} = \frac{2\cdot 5}{2\cdot 5 + 1 + 1} = 0.833333"),
+            S("For contrast, *control* as the event (the label that sorts last)",
+              r"F_{1,\text{control}} = \frac{2\cdot 5}{2\cdot 5 + 1 + 1} = 0.833333"),
             S("Weighted by the class shares 0.4 and 0.6", r"0.4\cdot 0.75 + 0.6\cdot 0.833333 = 0.8"),
         ),
         r_code=(
-            "y <- c(1, 1, 1, 1, 0, 0, 0, 0, 0, 0); p <- c(1, 1, 1, 0, 1, 0, 0, 0, 0, 0)\n"
+            "y <- c(rep(\"case\", 4), rep(\"control\", 6)); p <- c(\"case\", \"case\", \"case\", \"control\", \"case\", rep(\"control\", 5))\n"
             "f1 <- function(k) 2 * sum(p == k & y == k) / (2 * sum(p == k & y == k) + sum(p == k & y != k) + sum(p != k & y == k))\n"
-            "c(F1 = f1(1), F1_weighted = mean(y == 1) * f1(1) + mean(y == 0) * f1(0))"),
+            "c(F1 = f1(\"case\"), F1_control = f1(\"control\"),\n"
+            "  F1_weighted = mean(y == \"case\") * f1(\"case\") + mean(y == \"control\") * f1(\"control\"))"),
         values=(
-            Value("F1", "F1 (positive class: 1)", 6 / 8),
+            Value("F1", "F1 (event: case)", 6 / 8),
+            Value("F1_control", "F1 with *control* as the event (contrast)", 10 / 12),
             Value("F1_weighted", "Weighted F1 (contrast, not reported)", 0.4 * 0.75 + 0.6 * 10 / 12),
         ),
     ),
@@ -249,15 +275,16 @@ ROC_AUC = Entry(
     ),
     implementation=(
         "`ml/eval.py` `calculate_classification_metrics` calls `sklearn.metrics.roc_auc_score"
-        "(y_true, y_proba[:, 1])` for two classes (column 1 is the larger label, scikit-learn's "
-        "`classes_` order) and `roc_auc_score(y_true, y_proba, multi_class='ovr', "
+        "(y_true, y_proba[:, 1])` for two classes (column 1 is the event; see *F1* for how it "
+        "is set) and `roc_auc_score(y_true, y_proba, multi_class='ovr', "
         "average='macro')` for more. Out-of-fold, each fold's AUC is computed the same way "
         "(`_auc_from_proba`) and the table shows their mean ± SD."),
     meaning=(
         "0.5 is a coin toss and 1.0 is perfect separation. AUC is about ranking only: a model "
         "whose risks are all twice too high has the same AUC as a well-calibrated one, so read "
         "it with the calibration numbers. An AUC of 0.75 means that in 75% of event/non-event "
-        "pairs the event row got the higher risk."),
+        "pairs the event row got the higher risk. For two classes it is the same whichever "
+        "class is the event: each pair is ranked the same way, seen from the other side."),
     verification=(
         "`tests/r/library_metrics_reference.R` computes the Mann–Whitney form and the macro "
         "one-vs-rest mean in base R; `tests/test_library_metrics_match_r.py` and "
@@ -336,14 +363,16 @@ AVERAGE_PRECISION = Entry(
     implementation=(
         "`ml/eval.py` `calculate_classification_metrics` calls `sklearn.metrics."
         "average_precision_score(y_true, y_proba[:, 1])` (defaults: `pos_label=1`, no "
-        "weights). The column is labeled *Average precision (PR-AUC)* "
-        "(`METRIC_DISPLAY_NAMES`), and the precision–recall plot's title gives the same "
-        "number. Two-class outcomes only."),
+        "weights); class 1 and column 1 are the event named on Upload & Audit (see *F1*). The "
+        "column is labeled *Average precision (PR-AUC) (event: obese)* "
+        "(`metric_display_names`), and the precision–recall plot's title names the event and "
+        "gives the same number. Two-class outcomes only."),
     meaning=(
         "Read it against the event rate: a model that ranks at random scores about the share "
         "of events (0.10 for a 10% outcome), not 0.5. It rewards putting events at the top of "
         "the ranking, which is what matters when only the highest-risk people will be "
-        "followed up."),
+        "followed up. Unlike AUC, it changes when the other class is the event: the curve is "
+        "then about finding the other class, and its baseline is that class's share."),
     verification=(
         "`tests/r/library_metrics_reference.R` computes the step sum in base R; "
         "`tests/test_library_metrics_match_r.py` and "

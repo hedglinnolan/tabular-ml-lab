@@ -98,11 +98,12 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
   c(Accuracy = mean(pred == y), LogLoss = -mean(log(ifelse(y == 1, p1, 1 - p1))))
 }))
 
-# F1: the positive class's F1, or macro F1 for three or more classes
+# F1: the event class's F1, or macro F1 for three or more classes
 .faq_print('f1-score', local({
-  y <- c(1, 1, 1, 1, 0, 0, 0, 0, 0, 0); p <- c(1, 1, 1, 0, 1, 0, 0, 0, 0, 0)
+  y <- c(rep("case", 4), rep("control", 6)); p <- c("case", "case", "case", "control", "case", rep("control", 5))
   f1 <- function(k) 2 * sum(p == k & y == k) / (2 * sum(p == k & y == k) + sum(p == k & y != k) + sum(p != k & y == k))
-  c(F1 = f1(1), F1_weighted = mean(y == 1) * f1(1) + mean(y == 0) * f1(0))
+  c(F1 = f1("case"), F1_control = f1("control"),
+    F1_weighted = mean(y == "case") * f1("case") + mean(y == "control") * f1("control"))
 }))
 
 # ROC-AUC: two classes, and macro one-vs-rest for three or more

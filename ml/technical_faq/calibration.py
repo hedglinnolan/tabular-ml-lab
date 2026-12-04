@@ -29,14 +29,18 @@ CALIBRATION_CURVE = Entry(
         "y_proba, n_bins=10)`. Bins are left-closed with edges `numpy.linspace(0, 1, 11)`; the "
         "last bin is closed on both sides. The curve plots $\\bar o_b$ against $\\bar p_b$ for the "
         "non-empty bins. It is computed on the test rows of the models marked for the paper, "
-        "for a two-class outcome."),
+        "for a two-class outcome. `y_proba` is the predicted probability of the event "
+        "(column 1; see *F1* for how the event is set), and the section heading names it."),
     meaning=(
         "A point above the diagonal means more events than predicted in that risk band; below "
         "means fewer. Brier is the mean squared error of the risk: 0 is perfect, and always "
         "predicting the event rate $\\bar p$ scores $\\bar p(1 - \\bar p)$ (0.09 for a 10% outcome), "
         "which is the number to beat. ECE is the average distance of the curve from the "
         "diagonal, weighted by how many rows are in each band; MCE is the worst band. With few "
-        "rows per bin both are noisy: a bin of 2 rows can only show 0%, 50% or 100%."),
+        "rows per bin both are noisy: a bin of 2 rows can only show 0%, 50% or 100%. With the "
+        "other class as the event the curve is mirrored through $(0.5, 0.5)$ (apart from rows "
+        "exactly on a bin edge, which change bins) and the Brier "
+        "score is unchanged, since $(y - p)^2 = \\big((1 - y) - (1 - p)\\big)^2$."),
     verification=(
         "`tests/r/calibration_curve_reference.R` recomputes the bins with `cut(right = FALSE)` "
         "and `tapply`, and the Brier score as `rms::val.prob` defines it, in base R; "
@@ -123,13 +127,17 @@ CALIBRATION_SLOPE = Entry(
         "`ml/model_validity.py` `calibration_fit` (the performance table and the validity "
         "matrix, with standard errors) and `ml/calibration.py` `weak_calibration` (the test-set "
         "calibration figure). Both run unpenalized IRLS in NumPy, the algorithm of R's `glm`, "
-        "and return no value (not 0 and 1) when a fit does not converge, as under separation."),
+        "and return no value (not 0 and 1) when a fit does not converge, as under separation. "
+        "Both read the predicted probability of the event (see *F1*), and the table header "
+        "names it: *Calibration-in-the-large (event: obese)*."),
     meaning=(
         "Calibration-in-the-large asks whether the risks are right on average: +0.3 means the "
         "observed odds of the event are about $e^{0.3} = 1.35$ times the predicted odds. The slope "
         "asks whether the spread is right: a slope of 0.7 says predicted risks are too far "
         "from the average (too extreme), the usual sign of overfitting; above 1, too timid. "
-        "Both are read on rows the model did not train on."),
+        "Both are read on rows the model did not train on. With the other class as the event "
+        "the slope is unchanged and calibration-in-the-large changes sign, since "
+        "$\\operatorname{logit}(1 - p) = -\\operatorname{logit}(p)$."),
     verification=(
         "`tests/r/calibration_slope_reference.R` and `tests/r/calibration_reference.R` fit "
         "`glm(y ~ qlogis(p), binomial)` and `glm(y ~ offset(qlogis(p)), binomial)` in R; "
@@ -212,7 +220,8 @@ C_STATISTIC = Entry(
         "(mid-ranks by a stable sort). It equals `roc_auc_score` on the same rows; it is "
         "computed here so the figure does not depend on another module."),
     meaning=("See *ROC-AUC*. A model that gives everyone the same risk scores exactly 0.5 "
-             "here, because every pair is a tie."),
+             "here, because every pair is a tie. Like AUC, it is the same whichever class "
+             "is the event."),
     verification=(
         "`tests/r/calibration_curve_reference.R` computes C three ways (mid-ranks, the pair "
         "count, and `wilcox.test`'s $W/(n_1 n_0)$); `tests/test_calibration_curve_matches_r.py` "
@@ -324,7 +333,9 @@ DECISION_CURVE = Entry(
     implementation=(
         "The application's own code: `ml/calibration.py` `decision_curve_analysis(y_true, "
         "{model: risk}, thresholds=None)`, which returns a Plotly figure whose traces hold "
-        "the three curves."),
+        "the three curves. `risk` is the predicted probability of the event (see *F1*). Net "
+        "benefit counts true and false positives for that class, so with the other class as "
+        "the event the curve is a different one, not a mirror image."),
     meaning=(
         "The threshold $p_t$ is the risk at which you would act: choosing 20% says one missed "
         "event is worth four unnecessary treatments (0.8/0.2). A model is useful at that "
