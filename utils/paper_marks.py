@@ -131,9 +131,9 @@ def open_test_set(
     The order is the contract and the tests pin it:
       1. `log(STEP_MARKED, ...)` — the decision, before any test row is read;
       2. each marked model is scored on the test rows;
-      3. `record_open(OPEN_SOURCE)` once, after the first held-out metric
-         exists — one opening per press of the button, however many models it
-         scores, and none if nothing could be scored (`SWEEP-008`);
+      3. the opening is counted (`record_open`) once, after the first held-out
+         metric exists — one opening per press of the button, however many
+         models it scores, and none if nothing could be scored (`SWEEP-008`);
       4. `log(STEP_OPENED, ...)` naming what was opened.
     Unmarked models are never scored. Returns {'marked', 'opened', 'errors'}.
     """
