@@ -318,7 +318,10 @@ def test_the_card_is_one_sentence_one_count_table_and_one_copy(monkeypatch):
     kinds = [n for n, _ in calls]
     assert "dataframe" not in kinds and "code" not in kinds, "no per-variable row tables"
     assert kinds.count("table") == 1
-    table = next(t for n, t in calls if n == "table")
+    styled = next(t for n, t in calls if n == "table")
+    # Column and variable names in body text, not the faded header gray.
+    assert {"selector": "th", "props": [("color", "inherit")]} in styled.table_styles
+    table = styled.data
     assert list(table.index) == ["bp_sys", "hba1c"], "flagged and unclear variables only"
     assert table.loc["hba1c", "Flagged"].startswith("not checked")
     assert any(n == "markdown" and t == FLAGGED_LEAD for n, t in calls)

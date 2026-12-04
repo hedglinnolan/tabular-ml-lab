@@ -37,6 +37,9 @@ TECHNICAL_FAQ_ANCHOR = "technical-faq"
 SOURCES_LINK_TEXT = "Where these limits come from"
 #: The lead sentence above the count table.
 FLAGGED_LEAD = "The app flagged what look like data-entry errors in these variables:"
+#: The count table's column names and variable names in body text. `st.table`
+#: draws header cells in a faded gray that reads as disabled on this card.
+TABLE_HEADER_STYLE = [{"selector": "th", "props": [("color", "inherit")]}]
 
 
 def _signature(r: HardLimitReading) -> tuple:
@@ -156,7 +159,7 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
     elif any(r.checked for r in readings):
         st.success("No value in a checked column is outside its hard limits.")
     if len(table):
-        st.table(table.set_index(table.columns[0]))
+        st.table(table.set_index(table.columns[0]).style.set_table_styles(TABLE_HEADER_STYLE))
 
     if n_flagged_cols:
         rows = flagged_rows(readings)
