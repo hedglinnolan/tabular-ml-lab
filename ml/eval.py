@@ -92,6 +92,13 @@ def calculate_regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict
     }
 
 
+#: What a metric key is called wherever a reader sees it. 'PR-AUC' holds
+#: `average_precision_score` (step-wise), not the trapezoidal area under the
+#: precision-recall curve, which is optimistic and a different number; the
+#: name says which. The key itself is unchanged so stored results still load.
+METRIC_DISPLAY_NAMES = {"PR-AUC": "Average precision (PR-AUC)"}
+
+
 def _proba_classes(y_true, y_proba, classes=None):
     """The class labels the probability columns stand for, or None if unknown.
 
@@ -151,7 +158,9 @@ def calculate_classification_metrics(
             if binary:
                 metrics['ROC-AUC'] = float(roc_auc_score(y_true, y_proba[:, 1]))
             else:
-                metrics['ROC-AUC'] = float(roc_auc_score(y_true, y_proba, multi_class='ovr'))
+                # Macro one-vs-rest, the one multiclass AUC the app reports.
+                metrics['ROC-AUC'] = float(roc_auc_score(y_true, y_proba, multi_class='ovr',
+                                                         average='macro'))
         except Exception as e:
             _log.warning("ROC-AUC not computed: %s", e)
 

@@ -352,7 +352,8 @@ with _sens_tabs[0]:
                                 if proba.shape[1] == 2:
                                     metrics["roc_auc"] = roc_auc_score(y_te, proba[:, 1])
                                 else:
-                                    metrics["roc_auc"] = roc_auc_score(y_te, proba, multi_class="ovr", average="weighted")
+                                    # Macro one-vs-rest, as Train & Compare reports it.
+                                    metrics["roc_auc"] = roc_auc_score(y_te, proba, multi_class="ovr", average="macro")
                         except:
                             metrics["roc_auc"] = float("nan")
 

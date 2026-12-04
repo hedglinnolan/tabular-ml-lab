@@ -1682,8 +1682,10 @@ def generate_methods_section(
 
     # Performance evaluation
     sections.append("\n\n### Performance Evaluation\n")
+    from ml.eval import METRIC_DISPLAY_NAMES as _METRIC_NAMES
     sections.append(
-        f"Model performance was evaluated on the workflow's held-out data using {', '.join(metrics_used)}. "
+        f"Model performance was evaluated on the workflow's held-out data using "
+        f"{', '.join(_METRIC_NAMES.get(m, m) for m in metrics_used)}. "
         f"When available, 95% confidence intervals were computed from 1,000 BCa bootstrap resamples. "
     )
     # The parameter was never passed by anything: page 10 assembles this call
