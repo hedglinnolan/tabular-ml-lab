@@ -1749,9 +1749,16 @@ def generate_methods_section(
         shap_eval_rows = sorted(set(shap_eval_rows))
 
         method_descriptions = {
-            "permutation_importance": "Permutation importance was computed to assess feature contributions by measuring the decrease in model performance when each feature was randomly shuffled.",
+            "permutation_importance": (
+                "Permutation importance was computed to assess feature contributions by "
+                "measuring the decrease in "
+                + ("accuracy" if str(task_type).lower().startswith("classif") else "R²")
+                + " when each feature was randomly shuffled."),
             "shap": "SHapley Additive exPlanations (SHAP) values were computed to quantify the contribution of each feature to individual predictions.",
-            "partial_dependence": "Partial dependence plots were generated to visualize the marginal effect of individual features on the predicted outcome.",
+            "partial_dependence": (
+                "Partial dependence plots were generated to visualize the marginal effect of "
+                "individual features on the predicted outcome, over a grid spanning each "
+                "feature's 5th to 95th percentile."),
             "calibration": (
                 "Model calibration was assessed using reliability diagrams, "
                 "Brier score, and expected calibration error (ECE)."

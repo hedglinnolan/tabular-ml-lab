@@ -12,7 +12,7 @@ rung on the display ladder. See the "Compute caps" section for why the two must
 not be the same ladder.
 """
 from dataclasses import dataclass
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 import pandas as pd
 import numpy as np
 
@@ -578,6 +578,18 @@ def permutation_importance_availability(
             f"{int(n_repeats)} repeats{total}. Tick to run it."
         )
     return out
+
+
+def permutation_scoring(task_type: str) -> Tuple[str, str]:
+    """The scoring permutation importance uses, as (scikit-learn name, label).
+
+    What `estimator.score` computes for a scikit-learn estimator: R² for a
+    regressor, accuracy for a classifier. Passed explicitly so the label the
+    page and the Methods print is the metric that was used.
+    """
+    if str(task_type).lower().startswith("classif"):
+        return ("accuracy", "accuracy")
+    return ("r2", "R²")
 
 
 def shap_result_guard(

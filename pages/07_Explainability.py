@@ -23,7 +23,7 @@ from ml.model_registry import get_registry
 from ml.pipeline import get_feature_names_after_transform
 from ml.regime import (
     kernel_shap_availability, permutation_importance_availability,
-    shap_result_guard,
+    permutation_scoring, shap_result_guard,
 )
 from utils.insight_ledger import Insight, get_ledger
 from utils.theme import inject_custom_css, render_step_indicator, render_guidance, render_reviewer_concern, render_sidebar_workflow
@@ -773,8 +773,12 @@ with _explain_tabs[0]:
                         X_perm_transformed = _to_dense_numpy(X_perm)
                         pi_estimator = full_pipe
 
+                    # The metric is named, and passed: R² (regression) or
+                    # accuracy (classification), what `estimator.score` computes.
+                    _pi_scoring, _pi_label = permutation_scoring(
+                        data_config.task_type if data_config else 'regression')
                     pi = permutation_importance(pi_estimator, X_perm_transformed, y_perm,
-                                                n_repeats=perm_repeats,
+                                                n_repeats=perm_repeats, scoring=_pi_scoring,
                                                 random_state=42, n_jobs=-1)
                     fn_by_model = st.session_state.get('feature_names_by_model', {})
                     n = len(pi.importances_mean)
@@ -795,6 +799,7 @@ with _explain_tabs[0]:
                         'importances_mean': pi.importances_mean,
                         'importances_std': pi.importances_std,
                         'feature_names': fnames,
+                        'scoring_label': _pi_label,
                     }
                     perm_time = time.perf_counter() - perm_start
                     if perm_time > 10:
@@ -1072,8 +1077,12 @@ with _explain_tabs[0]:
 
                     # Compute PDP for each feature individually (NOT as a multi-way interaction)
                     pd_per_feature = {}
+                    # The grid spans each feature's 5th to 95th percentile
+                    # (scikit-learn's default, passed so the caption is true).
                     for fidx in top_features_idx:
-                        pd_per_feature[fidx] = partial_dependence(model_for_pdp, X_pdp, features=[fidx], kind='average')
+                        pd_per_feature[fidx] = partial_dependence(
+                            model_for_pdp, X_pdp, features=[fidx], kind='average',
+                            percentiles=(0.05, 0.95), grid_resolution=100)
 
                     # ── 2D PDP for top feature pairs ──
                     # Subsample more aggressively and use coarser grid for 2D
@@ -1094,7 +1103,7 @@ with _explain_tabs[0]:
                             pd_2d[pair] = partial_dependence(
                                 model_for_pdp, X_pdp_2d,
                                 features=[pair], kind='average',
-                                grid_resolution=15,
+                                percentiles=(0.05, 0.95), grid_resolution=15,
                             )
                         except Exception:
                             pass
@@ -1312,6 +1321,10 @@ with _explain_tabs[0]:
                                     )
 
                             top_n = min(10, len(importance_df))
+                            # What the bars measure: the drop in R² or accuracy
+                            # on the test rows when the feature is shuffled.
+                            _pi_metric = (pd_info.get('scoring_label') or permutation_scoring(
+                                data_config.task_type if data_config else 'regression')[1])
                             fig = px.bar(
                                 importance_df.head(top_n),
                                 x='Importance', y='Feature',
@@ -1319,6 +1332,7 @@ with _explain_tabs[0]:
                                 title=f"Top {top_n} Features by Permutation Importance",
                                 color='Importance',
                                 color_continuous_scale='Blues',
+                                labels={'Importance': f"Decrease in {_pi_metric} when shuffled"},
                             )
                             fig.update_layout(
                                 yaxis={'categoryorder': 'total ascending'},
@@ -1597,6 +1611,9 @@ with _explain_tabs[0]:
                         feat_idx = pd_info['feature_indices']
                         feat_names = pd_info['feature_names']
 
+                        st.caption("Each curve is drawn over a grid spanning the feature's 5th to 95th "
+                                   "percentile (100 points; 15 × 15 for the 2-D plots), so the "
+                                   "most extreme 5% of values at each end are not shown.")
                         cols = st.columns(2)
                         for i, fidx in enumerate(feat_idx):
                             fname = feat_names[fidx] if fidx < len(feat_names) else f"Feature {fidx}"
