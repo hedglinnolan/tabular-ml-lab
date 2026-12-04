@@ -270,13 +270,18 @@ def bootstrap_all_classification_metrics(
     random_state: int = 42,
 ) -> Dict[str, BootstrapResult]:
     """Bootstrap CIs for all standard classification metrics."""
-    from sklearn.metrics import accuracy_score, f1_score, roc_auc_score, log_loss
+    from sklearn.metrics import accuracy_score, roc_auc_score
+    from ml.eval import f1_metric
 
     def acc(yt, yp):
         return accuracy_score(yt, yp)
 
+    # The classes come from the whole sample, so a resample that happens to
+    # hold no positive row is not scored on the negative class instead.
+    _classes = np.unique(np.concatenate([np.asarray(y_true), np.asarray(y_pred)]))
+
     def f1(yt, yp):
-        return f1_score(yt, yp, average='weighted', zero_division=0)
+        return f1_metric(yt, yp, classes=_classes)
 
     results = {}
     results["Accuracy"] = bootstrap_metric(

@@ -77,8 +77,12 @@ def _normalize_generated_latex_text(text: str) -> str:
 
 def _format_metrics_list(model_results: Optional[Dict[str, Dict]], task_type: str = "regression") -> str:
     """Return a human-readable list of metrics known to be available."""
+    from ml.eval import f1_display_name
+    # F1 is named for what it holds: the positive class's F1, or macro F1
+    # (`ml.eval.f1_label`). Escaped because a class name is data.
+    _f1 = _escape_latex(f1_display_name("F1 score"))
     if not model_results:
-        return "RMSE, MAE, R$^2$, and MedianAE" if task_type == "regression" else "accuracy, F1 score, and AUC"
+        return "RMSE, MAE, R$^2$, and MedianAE" if task_type == "regression" else f"accuracy, {_f1}, and AUC"
 
     preferred = ["RMSE", "MAE", "R2", "MedianAE"] if task_type == "regression" else ["Accuracy", "F1", "AUC"]
     present = []
@@ -90,9 +94,9 @@ def _format_metrics_list(model_results: Optional[Dict[str, Dict]], task_type: st
                 seen.add(metric)
 
     ordered = [metric for metric in preferred if metric in seen] + [metric for metric in present if metric not in preferred]
-    display_map = {"R2": "R$^2$", "F1": "F1 score", "AUC": "AUC"}
+    display_map = {"R2": "R$^2$", "F1": _f1, "AUC": "AUC"}
     return ", ".join(display_map.get(metric, metric) for metric in ordered) if ordered else (
-        "RMSE, MAE, R$^2$, and MedianAE" if task_type == "regression" else "accuracy, F1 score, and AUC"
+        "RMSE, MAE, R$^2$, and MedianAE" if task_type == "regression" else f"accuracy, {_f1}, and AUC"
     )
 
 
@@ -631,7 +635,9 @@ def _metrics_to_latex_table(
     
     lines.append(f"\\begin{{tabular}}{{{col_spec}}}")
     lines.append(r"\toprule")
-    header = "Model & " + " & ".join(metric_names) + r" \\"
+    from ml.eval import f1_display_name
+    _headers = [_escape_latex(f1_display_name("F1")) if m == "F1" else m for m in metric_names]
+    header = "Model & " + " & ".join(_headers) + r" \\"
     lines.append(header)
     lines.append(r"\midrule")
 

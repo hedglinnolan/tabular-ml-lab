@@ -19,6 +19,8 @@ from utils.seed import set_global_seed
 from utils.storyline import render_breadcrumb, render_page_navigation
 from utils.theme import inject_custom_css, render_guidance, render_reviewer_concern, render_step_indicator, render_metric_row, render_sidebar_workflow
 from ml.splits import to_numpy_1d
+# What every F1 on this page is called (`ml.eval.f1_label`).
+from ml.eval import f1_display_name as _f1_display_name
 
 logger = logging.getLogger(__name__)
 
@@ -635,6 +637,26 @@ if st.button("Prepare Splits", type="primary"):
                 )
         else:
             st.session_state.pop("target_class_encoding", None)
+
+        # What "F1" means for this outcome, named once for every surface that
+        # prints it (`ml.eval.f1_label`): the positive class's F1 for two
+        # classes, macro F1 for more. The positive class is the encoded label
+        # that sorts last; a text outcome is named by its original level, and
+        # the label says when that level was chosen alphabetically.
+        from ml.eval import F1_LABEL_KEY as _F1_LABEL_KEY, f1_label as _f1_label
+        if task_type_final == 'classification':
+            _f1_classes_all = np.unique(np.concatenate(
+                [np.asarray(y_train), np.asarray(y_test)]
+                + ([np.asarray(y_val)] if y_val is not None else [])))
+            _f1_pos_name = ((_split.class_encoding or {}).get('positive_class')
+                            if len(_f1_classes_all) == 2 else None)
+            st.session_state['f1_classes'] = _f1_classes_all.tolist()
+            st.session_state[_F1_LABEL_KEY] = _f1_label(
+                _f1_classes_all, _f1_pos_name, target=target_col,
+                assigned_by=(_split.class_encoding or {}).get('assigned_by'))
+        else:
+            st.session_state.pop('f1_classes', None)
+            st.session_state.pop(_F1_LABEL_KEY, None)
 
         # CV must inherit the split's leakage semantics or the folds leak what
         # the split was careful about.
@@ -1777,10 +1799,13 @@ def _train_models(models_to_train, selected_model_params, use_optimization=False
                 else:
                     y_test_proba = model.predict_proba(X_test_model) if model.supports_proba() else None
                     # The probability columns are the fitted model's classes;
-                    # log loss needs them when the test set lacks one.
+                    # log loss needs them when the test set lacks one. F1 is
+                    # scored over the outcome's classes (`ml.eval.f1_metric`).
                     _proba_cls = getattr(getattr(model, 'model', model), 'classes_', None)
                     test_metrics = calculate_classification_metrics(
-                        y_test, y_test_pred, y_test_proba, classes=_proba_cls)
+                        y_test, y_test_pred, y_test_proba,
+                        classes=st.session_state.get('f1_classes'),
+                        proba_classes=_proba_cls)
 
                 # Recorded HERE, at the line where a held-out number comes into
                 # existence, rather than at the button — a run that fails before
@@ -1810,7 +1835,8 @@ def _train_models(models_to_train, selected_model_params, use_optimization=False
                         y_train_proba = model.predict_proba(X_train_model) if model.supports_proba() else None
                         train_metrics = calculate_classification_metrics(
                             y_train, y_train_pred, y_train_proba,
-                            classes=getattr(getattr(model, 'model', model), 'classes_', None))
+                            classes=st.session_state.get('f1_classes'),
+                            proba_classes=getattr(getattr(model, 'model', model), 'classes_', None))
                 except Exception:
                     train_metrics = {}
 
@@ -2504,7 +2530,7 @@ if st.session_state.get('trained_models'):
             st.markdown("""
             **Metrics:**
             - **Accuracy:** Proportion of correct predictions. Can be misleading with class imbalance.
-            - **F1 Score:** Harmonic mean of precision and recall. Better for imbalanced data.
+            - **F1:** Harmonic mean of precision and recall. For two classes it is the F1 of the positive class (the class shown in the column name); for more classes it is macro F1, the unweighted mean of each class's F1. Better than accuracy for imbalanced data.
             - **ROC-AUC:** Area under ROC curve. Measures separability of classes.
             - **Average precision (PR-AUC):** The precision-recall curve summarized as average precision (step-wise, not the trapezoidal area). Better for imbalanced data than ROC-AUC.
             - **Log Loss:** Penalizes confident wrong predictions. Lower is better.
@@ -2595,8 +2621,10 @@ if st.session_state.get('trained_models'):
                 _all_vals = list(_spread_vals.values())
                 _min_display = min(_all_vals)
                 _max_display = max(_all_vals)
+                _spread_metric_name = (_f1_display_name() if _spread_metric == 'F1'
+                                       else _spread_metric)
                 _summary = (
-                    f"All {len(_spread_vals)} models achieve {_spread_metric} between "
+                    f"All {len(_spread_vals)} models achieve {_spread_metric_name} between "
                     f"{_min_display:.3f} and {_max_display:.3f} (spread: {_spread:.3f}). "
                     f"**Best:** {_best_key} ({_best_val:.3f})."
                 )
@@ -2618,8 +2646,14 @@ if st.session_state.get('trained_models'):
         f"Data scope: unprefixed metrics are computed on the held-out test set "
         f"(n={_n_te}); 'Train'-prefixed columns use the training rows (n={_n_tr})."
     )
+    # Columns named for what they hold: 'PR-AUC' is average precision
+    # (`METRIC_DISPLAY_NAMES`), and the F1 columns name their class
+    # (`ml.eval.f1_label`).
     from ml.eval import METRIC_DISPLAY_NAMES
-    table(comparison_df.rename(columns=METRIC_DISPLAY_NAMES), key="model_metrics")
+    _f1_name_06 = _f1_display_name()
+    table(comparison_df.rename(columns=METRIC_DISPLAY_NAMES)
+          .rename(columns={'F1': _f1_name_06, 'Train F1': f'Train {_f1_name_06}'}),
+          key="model_metrics")
     # A model whose fit is not a usable maximum-likelihood fit says so here,
     # beside its metrics, on every rerun (`models.glm`).
     for _fw_name, _fw_res in st.session_state.model_results.items():
@@ -2710,7 +2744,7 @@ if st.session_state.get('trained_models'):
                     row[metric_name] = format_metric_with_ci(result, decimal_places=4)
                 ci_rows.append(row)
             ci_df = pd.DataFrame(ci_rows)
-            table(ci_df, key="bootstrap_ci")
+            table(ci_df.rename(columns={'F1': _f1_display_name()}), key="bootstrap_ci")
             _xte_ci = st.session_state.get('X_test')
             st.caption(f"Format: estimate [95% CI lower, upper] via BCa bootstrap "
                        f"(1000 resamples) on the held-out test set "
@@ -3321,7 +3355,8 @@ Poor performance may be due to:
                 metric_cols = st.columns(len(metrics))
                 for i, (metric_name, metric_value) in enumerate(metrics.items()):
                     with metric_cols[i]:
-                        st.metric(metric_name, f"{metric_value:.4f}")
+                        st.metric(_f1_display_name() if metric_name == 'F1' else metric_name,
+                                  f"{metric_value:.4f}")
                 _scoring = results.get("test_scoring")
                 if _scoring:
                     # `MINE-027`: these tiles are not the held-out metrics unless

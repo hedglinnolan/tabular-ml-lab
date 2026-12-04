@@ -144,7 +144,13 @@ selected_model = st.selectbox(
 
 primary_metric = "rmse" if task_type == "regression" else "accuracy"
 metric_options = ["rmse", "r2", "mae"] if task_type == "regression" else ["accuracy", "f1", "roc_auc"]
-primary_metric = st.selectbox("Primary metric", metric_options, index=0)
+# "f1" is positive-class F1 (binary) or macro F1 (`ml.eval.f1_metric`); the
+# option says which, with the label Train & Compare recorded.
+from ml.eval import f1_display_name as _f1_display_name, f1_metric as _f1_metric
+primary_metric = st.selectbox(
+    "Primary metric", metric_options, index=0,
+    format_func=lambda k: _f1_display_name("F1") if k == "f1" else k,
+)
 
 st.markdown("---")
 
@@ -343,7 +349,9 @@ with _sens_tabs[0]:
                     else:
                         metrics["accuracy"] = accuracy_score(y_te, preds)
                         try:
-                            metrics["f1"] = f1_score(y_te, preds, average="weighted")
+                            metrics["f1"] = _f1_metric(
+                                y_te, preds,
+                                classes=np.unique(np.concatenate([np.asarray(y_tr), np.asarray(y_te)])))
                         except:
                             metrics["f1"] = float("nan")
                         try:

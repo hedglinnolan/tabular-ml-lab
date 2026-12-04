@@ -11,6 +11,8 @@ from typing import Dict, List, Optional, Any, Sequence, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from ml.eval import f1_display_name
+
 
 # ============================================================================
 # TRIPOD Checklist
@@ -2076,10 +2078,12 @@ def generate_methods_section(
             metric_strs = []
             for m, v in _ordered_metric_items(metrics, task_type):
                 ci = cis.get(m)
+                # F1 is named for what it holds (`ml.eval.f1_label`).
+                shown = f1_display_name() if m == "F1" else m
                 if ci and hasattr(ci, 'ci_lower'):
-                    metric_strs.append(f"{m}: {v:.4f} (95% CI: {ci.ci_lower:.4f}–{ci.ci_upper:.4f})")
+                    metric_strs.append(f"{shown}: {v:.4f} (95% CI: {ci.ci_lower:.4f}–{ci.ci_upper:.4f})")
                 else:
-                    metric_strs.append(f"{m}: {v:.4f}")
+                    metric_strs.append(f"{shown}: {v:.4f}")
             sections.append(f"**{_publication_model_label(name)}:** {'; '.join(metric_strs)}\n\n")
 
         # Calibration. `MISC-102`: this block was unreachable — no caller passed
