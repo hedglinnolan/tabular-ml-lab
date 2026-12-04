@@ -27,7 +27,63 @@
     },
     "pooling": "pooled weight = 2-year weight / 9",
     "definition": "weighted p-th percentile = the smallest observed x whose cumulative normalized weight, sum(w_i for x_i <= x) / sum(w_i), is at least p; unweighted = the same with equal weights, which is R's quantile(type = 1)",
-    "blood_pressure": "each participant's value is the mean of the available readings (BPXSY1-BPXSY4, BPXDI1-BPXDI4); every recorded reading counts, a recorded diastolic of 0 included; a participant with no reading is excluded",
+    "blood_pressure": "each participant's value is the mean of the available readings (BPXSY1-BPXSY4, BPXDI1-BPXDI4); a recorded diastolic of 0 is missing, not a reading, and is dropped before averaging; a participant with no reading left is excluded",
+    "diastolic_zero": {
+      "rule": "a recorded diastolic reading of 0 is missing, not a value: it is dropped before each participant's readings are averaged, and a participant whose readings are all 0 has no diastolic value; systolic readings are not filtered",
+      "counted_among": "participants in the population with a positive WTMEC2YR and a BPX record",
+      "excluded": {
+        "readings": 895,
+        "people_with_a_zero": 524,
+        "people_with_no_value": 196
+      },
+      "by_cycle": {
+        "2001-2002": {
+          "readings": 128,
+          "people_with_a_zero": 69,
+          "people_with_no_value": 35
+        },
+        "2003-2004": {
+          "readings": 88,
+          "people_with_a_zero": 50,
+          "people_with_no_value": 36
+        },
+        "2005-2006": {
+          "readings": 65,
+          "people_with_a_zero": 40,
+          "people_with_no_value": 26
+        },
+        "2007-2008": {
+          "readings": 91,
+          "people_with_a_zero": 50,
+          "people_with_no_value": 30
+        },
+        "2009-2010": {
+          "readings": 115,
+          "people_with_a_zero": 69,
+          "people_with_no_value": 19
+        },
+        "2011-2012": {
+          "readings": 96,
+          "people_with_a_zero": 59,
+          "people_with_no_value": 8
+        },
+        "2013-2014": {
+          "readings": 134,
+          "people_with_a_zero": 81,
+          "people_with_no_value": 16
+        },
+        "2015-2016": {
+          "readings": 94,
+          "people_with_a_zero": 53,
+          "people_with_no_value": 14
+        },
+        "2017-2018": {
+          "readings": 84,
+          "people_with_a_zero": 53,
+          "people_with_no_value": 12
+        }
+      }
+    },
     "rounding": "values rounded to 6 decimals on reading; percentiles rounded outward to 2 decimals (p01 down, p99 up), so the observed percentile value stays inside the band",
     "population_by_cycle": {
       "2001-2002": {
@@ -912,24 +968,24 @@
           ]
         }
       },
-      "n": 44539,
+      "n": 44343,
       "n_by_cycle": {
-        "2001-2002": 4486,
-        "2003-2004": 4198,
-        "2005-2006": 4210,
-        "2007-2008": 5377,
-        "2009-2010": 5718,
-        "2011-2012": 5021,
-        "2013-2014": 5333,
-        "2015-2016": 5248,
-        "2017-2018": 4948
+        "2001-2002": 4451,
+        "2003-2004": 4162,
+        "2005-2006": 4184,
+        "2007-2008": 5347,
+        "2009-2010": 5699,
+        "2011-2012": 5013,
+        "2013-2014": 5317,
+        "2015-2016": 5234,
+        "2017-2018": 4936
       },
       "weighted": {
-        "p01": 36.66,
+        "p01": 43.33,
         "p99": 99.34
       },
       "unweighted": {
-        "p01": 30.66,
+        "p01": 42.0,
         "p99": 100.67
       }
     },

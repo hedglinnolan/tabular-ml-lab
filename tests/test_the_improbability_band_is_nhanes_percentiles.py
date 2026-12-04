@@ -122,6 +122,53 @@ def test_a_band_edge_is_rounded_away_from_the_center():
     assert ro(92.0, 0.01) == 92.0
 
 
+# ── a recorded diastolic of 0 is missing, not a value ───────────────────
+
+def _bpx_fixture():
+    import pandas as pd
+    nan = float("nan")
+    bpx = pd.DataFrame({
+        "SEQN": [1, 2, 3],
+        "BPXDI1": [0.0, 0.0, 80.0], "BPXDI2": [70.0, 0.0, nan],
+        "BPXDI3": [72.0, 0.0, 84.0], "BPXDI4": [nan, nan, nan],
+        "BPXSY1": [120.0, 0.0, 130.0], "BPXSY2": [124.0, 110.0, nan],
+        "BPXSY3": [nan, 112.0, 134.0], "BPXSY4": [nan, nan, nan],
+    })
+    people = pd.DataFrame({"SEQN": [1, 2, 3], "WTMEC2YR": [1000.0, 2000.0, 3000.0]})
+    return {"bpx": bpx}, people
+
+
+def test_a_zero_diastolic_reading_is_dropped_before_averaging():
+    """Readings 0, 70, 72 average to 71, not 47.3; readings 0, 0, 0 leave no
+    diastolic value at all; 80 and 84 average to 82, untouched."""
+    frames, people = _bpx_fixture()
+    rows, dropped = _script()._values("bp_di", "J", frames, people)
+    assert dict(zip(rows["SEQN"], rows["value"])) == {1: 71.0, 3: 82.0}
+    assert dropped == {"readings": 4, "people_with_a_zero": 2,
+                       "people_with_no_value": 1}
+
+
+def test_the_zero_rule_is_the_diastolic_rule_only():
+    """The owner ruled on diastolic readings; a systolic 0 is still averaged."""
+    frames, people = _bpx_fixture()
+    rows, dropped = _script()._values("bp_sys", "J", frames, people)
+    assert dropped is None
+    assert dict(zip(rows["SEQN"], rows["value"]))[2] == pytest.approx(74.0)
+
+
+def test_the_build_states_the_zero_diastolic_rule_and_its_counts(built):
+    prov = built["provenance"]
+    assert "missing" in prov["blood_pressure"]
+    zero = prov["diastolic_zero"]
+    assert "missing" in zero["rule"]
+    assert list(zero["by_cycle"]) == CYCLES
+    total = zero["excluded"]
+    assert set(total) == {"readings", "people_with_a_zero", "people_with_no_value"}
+    assert total["readings"] >= total["people_with_a_zero"] >= total["people_with_no_value"] > 0
+    for field, count in total.items():
+        assert count == sum(c[field] for c in zero["by_cycle"].values()), field
+
+
 # ── the built file states what it was built from ────────────────────────
 
 def test_the_build_covers_the_nine_cycles(built):

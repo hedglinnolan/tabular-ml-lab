@@ -19,9 +19,11 @@ What is computed
   non-missing value count.
 - **Pooling:** each participant's pooled weight is the 2-year weight / 9.
 - **Blood pressure:** each participant's value is the mean of the available
-  readings (up to four, `BPXSY1`-`BPXSY4` / `BPXDI1`-`BPXDI4`), with every
-  recorded reading counted, a recorded diastolic of 0 included. A participant
-  with no reading is excluded.
+  readings (up to four, `BPXSY1`-`BPXSY4` / `BPXDI1`-`BPXDI4`). A recorded
+  diastolic of 0 is missing, not a reading: it is dropped before averaging, so
+  a participant whose diastolic readings are all 0 has no diastolic value. The
+  output counts the readings and participants this drops. A participant with
+  no reading left is excluded.
 - **Energy intake:** only day-one recalls coded reliable (`DR1DRSTZ == 1`,
   `DRDDRSTZ == 1` in 2001-2002).
 - **Percentile definition:** for probability p, the smallest observed value x
@@ -82,7 +84,7 @@ READ_DECIMALS = 6
 
 #: The published bands are rounded OUTWARD to this many decimals, p01 down and
 #: p99 up, so the observed percentile value stays inside its own band; rounding
-#: to nearest put a diastolic mean of 36.666... below a p01 of 36.67. Every
+#: to nearest would put the diastolic p99, a mean of 99.333..., above 99.33. Every
 #: single-reading variable is recorded at 2 decimals or fewer, so this changes
 #: only the blood pressure means, which can be thirds.
 OUT_DECIMALS = 2
@@ -124,8 +126,10 @@ VARIABLES = {
               "columns": lambda s: ["BMXWAIST"]},
     "bp_sys": {"unit": "mmHg", "table": "bpx", "weight": "WTMEC2YR",
                "columns": lambda s: [f"BPXSY{i}" for i in range(1, 5)]},
+    # A recorded diastolic of 0 is missing, not a value (the owner's ruling).
     "bp_di": {"unit": "mmHg", "table": "bpx", "weight": "WTMEC2YR",
-              "columns": lambda s: [f"BPXDI{i}" for i in range(1, 5)]},
+              "columns": lambda s: [f"BPXDI{i}" for i in range(1, 5)],
+              "zero_is_missing": True},
     "kcal": {"unit": "kcal", "table": "diet", "weight": "WTDRD1",
              "columns": lambda s: ["DRXTKCAL" if s == "B" else "DR1TKCAL"],
              "reliable": lambda s: "DRDDRSTZ" if s == "B" else "DR1DRSTZ"},
@@ -202,8 +206,25 @@ def _population(demo: pd.DataFrame) -> pd.DataFrame:
     return adults[adults["RIDEXPRG"] != 1][["SEQN", "WTMEC2YR"]]
 
 
-def _values(key: str, suffix: str, frames: dict, people: pd.DataFrame) -> pd.DataFrame:
-    """SEQN, value and 2-year weight for one variable in one cycle."""
+def _zero_readings(readings: pd.DataFrame) -> dict:
+    """How many recorded zeros, and whom they touch, among these readings."""
+    zero = readings == 0
+    recorded = readings.notna()
+    return {
+        "readings": int(zero.sum().sum()),
+        "people_with_a_zero": int(zero.any(axis=1).sum()),
+        # Every recorded reading is 0, so dropping them leaves no value.
+        "people_with_no_value": int((recorded.any(axis=1)
+                                     & (zero | ~recorded).all(axis=1)).sum()),
+    }
+
+
+def _values(key: str, suffix: str, frames: dict, people: pd.DataFrame):
+    """SEQN, value and 2-year weight for one variable in one cycle.
+
+    Returns the rows and, for a variable whose zero readings are missing, the
+    counts of what that rule dropped among the rows' participants (else None).
+    """
     spec = VARIABLES[key]
     table = frames[spec["table"]]
     columns = spec["columns"](suffix)
@@ -212,17 +233,25 @@ def _values(key: str, suffix: str, frames: dict, people: pd.DataFrame) -> pd.Dat
         raise KeyError(f"{key}: {_table(spec['table'], suffix)} has no {missing}")
     if "reliable" in spec:
         table = table[table[spec["reliable"](suffix)] == 1]
+    readings = table[columns]
+    if spec.get("zero_is_missing"):
+        readings = readings.mask(readings == 0)
     out = table[["SEQN"]].copy()
     # The mean of the available readings; a single column is its own mean.
-    out["value"] = table[columns].mean(axis=1, skipna=True)
+    out["value"] = readings.mean(axis=1, skipna=True)
     if spec["weight"] == "WTMEC2YR":
         out = out.merge(people, on="SEQN", how="inner")
         out = out.rename(columns={"WTMEC2YR": "weight2yr"})
     else:
         out["weight2yr"] = table[spec["weight"]]
         out = out[out["SEQN"].isin(people["SEQN"])]
-    out = out[out["value"].notna() & out["weight2yr"].notna() & (out["weight2yr"] > 0)]
-    return out[["SEQN", "value", "weight2yr"]]
+    weighted = out["weight2yr"].notna() & (out["weight2yr"] > 0)
+    dropped = None
+    if spec.get("zero_is_missing"):
+        counted = table["SEQN"].isin(out.loc[weighted, "SEQN"])
+        dropped = _zero_readings(table.loc[counted, columns])
+    out = out[out["value"].notna() & weighted]
+    return out[["SEQN", "value", "weight2yr"]], dropped
 
 
 # ── building ────────────────────────────────────────────────────────────
@@ -231,6 +260,7 @@ def build(cache: pathlib.Path, download: bool, extract: pathlib.Path | None) -> 
     pooled = {key: [] for key in VARIABLES}
     mapping = {key: {} for key in VARIABLES}
     counts = {key: {} for key in VARIABLES}
+    zeros_by_cycle = {}
     population = {}
 
     for label, suffix, year in CYCLES:
@@ -247,7 +277,9 @@ def build(cache: pathlib.Path, download: bool, extract: pathlib.Path | None) -> 
             "in_population": int(len(people)),
         }
         for key, spec in VARIABLES.items():
-            rows = _values(key, suffix, frames, people)
+            rows, dropped = _values(key, suffix, frames, people)
+            if dropped is not None:
+                zeros_by_cycle[label] = dropped
             rows = rows.assign(cycle=label, weight=rows["weight2yr"] / N_CYCLES)
             pooled[key].append(rows)
             counts[key][label] = int(len(rows))
@@ -299,9 +331,22 @@ def build(cache: pathlib.Path, download: bool, extract: pathlib.Path | None) -> 
                            "sum(w_i), is at least p; unweighted = the same with equal "
                            "weights, which is R's quantile(type = 1)"),
             "blood_pressure": ("each participant's value is the mean of the available "
-                               "readings (BPXSY1-BPXSY4, BPXDI1-BPXDI4); every recorded "
-                               "reading counts, a recorded diastolic of 0 included; a "
-                               "participant with no reading is excluded"),
+                               "readings (BPXSY1-BPXSY4, BPXDI1-BPXDI4); a recorded "
+                               "diastolic of 0 is missing, not a reading, and is dropped "
+                               "before averaging; a participant with no reading left is "
+                               "excluded"),
+            "diastolic_zero": {
+                "rule": ("a recorded diastolic reading of 0 is missing, not a value: "
+                         "it is dropped before each participant's readings are "
+                         "averaged, and a participant whose readings are all 0 has "
+                         "no diastolic value; systolic readings are not filtered"),
+                "counted_among": ("participants in the population with a positive "
+                                  "WTMEC2YR and a BPX record"),
+                "excluded": {field: sum(c[field] for c in zeros_by_cycle.values())
+                             for field in ("readings", "people_with_a_zero",
+                                           "people_with_no_value")},
+                "by_cycle": zeros_by_cycle,
+            },
             "rounding": (f"values rounded to {READ_DECIMALS} decimals on reading; "
                          f"percentiles rounded outward to {OUT_DECIMALS} decimals "
                          "(p01 down, p99 up), so the observed percentile value "
