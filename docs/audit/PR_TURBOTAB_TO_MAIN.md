@@ -6,7 +6,7 @@ Open at: https://github.com/hedglinnolan/tabular-ml-lab/compare/main...TurboTab
 
 ## What this is
 
-The Classic (Streamlit) app cleared of the 52 confirmed paper-risk findings from `docs/audit/CLASSIC_PAPER_RISK.json`, ahead of the AJCN submission — plus the TurboTab product work this branch already carried, and a back-merge of main's 16 commits (PRs #148–151) with conflicts resolved both ways.
+The Classic (Streamlit) app cleared of the 52 confirmed paper-risk findings from `docs/audit/CLASSIC_PAPER_RISK.json`, ahead of submission — plus the TurboTab product work this branch already carried, and a back-merge of main's 16 commits (PRs #148–151) with conflicts resolved both ways.
 
 ## The sprint, in numbers
 
