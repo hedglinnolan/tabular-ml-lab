@@ -118,6 +118,7 @@ def _resolve_latex_manuscript_context(
         'manuscript_primary_model': context.get('manuscript_primary_model'),
         'best_model_by_metric': context.get('best_model_by_metric'),
         'best_metric_name': context.get('best_metric_name'),
+        'primary_selection_criteria': context.get('primary_selection_criteria'),
         'feature_counts': dict(context.get('feature_counts') or {}),
         'population_counts': dict(context.get('population_counts') or {}),
         # `MODELS-009`: the Results section reads `manuscript_facts` for the
@@ -363,7 +364,9 @@ def _build_structured_abstract_sections(
                 ci = resolved_bootstrap.get(best_model_key, {}).get('RMSE')
                 if ci and hasattr(ci, 'ci_lower') and hasattr(ci, 'ci_upper'):
                     rmse_str += f" (95% CI: [{ci.ci_lower:.4f}, {ci.ci_upper:.4f}])"
-                results_bits.append(f"The best-performing model was {model_label} (RMSE {rmse_str}).")
+                # Not "the best-performing model": that is a ranking on the
+                # test set, which chooses nothing (K7, D14).
+                results_bits.append(f"On the test set, {model_label} had an RMSE of {rmse_str}.")
                 std_val = target_stats.get('std')
                 if std_val:
                     results_bits.append(
@@ -379,7 +382,7 @@ def _build_structured_abstract_sections(
             primary_val = metrics_dict.get(primary_metric)
             if primary_val is not None:
                 results_bits.append(
-                    f"The best-performing model was {model_label} ({primary_metric} {primary_val:.4f})."
+                    f"On the test set, {model_label} had {primary_metric} {primary_val:.4f}."
                 )
             # ml/eval.py stores the metric as 'ROC-AUC'; 'AUC' is the key the
             # bootstrap and the baselines use. Reading only 'AUC' here kept this
@@ -996,18 +999,23 @@ def generate_latex_report(
 
     if model_results:
         primary_model = manuscript_facts.get('manuscript_primary_model')
+        # The marked model that ranked first on unseen rows (K7, D14): the
+        # export hands it in, and the test metrics below never rank the models.
         best_model_by_metric = manuscript_facts.get('best_model_by_metric')
-        best_metric_name = manuscript_facts.get('best_metric_name') or 'held-out metric'
+        best_metric_name = manuscript_facts.get('best_metric_name') or 'unseen rows'
         if primary_model:
             sections.append(f"The manuscript-primary model was \\textbf{{{_escape_latex(_model_display_name(primary_model))}}}.")
             if best_model_by_metric and best_model_by_metric != primary_model:
                 sections.append(
-                    f"The best model by {_escape_latex(best_metric_name)} was \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}}."
+                    f"Of the models marked for the paper, \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}} "
+                    f"ranked first on {_escape_latex(best_metric_name)}."
                 )
         elif best_model_by_metric:
+            why = manuscript_facts.get('primary_selection_criteria') or (
+                f"its rank among the models marked for the paper on {best_metric_name}")
             sections.append(
-                f"The best model by {_escape_latex(best_metric_name)} was \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}}. "
-                "No manuscript-primary model was explicitly selected in the workflow."
+                f"The primary model was \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}}, "
+                f"chosen on {_escape_latex(why)}."
             )
         sections.append("Table \\ref{tab:model_performance} summarizes held-out performance across the evaluated models.")
         sections.append(_metrics_to_latex_table(model_results, task_type, bootstrap_results))

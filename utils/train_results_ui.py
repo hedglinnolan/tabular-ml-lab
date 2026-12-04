@@ -741,7 +741,7 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
         if out["opened"]:
             with st.spinner("Computing intervals, baselines and calibration for the marked models…"):
                 _after_opening(mr, task_type, basis)
-            pm.record_opening_in_provenance(mr, basis.label)
+            pm.record_opening_in_provenance(mr, basis.label, task_type, basis)
             st.rerun()
 
     if not opened:

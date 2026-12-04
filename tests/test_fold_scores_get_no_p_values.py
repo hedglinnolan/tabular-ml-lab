@@ -1,6 +1,6 @@
 """Cross-validation fold scores are compared by their differences, never by a p-value.
 
-A reader asked what "negligible loss" and model comparisons rest on. The app
+A "negligible loss" between models has to rest on something stated. The app
 ran a paired t-test or Wilcoxon test on the fold scores of two models and
 printed `p` and `Significant: Yes/No`. The folds of one cross-validation share
 most of their training rows, so the scores are not independent and those

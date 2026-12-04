@@ -1075,8 +1075,8 @@ def _resolve_primary_model(
 
 # `_detect_prefer_simpler` WAS HERE, and it is gone on purpose. It recommended
 # the simpler model whenever its score was within 5% of a complex model's, and
-# a reader asked what that "negligible loss in predictive accuracy"
-# meant. The owner's answer (K7) was that the coach recommends nothing: it
+# nothing could say what that "negligible loss in predictive accuracy" meant.
+# The owner's answer (K7) was that the coach recommends nothing: it
 # states the best performer on unseen rows and the models with no validity
 # warnings, and the trade-off when they differ (`compose_coach_summary`). A
 # 5% tolerance nobody could defend was a recommendation in disguise.
@@ -1175,9 +1175,10 @@ def _detect_low_overall_performance(
                 'id': 'train_low_performance',
                 'severity': 'warning',
                 'finding': (
-                    (f"The best test-set R\u00b2 is negative (R\u00b2 = "
-                     f"{best_r2:.3f}): the predictions are worse than predicting "
-                     "the mean of the test-set outcome for every row.")
+                    (f"The highest test-set R\u00b2 among the models marked for the "
+                     f"paper is negative (R\u00b2 = {best_r2:.3f}): the predictions "
+                     "are worse than predicting the mean of the test-set outcome "
+                     "for every row.")
                     if on_test else
                     (f"The best R\u00b2 {where} is negative (R\u00b2 = {best_r2:.3f}): "
                      "the predictions are worse than predicting the mean of the "
@@ -1200,8 +1201,8 @@ def _detect_low_overall_performance(
                      "been opened for any model yet.")
                 ),
                 'manuscript_text': (
-                    f"the best model's R\u00b2 {held} was negative "
-                    f"({best_r2:.3f}), meaning its predictions were less accurate "
+                    f"the highest R\u00b2 {held} was negative "
+                    f"({best_r2:.3f}), meaning the predictions were less accurate "
                     "than predicting the mean outcome for every observation"
                 ),
                 'model_scope': [],
@@ -1211,8 +1212,8 @@ def _detect_low_overall_performance(
             'id': 'train_low_performance',
             'severity': 'info',
             'finding': (
-                f"The best model explains {best_r2 * 100:.1f}% of the variance in "
-                f"the outcome {where} (R\u00b2 = {best_r2:.3f})."
+                f"The highest share of variance explained {where} is "
+                f"{best_r2 * 100:.1f}% (R\u00b2 = {best_r2:.3f})."
             ),
             'implication': (
                 "A low R\u00b2 can mean the outcome is hard to predict from the "
@@ -1225,7 +1226,7 @@ def _detect_low_overall_performance(
                 "error metrics (RMSE, MAE) on the outcome's own scale."
             ),
             'manuscript_text': (
-                f"the best model explained {best_r2 * 100:.1f}% of the variance "
+                f"the models explained at most {best_r2 * 100:.1f}% of the variance "
                 f"in the outcome {held} (R\u00b2 = {best_r2:.3f})"
             ),
             'model_scope': [],
@@ -1247,8 +1248,8 @@ def _detect_low_overall_performance(
             'id': 'train_low_performance',
             'severity': 'opportunity',
             'finding': (
-                f"Best model achieved AUC of {best_auc:.3f}"
-                f"{'' if on_test else ' ' + where}, indicating weak "
+                f"The highest AUC is {best_auc:.3f}"
+                f"{' on the test set' if on_test else ' ' + where}, indicating weak "
                 "discrimination between classes."
             ),
             'implication': (
@@ -1264,7 +1265,7 @@ def _detect_low_overall_performance(
                  "which has not been opened for any model yet.")
             ),
             'manuscript_text': (
-                f"discriminative performance was weak (best AUC = {best_auc:.3f}), "
+                f"discriminative performance was weak (highest AUC = {best_auc:.3f}), "
                 "indicating limited separation between outcome classes with the "
                 "available predictors"
             ),
@@ -1492,7 +1493,7 @@ def _detect_accuracy_vs_nir(
         'id': 'train_accuracy_below_nir',
         'severity': 'warning',
         'finding': (
-            f"Best accuracy ({best_acc:.3f}, {name}) does not beat the "
+            f"The highest accuracy ({best_acc:.3f}, {name}) does not beat the "
             f"no-information rate ({nir:.3f} — always predicting the majority "
             f"class). The models have not learned beyond prevalence."
         ),
@@ -1519,23 +1520,22 @@ def _detect_ci_overlap(
     task_type: str,
     bootstrap_results: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
-    """When bootstrap CIs exist, use them: if the top two models' intervals
-    on the primary metric overlap substantially, the ranking is not
-    established and the simpler/preferred model needs no apology."""
+    """When the test set's bootstrap intervals of two reported models overlap.
+
+    This runs after the test set is opened for the models marked for the
+    paper, and the test set chooses nothing (K7, decision D14). It used to
+    rank the models on their test scores, take the "top two" and invite the
+    researcher to prefer the simpler one: a choice made on the test set. It
+    now reports the first pair of marked models, in the order given, whose
+    intervals overlap on the primary metric, ranks nothing and suggests no
+    change: the marks were recorded before the test set was read.
+    """
     if not bootstrap_results or len(model_results) < 2:
         return []
     metric = "RMSE" if task_type == "regression" else "F1"
-    higher_better = task_type != "regression"
-
-    scored = []
-    for key, r in model_results.items():
-        val = r.get("metrics", {}).get(metric)
-        if val is not None:
-            scored.append((key, float(val)))
-    if len(scored) < 2:
-        return []
-    scored.sort(key=lambda kv: kv[1], reverse=higher_better)
-    (k1, v1), (k2, v2) = scored[0], scored[1]
+    if task_type != "regression" and all(
+            (bootstrap_results.get(k) or {}).get("AUC") is not None for k in model_results):
+        metric = "AUC"
 
     def _ci(key):
         cis = bootstrap_results.get(key) or {}
@@ -1546,42 +1546,44 @@ def _detect_ci_overlap(
             lo, hi = ci.get("ci_lower"), ci.get("ci_upper")
         return (lo, hi)
 
-    lo1, hi1 = _ci(k1)
-    lo2, hi2 = _ci(k2)
-    if None in (lo1, hi1, lo2, hi2):
-        return []
     import math
-    if any(isinstance(x, float) and math.isnan(x) for x in (lo1, hi1, lo2, hi2)):
+    intervals = []
+    for key in model_results:
+        lo, hi = _ci(key)
+        if lo is None or hi is None or any(
+                isinstance(x, float) and math.isnan(x) for x in (lo, hi)):
+            continue
+        intervals.append((key, float(lo), float(hi)))
+    pair = next(((a, b) for i, a in enumerate(intervals) for b in intervals[i + 1:]
+                 if min(a[2], b[2]) - max(a[1], b[1]) > 0), None)
+    if pair is None:
         return []
-    overlap = min(hi1, hi2) - max(lo1, lo2)
-    if overlap <= 0:
-        return []
+    (k1, lo1, hi1), (k2, lo2, hi2) = pair
 
     n1, n2 = _model_display_name_coach(k1), _model_display_name_coach(k2)
     return [{
         'id': 'train_ci_overlap_top_models',
         'severity': 'info',
         'finding': (
-            f"The 95% bootstrap CIs of the top two models overlap on {_shown(metric)}: "
-            f"{n1} [{lo1:.3f}, {hi1:.3f}] vs {n2} [{lo2:.3f}, {hi2:.3f}]. "
-            f"The ranking between them is not established."
+            f"On the test set, the 95% bootstrap intervals of {n1} and {n2} overlap on "
+            f"{_shown(metric)}: {n1} [{lo1:.3f}, {hi1:.3f}], {n2} [{lo2:.3f}, {hi2:.3f}]. "
+            f"The test set does not separate them."
         ),
         'implication': (
-            "With overlapping intervals, choosing on the point estimate alone "
-            "over-interprets noise; parsimony and interpretability are valid "
-            "tie-breakers."
+            "Overlapping intervals mean a difference in the point estimates on "
+            "these rows could be noise. The models were marked for the paper "
+            "before the test set was read, so this calls for no change."
         ),
         'recommended_action': (
-            f"Feel free to prefer the simpler of {n1}/{n2}; report both CIs."
+            f"Report both intervals as observed; do not rank {n1} and {n2} on the test set."
         ),
         'manuscript_text': (
-            f"the bootstrap confidence intervals of the two best-performing "
-            f"models overlapped on {_shown(metric)} ({n1}: {lo1:.3f}\u2013{hi1:.3f}; "
-            f"{n2}: {lo2:.3f}\u2013{hi2:.3f}), so their ranking should not be "
-            f"over-interpreted"
+            f"the bootstrap confidence intervals of {n1} and {n2} on the test set "
+            f"overlapped on {_shown(metric)} ({n1}: {lo1:.3f}\u2013{hi1:.3f}; "
+            f"{n2}: {lo2:.3f}\u2013{hi2:.3f})"
         ),
         'model_scope': [],
-        'metadata': {'metric': metric, 'top': k1, 'second': k2},
+        'metadata': {'metric': metric, 'models': [k1, k2]},
     }]
 
 

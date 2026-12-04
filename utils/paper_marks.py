@@ -225,15 +225,46 @@ def open_test_set(
     return {"marked": marked, "opened": opened, "errors": errors}
 
 
+def export_primary(model_results: Dict[str, Dict[str, Any]], task_type: str,
+                   basis: Any, among: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """The primary model for the export, chosen without the test set.
+
+    Owner decision D14: the primary model is one the researcher marked for the
+    paper, and the marked models are exactly the ones the test set was opened
+    for (`opened_models`). One marked model is the primary model; among several,
+    the one `ml.unseen_performance.primary_among` ranks first on `basis` (the
+    rows that decided performance on Train & Compare) is, and a tie names none.
+    `among` narrows the marked models to the ones an export includes.
+
+    Returns {'model', 'tied', 'marked', 'metric', 'criterion_name',
+    'criterion'}: `criterion_name` is what the marked models were ranked on
+    ("the RMSE in 5-fold cross-validation"), `criterion` the Methods phrase for
+    why `model` is primary. Never reads a test metric to rank.
+    """
+    from ml.holdout_selection import marked_primary_phrase, unseen_criterion_phrase
+    from ml.unseen_performance import PRIMARY, primary_among
+    marked = opened_models(model_results)
+    if among is not None:
+        marked = [m for m in marked if m in set(among)]
+    metric = PRIMARY.get(task_type, PRIMARY["regression"])[0]
+    label = getattr(basis, "label", str(basis or ""))
+    model, tied = primary_among(model_results, marked, task_type, basis) if marked else (None, [])
+    return {"model": model, "tied": list(tied), "marked": list(marked), "metric": metric,
+            "criterion_name": unseen_criterion_phrase(metric, label),
+            "criterion": (marked_primary_phrase(metric, label, len(marked)) if model else "")}
+
+
 def record_opening_in_provenance(model_results: Dict[str, Dict[str, Any]],
-                                 basis_label: str) -> None:
+                                 basis_label: str, task_type: str = "",
+                                 basis: Any = None) -> None:
     """Write the opened models' test metrics and the primary model to the record.
 
     Training records no test metrics and no primary model (none exist yet).
     After an opening, the Methods can report what was opened: the test metrics
-    of every opened model, and — when exactly one model is marked — that model
-    as the primary one, chosen on `ml.holdout_selection.marked_phrase`. Nothing
-    was chosen on the test set, so `selected_on_holdout` stays False.
+    of every opened model, and the primary model `export_primary` names — the
+    only marked model, or the marked model ranked first on `basis` — chosen on
+    `ml.holdout_selection.marked_primary_phrase`. Nothing was chosen on the test
+    set, so `selected_on_holdout` stays False.
     """
     try:
         from utils.workflow_provenance import get_provenance
@@ -245,9 +276,14 @@ def record_opening_in_provenance(model_results: Dict[str, Dict[str, Any]],
         opened = opened_models(model_results)
         training.metrics_by_model = {m: dict(model_results[m].get("metrics") or {})
                                      for m in opened}
-        training.primary_model = opened[0] if len(opened) == 1 else ""
-        if opened:
-            training.selection_criteria = marked_phrase(basis_label)
+        if len(opened) > 1 and task_type and basis is not None:
+            pick = export_primary(model_results, task_type, basis)
+            training.primary_model = pick["model"] or ""
+            training.selection_criteria = pick["criterion"] or marked_phrase(basis_label)
+        else:
+            training.primary_model = opened[0] if len(opened) == 1 else ""
+            if opened:
+                training.selection_criteria = marked_phrase(basis_label)
         training.selected_on_holdout = False
     except Exception:
         pass  # provenance must never break the page

@@ -221,10 +221,14 @@ class TestTheFeatureCountIsTheFitsCount:
     one-group run said "Training on these: 8" over a model fitted on 7."""
 
     def test_page_06_counts_what_the_split_was_built_from(self):
-        src = (ROOT / "pages" / "06_Train_and_Compare.py").read_text(encoding="utf-8")
-        assert "_fitted_on = st.session_state.get('feature_names')" in src, (
+        # The training summary line moved to `utils/train_results_ui.py`
+        # (`_render_run_line`) when Train & Compare was reorganized; it still
+        # counts the fitted feature names before the selection.
+        src = (ROOT / "utils" / "train_results_ui.py").read_text(encoding="utf-8")
+        assert ('feats = st.session_state.get("feature_names") or '
+                'st.session_state.get("selected_features")') in src, (
             "the training summary counts the selection, not the fit")
-        assert "len(_fitted_on) if _fitted_on" in src
+        assert "{len(feats)} predictor" in src
 
     def test_the_report_names_the_predictors_this_group_lost(self):
         """Labeled the same way the Rows line above it is. An unlabeled count

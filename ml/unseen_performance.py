@@ -239,6 +239,30 @@ def best_models(rows: Sequence[Dict[str, Any]], task_type: str) -> List[str]:
             if r.get("primary") is not None and fmt_metric(primary, r["primary"]) == shown]
 
 
+def primary_among(model_results: Dict[str, Dict[str, Any]], marked: Sequence[str],
+                  task_type: str, basis: Basis) -> Tuple[Optional[str], List[str]]:
+    """The marked model that comes first on the rows that decide performance.
+
+    Decision D14: the primary model is one the researcher marked for the paper.
+    One marked model is the primary model. Among several, the one ranked first
+    by `ranked` and `best_models` on `basis` (cross-validation, else the
+    validation set) is; a tie at the precision shown names none and returns
+    the tied models, so the caller says so instead of breaking it. The test
+    set never ranks: like the rest of this module, this does not read
+    `metrics`. Returns (model or None, tied models).
+    """
+    keep = [m for m in marked if m in (model_results or {})]
+    if not keep:
+        return None, []
+    if len(keep) == 1:
+        return keep[0], []
+    rows = performance_rows({m: model_results[m] for m in keep}, task_type, basis)
+    best = best_models(rows, task_type)
+    if len(best) == 1:
+        return best[0], []
+    return None, best
+
+
 def differences_from_best(rows: Sequence[Dict[str, Any]], task_type: str,
                           best: str) -> Dict[str, Dict[str, Any]]:
     """Fold-by-fold differences of every other model from `best`. No test.

@@ -1,9 +1,9 @@
 """Is a trained model fit to be believed? Validity, kept apart from performance.
 
 Train & Compare used to answer one question with one ranking: which model
-scored best. A reader asked what a "negligible loss in
-predictive accuracy" means when a simpler model is chosen instead, and the
-owner's answer was to stop letting one number carry both jobs. Performance says
+scored best. Nothing in it could say what a "negligible loss in predictive
+accuracy" means when a simpler model is chosen instead, and the owner's answer
+was to stop letting one number carry both jobs. Performance says
 how well a model predicts rows it has not seen. Validity says whether the model
 behaves the way its numbers assume: errors without a shape, spread that does
 not grow with the prediction, risks that mean what they say. A model can win

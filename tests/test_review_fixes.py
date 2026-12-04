@@ -259,9 +259,13 @@ class TestNarrativeHonesty:
             s for s in text.split(".") if "best overall performance" in s
         ]
 
-    def test_best_claim_for_actual_best(self):
+    def test_no_best_claim_on_the_test_set_even_for_the_lowest_error(self):
+        """rf has the lower test RMSE; the draft still does not call it the
+        best, because the test set ranks nothing (K7, D14)."""
         text = self._engine("rf", self.METRICS)
-        assert "best overall performance" in text
+        assert "best overall performance" not in text
+        assert "best point-estimate" not in text
+        assert "the primary model, Random Forest" in text
 
 
 class TestStrengthsClassification:

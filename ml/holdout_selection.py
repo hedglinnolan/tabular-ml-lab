@@ -95,6 +95,26 @@ def marked_phrase(basis_label: str) -> str:
             f"validity checks, recorded before the test set was opened")
 
 
+def marked_primary_phrase(metric: str, basis_label: str, n_marked: int,
+                          ranked_first: bool = True) -> str:
+    """Why this marked model is the primary one, for the Methods sentence.
+
+    With one model marked, the marking is the whole reason (`marked_phrase`).
+    With several, the primary is the marked model that ranked first on the
+    unseen rows (`ml.unseen_performance.primary_among`), or the one the
+    researcher named primary among them; the test set chose neither.
+    """
+    base = marked_phrase(basis_label)
+    n = int(n_marked or 0)
+    if n < 2:
+        return base
+    if ranked_first:
+        return (f"{base}; of the {n} models marked for the paper, it ranked first "
+                f"on {unseen_criterion_phrase(metric, basis_label)}")
+    return (f"{base}; the researcher named it the primary model among the {n} "
+            f"models marked for the paper")
+
+
 def optimism_sentence(n_models: int) -> str:
     """The cost of having chosen among `n_models` on the held-out set.
 

@@ -479,7 +479,7 @@ def test_methods_section_prefers_manuscript_context_over_session_state_model_dri
         )
 
         assert 'The manuscript-primary model was **Ridge Regression**.' in text
-        assert 'The best model by RMSE was **Random Forest**.' in text
+        assert 'Of the models marked for the paper, **Random Forest** ranked first on RMSE.' in text
         assert '**XGB:**' not in text
         assert '**Ridge Regression:**' in text and '**Random Forest:**' in text
     finally:
@@ -516,7 +516,7 @@ def test_methods_results_draft_marks_boundary_and_orders_metrics_from_outputs():
     assert '**Ridge Regression:** RMSE: 0.3000; MAE: 0.2000; R2: 0.8000' in text
 
 
-def test_methods_results_draft_does_not_infer_manuscript_primary_from_best_model_name():
+def test_methods_results_draft_does_not_infer_manuscript_primary_or_rank_on_the_test_set():
     text = generate_methods_section(
         data_config={},
         preprocessing_config={'missing_data': {'label': 'median imputation'}},
@@ -539,7 +539,9 @@ def test_methods_results_draft_does_not_infer_manuscript_primary_from_best_model
     )
 
     assert 'The manuscript-primary model was' not in text
-    assert 'The best model by held-out metric was **Random Forest**.' in text
+    # rf has the lower test RMSE; the draft does not rank on it (K7, D14).
+    assert 'best model' not in text.lower()
+    assert 'Random Forest**, chosen on' not in text
     assert 'No manuscript-primary model was explicitly selected in the workflow.' in text
 
 
@@ -571,7 +573,7 @@ def test_generate_latex_report_uses_frozen_manuscript_subset_and_primary_model()
     )
 
     assert 'The manuscript-primary model was \\textbf{Ridge Regression}.' in latex
-    assert 'The best model by RMSE was \\textbf{Random Forest}.' in latex
+    assert 'Of the models marked for the paper, \\textbf{Random Forest} ranked first on RMSE.' in latex
     assert 'XGB' not in latex
     assert 'Ridge Regression & 0.4200' in latex
     assert 'Random Forest & 0.3500' in latex
@@ -597,7 +599,8 @@ def test_generate_latex_report_does_not_infer_primary_model_from_best_by_metric_
     )
 
     assert 'The manuscript-primary model was' not in latex
-    assert 'The best model by RMSE was \\textbf{Random Forest}. No manuscript-primary model was explicitly selected in the workflow.' in latex
+    assert ('The primary model was \\textbf{Random Forest}, chosen on its rank among the models '
+            'marked for the paper on RMSE.') in latex
 
 
 def test_generate_latex_report_uses_analysis_population_and_human_model_labels():

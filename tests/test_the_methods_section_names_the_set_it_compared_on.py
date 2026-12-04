@@ -134,11 +134,13 @@ def test_a_record_that_never_named_a_criterion_does_not_acquire_the_false_word()
 def test_the_export_path_composes_the_criterion_too_and_it_is_the_same_phrase():
     """`ml/narrative_engine.py:587`, the site `AUDIT-030` names second.
 
-    `pages/10_Report_Export.py:281-305` ranks the models itself — the same argmax
-    over `results['metrics']` — and hands the winner in as
+    `pages/10_Report_Export.py` used to rank the models itself — the same argmax
+    over `results['metrics']` — and hand the winner in as
     `manuscript_context['best_metric_name']`. `_build_context` turned that into
     the criterion, so the false word had a **second** producer that never touched
-    the provenance record.
+    the provenance record. Since K7 the page ranks nothing on the test set and
+    says so (`tests/test_nothing_is_chosen_on_the_test_set.py`); this case keeps
+    the narrative honest for a caller that still hands in a held-out ranking.
 
     It needs its own case because the branch that renders it is the one where an
     author HAS named a primary model: with no `manuscript_primary_model` the
