@@ -28,6 +28,7 @@ from ml.stats_tests import (
     two_sample_location_test,
     k_sample_location_test,
     categorical_association_test,
+    categorical_association_summary,
     normality_check,
     paired_location_test,
     TWO_SAMPLE_T_TEST,
@@ -832,11 +833,16 @@ elif test_type == "Categorical association (two categorical variables)":
     if st.button("Run Association Test", type="primary", key="run_cat_assoc"):
         with st.spinner("Running test..."):
             contingency = pd.crosstab(df[var1], df[var2])
-            
-            stat, p, test_name = categorical_association_test(
+
+            # The test, its degrees of freedom, the smallest expected count
+            # and Cramér's V (from the uncorrected chi-square) in one place.
+            # The page used to keep only the statistic and p-value, so the
+            # interpretation below printed "cramers_v=N/A" on every run.
+            _assoc = categorical_association_summary(
                 contingency.values,
                 use_fisher=use_fisher
             )
+            stat, p, test_name = _assoc['stat'], _assoc['p'], _assoc['test_name']
             # Fisher's estimate is R's conditional MLE odds ratio; its 95% CI
             # travels with it (`ml.stats_tests.fisher_conditional_or`).
             _or_ci = None
@@ -854,11 +860,16 @@ elif test_type == "Categorical association (two categorical variables)":
                 'p': p,
                 'test_name': test_name,
                 'or_ci': _or_ci,
+                'n': _assoc['n'],
+                'dof': _assoc['dof'],
+                'min_expected': _assoc['min_expected'],
+                'cramers_v': _assoc['cramers_v'],
             }
             log_methodology(step='Statistical Validation', action=test_name, details={
                 'var1': var1,
                 'var2': var2,
-                'p_value': p
+                'p_value': p,
+                'cramers_v': _assoc['cramers_v'],
             })
             try:
                 from utils.workflow_provenance import get_provenance
@@ -883,7 +894,10 @@ elif test_type == "Categorical association (two categorical variables)":
         table(contingency, key="contingency_table", width="stretch")
 
         _is_fisher = 'fisher' in str(results['test_name']).lower()
-        col1, col2 = st.columns(2)
+        _v = results.get('cramers_v')
+        _v_text = (f"{_v:.3f}" if isinstance(_v, (int, float)) and np.isfinite(_v)
+                   else "not computed")
+        col1, col2, col3 = st.columns(3)
         with col1:
             st.metric("Odds ratio (conditional MLE)" if _is_fisher else "Test Statistic",
                       f"{results['stat']:.4f}")
@@ -893,11 +907,20 @@ elif test_type == "Categorical association (two categorical variables)":
                            "estimate, as R's fisher.test reports it; not the sample odds ratio.")
         with col2:
             st.metric("p-value", format_pvalue(results['p']))
-        
+        with col3:
+            st.metric(
+                "Cramér's V", _v_text,
+                help=("Strength of the association: 0 means none, 1 means one "
+                      "variable fully determines the other. Computed from the "
+                      "chi-square without Yates' correction, so on a 2×2 table "
+                      "it does not use the test statistic shown."),
+            )
+
         st.info(f"""
         **Summary:**
         - Test: **{results['test_name']}**
         - p-value: **{format_pvalue(results['p'])}** ({'statistically significant' if results['p'] < alpha_level else 'not statistically significant'} at α={alpha_level})
+        - Cramér's V: **{_v_text}**
         - This {'suggests' if results['p'] < alpha_level else 'does not suggest'} an association between {var1} and {var2}
         """)
         
@@ -934,11 +957,14 @@ elif test_type == "Categorical association (two categorical variables)":
         # LLM interpretation for chi-squared
         from utils.llm_ui import build_llm_context, render_interpretation_with_llm_button, gather_session_context
         _bg_chi = gather_session_context()
-        _stat_label = ("odds_ratio_conditional_mle" if 'fisher' in str(results['test_name']).lower()
-                       else "chi2")
-        _chi_summary = (f"test={results['test_name']}; {_stat_label}={results['stat']:.4f}; p={results['p']:.3e}; "
-                        f"df={results.get('dof', '?')}; cramers_v={results.get('cramers_v', 'N/A')}; "
-                        f"min_expected_count={results.get('min_expected', 'N/A')}")
+        _stat_name = ("odds_ratio_conditional_mle" if 'fisher' in str(results['test_name']).lower()
+                      else "chi2")
+        _me = results.get('min_expected')
+        _me_text = f"{_me:.2f}" if isinstance(_me, (int, float)) else "N/A"
+        _chi_summary = (f"test={results['test_name']}; {_stat_name}={results['stat']:.4f}; "
+                        f"p={results['p']:.3e}; df={results.get('dof', '?')}; "
+                        f"cramers_v={_v_text}; min_expected_count={_me_text}; "
+                        f"n={results.get('n', 'N/A')}")
         ctx_chi = build_llm_context(
             "chi_squared", _chi_summary,
             where=f"Chi-squared: {results.get('var1', '')} vs {results.get('var2', '')}",

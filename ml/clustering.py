@@ -562,9 +562,7 @@ def feature_dominance(
                 crosstab = pd.crosstab(lab, series[valid].astype(str).values)
                 if min(crosstab.shape) < 2:
                     continue
-                chi2 = float(stats.chi2_contingency(crosstab)[0])
-                n = int(crosstab.values.sum())
-                score = float(np.sqrt(chi2 / (n * (min(crosstab.shape) - 1))))
+                score = _cramers_v(crosstab)
                 metric = "Cramer's V"
         except Exception:
             continue
@@ -646,6 +644,23 @@ def cluster_profile(
     }
 
 
+def _cramers_v(table: pd.DataFrame) -> float:
+    """Cramer's V from the UNCORRECTED chi-square statistic.
+
+    sqrt(X2 / (n * (min(r, c) - 1))). scipy applies Yates' continuity
+    correction to a 2x2 table by default, which understates V; convention and
+    R's `DescTools::CramerV(correct = FALSE)` use the uncorrected statistic.
+    """
+    from scipy import stats
+
+    n = int(table.values.sum())
+    min_dim = min(table.shape) - 1
+    if n <= 0 or min_dim <= 0:
+        return float("nan")
+    chi2 = float(stats.chi2_contingency(table, correction=False)[0])
+    return float(np.sqrt(chi2 / (n * min_dim)))
+
+
 @_cache_data(show_spinner=False)
 def target_association(
     _df: pd.DataFrame,
@@ -679,10 +694,10 @@ def target_association(
     if task_type == "classification" or not pd.api.types.is_numeric_dtype(frame["target"]):
         table = pd.crosstab(frame["cluster"], frame["target"])
         try:
-            chi2, p, _, _ = stats.chi2_contingency(table)
-            n = int(table.values.sum())
-            min_dim = min(table.shape) - 1
-            cramers_v = float(np.sqrt(chi2 / (n * min_dim))) if n > 0 and min_dim > 0 else float("nan")
+            # The p-value keeps scipy's default (Yates on a 2x2, as R's
+            # chisq.test); V does not (`_cramers_v`).
+            _chi2, p, _, _ = stats.chi2_contingency(table)
+            cramers_v = _cramers_v(table)
         except Exception:
             return {"error": "Chi-square test could not be computed."}
         proportions = table.div(table.sum(axis=1), axis=0).round(3)
