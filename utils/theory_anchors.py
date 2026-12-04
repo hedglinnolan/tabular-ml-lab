@@ -353,8 +353,8 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
         "section": "Bootstrap Stability",
         "why_it_matters": (
             "Bootstrap confidence intervals quantify how much a metric would move "
-            "if you had drawn a slightly different sample. Overlapping CIs between "
-            "models means the difference may not be real."
+            "if you had drawn a slightly different sample. Overlap between two "
+            "models' CIs is not a test of their difference."
         ),
         "misconception": (
             "A 95% CI does not mean 95% probability the true value is inside. "
@@ -362,8 +362,9 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
             "across repeated samples."
         ),
         "what_to_look_for": (
-            "If two models' bootstrap CIs overlap substantially, the evidence that "
-            "one is truly better is weak — regardless of which point estimate is higher."
+            "If two models' bootstrap CIs overlap, that alone shows neither that "
+            "they are equal nor which is better: models scored on the same test "
+            "rows can differ reliably even when their intervals overlap."
         ),
     },
 

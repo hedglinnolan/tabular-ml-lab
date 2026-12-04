@@ -1448,8 +1448,12 @@ def _detect_ci_overlap(
     bootstrap_results: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """When bootstrap CIs exist, use them: if the top two models' intervals
-    on the primary metric overlap substantially, the ranking is not
-    established and the simpler/preferred model needs no apology."""
+    on the primary metric overlap, the ranking rests on two uncertain point
+    estimates and the simpler/preferred model needs no apology.
+
+    Overlap of two separate intervals is not a test of the difference: models
+    scored on the same test rows can differ reliably while their intervals
+    overlap. The finding says so rather than calling the models equivalent."""
     if not bootstrap_results or len(model_results) < 2:
         return []
     metric = "RMSE" if task_type == "regression" else "F1"
@@ -1492,12 +1496,13 @@ def _detect_ci_overlap(
         'finding': (
             f"The 95% bootstrap CIs of the top two models overlap on {metric}: "
             f"{n1} [{lo1:.3f}, {hi1:.3f}] vs {n2} [{lo2:.3f}, {hi2:.3f}]. "
-            f"The ranking between them is not established."
+            f"Overlap is not a test of their difference: it does not show that "
+            f"they perform the same, and models scored on the same test rows "
+            f"can differ reliably even when their intervals overlap."
         ),
         'implication': (
-            "With overlapping intervals, choosing on the point estimate alone "
-            "over-interprets noise; parsimony and interpretability are valid "
-            "tie-breakers."
+            "The ranking rests on two uncertain point estimates; parsimony and "
+            "interpretability are reasonable tie-breakers."
         ),
         'recommended_action': (
             f"Feel free to prefer the simpler of {n1}/{n2}; report both CIs."
@@ -1505,8 +1510,9 @@ def _detect_ci_overlap(
         'manuscript_text': (
             f"the bootstrap confidence intervals of the two best-performing "
             f"models overlapped on {metric} ({n1}: {lo1:.3f}\u2013{hi1:.3f}; "
-            f"{n2}: {lo2:.3f}\u2013{hi2:.3f}), so their ranking should not be "
-            f"over-interpreted"
+            f"{n2}: {lo2:.3f}\u2013{hi2:.3f}); overlap of separate intervals is "
+            f"not a test of their difference, so the ranking was not treated as "
+            f"established"
         ),
         'model_scope': [],
         'metadata': {'metric': metric, 'top': k1, 'second': k2},

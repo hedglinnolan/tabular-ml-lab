@@ -3026,10 +3026,13 @@ if st.session_state.get('trained_models'):
                 if ci_overlap is not None:
                     if ci_overlap:
                         st.info(f"""
-                        **Models Perform Similarly**
-                        
-                        Your top models ({model1_name}, {model2_name}) have overlapping confidence intervals,
-                        meaning there's no statistically significant performance difference.
+                        **Overlapping Confidence Intervals**
+
+                        The 95% bootstrap confidence intervals of your top models ({model1_name}, {model2_name}) overlap.
+                        Overlap is not a test of the difference between them. It does not show that the two perform
+                        the same: both models are scored on the same test rows, and a paired comparison can find a
+                        reliable difference even when the separate intervals overlap. It does show that the ranking
+                        rests on two uncertain point estimates, so weigh the criteria below alongside it.
                         
                         **Decision Framework:**
                         
@@ -3070,9 +3073,12 @@ if st.session_state.get('trained_models'):
                     
                     else:
                         st.success(f"""
-                        **Clear Winner**
-                        
-                        **{model1_name}** significantly outperforms other models (non-overlapping CIs).
+                        **Non-overlapping Confidence Intervals**
+
+                        **{model1_name}** has the best score, and its 95% bootstrap confidence interval does not
+                        overlap {model2_name}'s. That is consistent with a real difference, but separate intervals
+                        are not a test of it: report the difference between the models and its uncertainty rather
+                        than calling one significantly better.
                         
                         → **Recommendation:** Use {model1_name} unless you have specific concerns about interpretability or deployment.
                         """)

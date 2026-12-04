@@ -4886,7 +4886,9 @@ than the other (acceleration).
                 "Slide B up to 500+: the shape stabilizes, the CI tightens, and you can see the slight **right skew** in the distribution. "
                 "That asymmetry means the upper and lower CI bounds are not equidistant from the mean — "
                 "this is exactly why BCa correction exists. "
-                "**In your own results:** if bootstrap CIs for two models overlap substantially, the difference between them is not reliable."
+                "**In your own results:** overlapping bootstrap CIs for two models do not show that the models perform the same, "
+                "and overlap is not a test of their difference: models scored on the same test rows can differ reliably "
+                "even when their intervals overlap."
             )
 
         misconception(
