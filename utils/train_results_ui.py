@@ -189,10 +189,9 @@ def _performance_table(order: List[Dict[str, Any]], task_type: str, basis: up.Ba
                                  f"{up.fmt_metric(primary, r['fold_max'])}"
                                  if r.get("fold_min") is not None else "—")
         for m in up.SECONDARY[task_type]:
-            col = up.metric_label(m, _f1_name())
-            if m in ("F1", "Accuracy"):
-                col += " at 0.5"
-            row[col] = up.fmt_metric(m, (r.get("secondary") or {}).get(m))
+            # The 0.5 threshold of F1 and accuracy is stated in the caption
+            # under the table, which keeps the headers short enough to read.
+            row[up.metric_label(m, _f1_name())] = up.fmt_metric(m, (r.get("secondary") or {}).get(m))
         if any_missing:
             row["Note"] = r.get("missing") or ""
         rows.append(row)
@@ -716,8 +715,8 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
             label = f"Record and open the test set for {len(new)} more model{'' if len(new) == 1 else 's'}"
         else:
             label = "Opened for the marked models"
-        go_open = st.button(label, type="primary", disabled=not new, key="open_test_set_btn",
-                            width="stretch")
+        go_open = st.button(label, type="primary" if new else "secondary", disabled=not new,
+                            key="open_test_set_btn", width="stretch")
     if opened and new:
         st.warning(f"Opening the test set again scores the same sealed rows a second time. "
                    f"It is counted on the lockbox chip and recorded in the decision log.")
@@ -755,14 +754,20 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
         st.markdown("**Against trivial baselines** (same test rows)")
         if bl:
             primary = "RMSE" if task_type == "regression" else "AUC"
+            # Plain names: "Logistic Regression" here is the baseline's own
+            # model, not the researcher's, and must not read as the same thing.
+            plain = {"Mean": "Predict the mean", "Majority Class": "Predict the majority class",
+                     "Linear Regression": "Plain linear regression",
+                     "Logistic Regression": "Plain logistic regression"}
             rows = []
             for bname, bres in bl.items():
                 met = bres.get("metrics") or {}
-                rows.append({"Baseline": bname.replace("Baseline: ", ""),
+                short = bname.replace("Baseline: ", "")
+                rows.append({"Baseline": plain.get(short, short),
                              **{up.metric_label(k, _f1_name()): up.fmt_metric(k, v)
                                 for k, v in met.items()
                                 if k in ("RMSE", "MAE", "R2", "AUC", "ROC-AUC", "Accuracy", "F1")}})
-            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+            st.dataframe(pd.DataFrame(rows).fillna("—"), hide_index=True, width="stretch")
             prep = next((b.get("preprocessing") for b in bl.values() if b.get("preprocessing")), "")
             if prep:
                 st.caption(f"Baseline features: {prep} — the baselines' own preprocessing.")
@@ -930,14 +935,14 @@ def _render_details(mr: Dict[str, Any], task_type: str, basis: up.Basis, data_co
                     with c1:
                         fig = px.area(x=fpr, y=tpr, labels=dict(x="False positive rate",
                                                                 y="True positive rate"),
-                                      title=f"ROC curve (AUC = {auc(fpr, tpr):.3f})")
+                                      title=f"ROC curve, pooled over the rows (AUC = {auc(fpr, tpr):.3f})")
                         fig.add_shape(type="line", x0=0, x1=1, y0=0, y1=1,
                                       line=dict(dash="dash", color="gray"))
                         fig.update_layout(template="plotly_white", height=320)
                         st.plotly_chart(fig, width="stretch", key=f"diag_roc_{name}")
                     with c2:
                         fig = px.area(x=rec, y=prec, labels=dict(x="Recall", y="Precision"),
-                                      title=f"Precision–recall curve (AUC = {auc(rec, prec):.3f})")
+                                      title=f"Precision–recall curve, pooled (AUC = {auc(rec, prec):.3f})")
                         fig.add_shape(type="line", x0=0, x1=1, y0=yb.mean(), y1=yb.mean(),
                                       line=dict(dash="dash", color="gray"))
                         fig.update_layout(template="plotly_white", height=320)
@@ -955,6 +960,8 @@ def _render_details(mr: Dict[str, Any], task_type: str, basis: up.Basis, data_co
                                 labels=dict(x="Predicted", y="Actual"),
                                 x=[str(c) for c in classes], y=[str(c) for c in classes],
                                 title=f"Confusion matrix at a {CLASSIFICATION_THRESHOLD} threshold")
+                fig.update_xaxes(type="category")
+                fig.update_yaxes(type="category")
                 fig.update_layout(height=320)
                 st.plotly_chart(fig, width="stretch", key=f"diag_cm_{name}")
                 nar = narrative_confusion_matrix(analyze_confusion_matrix(y, labels), model_name=name)

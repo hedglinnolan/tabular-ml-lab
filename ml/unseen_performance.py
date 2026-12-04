@@ -119,7 +119,7 @@ def fmt_metric(metric: str, value: Optional[float]) -> str:
             return f"{v:.2f}"
         return f"{v:.3f}"
     if metric == "CITL":
-        return f"{v:+.2f}"
+        return f"{0.0 if abs(v) < 0.005 else v:+.2f}"     # never "-0.00"
     return f"{v:.3f}"
 
 
