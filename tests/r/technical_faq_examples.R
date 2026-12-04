@@ -82,8 +82,15 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
 
 # Stability selection (Meinshausen–Bühlmann) with a cutoff and an error bound
 .faq_print('stability-selection', local({
-  p <- 50; cutoff <- 0.75; PFER <- 1; q <- floor(sqrt(PFER * (2 * cutoff - 1) * p))
-  c(q = q, `bound on E[V]` = q^2 / ((2 * cutoff - 1) * p), kept = sum(c(0.80, 0.75, 0.74, 0.30) >= cutoff))
+  pars <- function(p, cutoff = NULL, q = NULL, PFER = NULL) {   # stabs::stabsel_parameters, assumption 'none'
+    if (is.null(cutoff)) cutoff <- min(1, (q^2 / (PFER * p) + 1) / 2)
+    if (is.null(q)) q <- floor(sqrt(PFER * (2 * cutoff - 1) * p))
+    c(q = q, cutoff = cutoff, bound = q^2 / ((2 * cutoff - 1) * p)) }
+  one <- pars(20, cutoff = 0.75, PFER = 1); two <- pars(20, cutoff = 0.8, q = 3)
+  ever <- c(); chosen <- c()
+  for (nz in list(3, c(3, 7), c(3, 7, 1, 9))) { if (length(union(ever, nz)) > one[['q']]) break; ever <- union(ever, nz); chosen <- nz }
+  c(q = one[['q']], bound = one[['bound']], `bound, q = 3 and cutoff 0.8` = two[['bound']],
+    `selected on this half` = length(chosen), kept = sum(c(92, 75, 74, 12) / 100 >= one[['cutoff']]))
 }))
 
 # Regression metrics: RMSE, MAE, R² and median absolute error
@@ -98,11 +105,12 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
   c(Accuracy = mean(pred == y), LogLoss = -mean(log(ifelse(y == 1, p1, 1 - p1))))
 }))
 
-# F1: the positive class's F1, or macro F1 for three or more classes
+# F1: the event class's F1, or macro F1 for three or more classes
 .faq_print('f1-score', local({
-  y <- c(1, 1, 1, 1, 0, 0, 0, 0, 0, 0); p <- c(1, 1, 1, 0, 1, 0, 0, 0, 0, 0)
+  y <- c(rep("case", 4), rep("control", 6)); p <- c("case", "case", "case", "control", "case", rep("control", 5))
   f1 <- function(k) 2 * sum(p == k & y == k) / (2 * sum(p == k & y == k) + sum(p == k & y != k) + sum(p != k & y == k))
-  c(F1 = f1(1), F1_weighted = mean(y == 1) * f1(1) + mean(y == 0) * f1(0))
+  c(F1 = f1("case"), F1_control = f1("control"),
+    F1_weighted = mean(y == "case") * f1("case") + mean(y == "control") * f1("control"))
 }))
 
 # ROC-AUC: two classes, and macro one-vs-rest for three or more

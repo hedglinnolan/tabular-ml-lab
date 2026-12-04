@@ -68,9 +68,11 @@
    "|r| x1": 0.855235974119758
   },
   "stability-selection": {
-   "bound on E[V]": 1.0,
+   "bound": 0.9,
+   "bound, q = 3 and cutoff 0.8": 0.7499999999999999,
    "kept": 2.0,
-   "q": 5.0
+   "q": 3.0,
+   "selected on this half": 2.0
   },
   "regression-metrics": {
    "MAE": 0.625,
@@ -84,6 +86,7 @@
   },
   "f1-score": {
    "F1": 0.75,
+   "F1_control": 0.8333333333333334,
    "F1_weighted": 0.8
   },
   "roc-auc": {
