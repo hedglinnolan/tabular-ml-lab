@@ -707,13 +707,38 @@ def target_profile(
     }
 
 
+#: Fewer rows than this in an outcome class and scikit-learn's k-nearest-
+#: neighbor mutual-information estimate (Ross 2014; `mutual_info_classif`,
+#: k = 3) is not stable: it depends on how ties among the few neighbors are
+#: broken, which differs between neighbor-search algorithms. The estimate is
+#: still computed, and reported as unreliable for that feature, rather than
+#: replaced: the app does not reimplement the estimator.
+MI_MIN_CLASS_ROWS = 8
+
+
+def small_classes(y: Any, minimum: int = MI_MIN_CLASS_ROWS) -> List[Any]:
+    """The outcome classes with fewer than `minimum` rows, smallest first."""
+    counts = pd.Series(np.asarray(y)).value_counts()
+    return list(counts[counts < minimum].sort_values().index)
+
+
+def mi_unreliable_note(classes: List[Any], minimum: int = MI_MIN_CLASS_ROWS) -> str:
+    """What to say beside a mutual-information estimate with a class that small."""
+    if not classes:
+        return ""
+    names = ", ".join(str(c) for c in classes)
+    return (f"unreliable: outcome class{'es' if len(classes) > 1 else ''} {names} "
+            f"{'have' if len(classes) > 1 else 'has'} fewer than {minimum} rows, and "
+            f"the nearest-neighbor estimate is not stable that small")
+
+
 def _mutual_information_ranking(
     df: pd.DataFrame,
     features: List[str],
     target: str,
     sample_size: int = 1000,
     random_state: int = 42,
-) -> List[Tuple[str, float, int]]:
+) -> List[Tuple[str, float, int, List[Any]]]:
     """Mutual information (nats) of each numeric feature with a class target.
 
     Each feature is scored on its own complete cases (rows where it and the
@@ -721,16 +746,18 @@ def _mutual_information_ranking(
     row. `mutual_info_classif` raises on a NaN, and the callers used to fall
     back to |Pearson r| with the class codes while still calling the ranking
     an association ranking; with complete cases there is no fallback. Returns
-    (feature, MI, n used), highest MI first.
+    (feature, MI, n used, small classes), highest MI first. `small classes`
+    lists the classes with fewer than `MI_MIN_CLASS_ROWS` of those rows; when
+    it is not empty the estimate is unreliable and is reported as such.
     """
     sample = df.sample(sample_size, random_state=random_state) if len(df) > sample_size else df
-    ranked: List[Tuple[str, float, int]] = []
+    ranked: List[Tuple[str, float, int, List[Any]]] = []
     for feat in features:
         pair = sample[[feat, target]].dropna()
         if len(pair) < 5 or pair[target].nunique() < 2:
             continue
         mi = mutual_info_classif(pair[[feat]], pair[target], random_state=random_state)[0]
-        ranked.append((feat, float(mi), int(len(pair))))
+        ranked.append((feat, float(mi), int(len(pair)), small_classes(pair[target])))
     ranked.sort(key=lambda t: t[1], reverse=True)
     return ranked
 
@@ -779,6 +806,12 @@ def dose_response_trends(
         # 1,000 rows for speed).
         feature_mi = _mutual_information_ranking(df, numeric_features, target)
         top_features = [f[0] for f in feature_mi[:k]]
+        _small = next((f[3] for f in feature_mi[:k] if f[3]), None)
+        if _small:
+            warnings.append(
+                f"The features below were chosen by mutual information, which is "
+                f"{mi_unreliable_note(_small)}; the choice may change with a "
+                f"different sample.")
     
     # Plot binned trends
     for feat in top_features:
@@ -1097,12 +1130,20 @@ def linearity_scatter(
         # LLM context both read `feature_correlations` as |r|).
         ranked = _mutual_information_ranking(df, numeric, target)
         top = [r[0] for r in ranked[:k]]
-        stats_dict["feature_mutual_information"] = [(f, mi) for f, mi, _n in ranked[:k]]
+        stats_dict["feature_mutual_information"] = [(f, mi) for f, mi, _n, _s in ranked[:k]]
+        stats_dict["feature_mutual_information_unreliable"] = {
+            f: mi_unreliable_note(s) for f, _mi, _n, s in ranked[:k] if s}
         if ranked:
             findings.append(
                 f"Top features by mutual information with {target} (nats; each "
                 f"feature on its complete cases): "
-                + ", ".join(f"{f} {mi:.3f}" for f, mi, _n in ranked[:3]))
+                + ", ".join(f"{f} {mi:.3f}" + (" (unreliable)" if s else "")
+                            for f, mi, _n, s in ranked[:3]))
+            _small = next((s for _f, _mi, _n, s in ranked[:3] if s), None)
+            if _small:
+                warnings.append(
+                    f"The mutual-information estimates marked unreliable are "
+                    f"{mi_unreliable_note(_small)}. Read their ranking with care.")
 
     if signals.task_type_final == 'regression' and top:
         _norm = normality_check(df[target].dropna().values)
