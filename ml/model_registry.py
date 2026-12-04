@@ -716,10 +716,11 @@ def get_registry() -> Dict[str, ModelSpec]:
             recommended_for_high_dim=False,
             interpretability_tier="high",
             exposes_coefficients=True,
-            notes=['Simple baseline', 'Interpretable', 'Sensitive to outliers']
+            notes=['Unpenalized (no regularization)', 'Simple baseline', 'Interpretable',
+                   'Sensitive to outliers']
         )
     )
-    
+
     registry['huber'] = ModelSpec(
         key='huber',
         name='GLM (Huber)',
