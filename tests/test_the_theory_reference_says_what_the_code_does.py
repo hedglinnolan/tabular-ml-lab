@@ -202,3 +202,84 @@ def test_the_validity_matrix_cooks_cut_off_is_named():
     from ml import model_validity as mv
     assert mv.COOK_F_QUANTILE == 0.5
     assert "the median of the F distribution with k and n − k degrees of freedom" in DQ()
+
+
+# ── Feature Engineering & Selection ──────────────────────────────────────────
+
+def FE() -> str:
+    return _chapter("render_feature_engineering")
+
+
+def test_tda_features_are_described_as_the_constants_the_page_makes():
+    text = FE()
+    fe_page = _source("pages", "03_Feature_Engineering.py")
+    assert "np.tile(tda_features_array, (n_samples, 1))" in fe_page
+    assert "repeated on every row" in text
+    assert "Betti numbers at various scales" not in text
+
+
+def test_the_explainability_ratings_are_the_feature_engineering_pages():
+    text = FE()
+    fe_page = _source("pages", "03_Feature_Engineering.py")
+    assert "**Explainability impact:** 🔴 **High** — \"Age×BMI interaction\"" in fe_page
+    assert "**Explainability impact:** 🟡 **Medium** — \"`log(glucose)`\"" in fe_page
+    assert "🔴 **High impact** — Polynomial features." in text
+    assert "🟡 **Medium impact** — Mathematical transforms and PCA/UMAP." in text
+    assert "🟡 **Medium impact** — Polynomial features." not in text
+    assert "the orange and red techniques" not in text
+
+
+def test_encoding_is_described_where_and_as_the_pipeline_does_it():
+    text = FE()
+    pipeline = _source("ml", "pipeline.py")
+    assert "drop='if_binary'" in pipeline and "TargetEncoder(" in pipeline
+    assert "The <strong>Feature Engineering</strong> page offers one-hot, ordinal, and target" not in text
+    assert "automatically handles the reference category" not in text
+    assert "One-hot drops a reference column only for a two-level feature." in text
+    assert "leave-one-out target encoding with additive smoothing" not in text
+    assert "scikit-learn's TargetEncoder, which this app uses, does both." in text
+
+
+def test_rfe_cv_is_described_with_the_estimator_it_uses():
+    text = FE()
+    fs = _source("ml", "feature_selection.py")
+    rfe = fs[fs.index("def rfe_cv_selection"):fs.index("def univariate_screening")]
+    assert "Ridge(" in rfe and "LogisticRegression(" in rfe
+    assert "so the selected features are tailored to the model you'll use downstream" not in text
+    assert "it is not tailored to the model you train later" in text
+
+
+def test_univariate_screening_names_the_tests_it_runs():
+    text = FE()
+    fs = _source("ml", "feature_selection.py")
+    assert "kruskal(" in fs and "spearmanr(" in fs and "pearsonr(" in fs
+    assert "With three or more classes it uses the **Kruskal-Wallis test**." in text
+    assert "which captures monotone (not just linear) relationships. Each test" not in text
+
+
+def test_the_consensus_rule_and_its_limits_are_stated():
+    text = FE()
+    page = _source("pages", "04_Feature_Selection.py")
+    assert "consensus_threshold = max(2, len(results) // 2)" in page
+    assert "the features chosen by at least two of the methods that ran" in text
+    assert "four fundamentally different filters" not in text
+    assert "it is not independent confirmation" in text
+
+
+def test_the_leakage_callout_says_where_feature_selection_runs():
+    text = FE()
+    page = _source("pages", "04_Feature_Selection.py")
+    assert "train_row_mask" in page
+    assert "Feature selection is performed before the train-test split" not in text
+    assert "Feature selection is not repeated inside each cross-validation fold" in text
+    assert "A 0.1% gap on a complex model is a red flag" not in text
+
+
+def test_ratio_and_binning_cautions_match_the_page_and_the_evidence():
+    text = FE()
+    fe_page = _source("pages", "03_Feature_Engineering.py")
+    assert "denominator contains zeros" in fe_page
+    assert "The app clips or warns when this occurs." not in text
+    assert "skips a ratio whose denominator contains a zero" in text
+    assert "ratios control for a confounding variable" not in text
+    assert "that represent genuine regime changes" not in text

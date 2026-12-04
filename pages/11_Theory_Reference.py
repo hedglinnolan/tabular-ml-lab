@@ -1688,9 +1688,9 @@ on the order of *p^d* new features. With 20 original features, a degree-3 expans
 produces over 1,500 columns — many of which are noise. This is why polynomial
 features should be used judiciously and paired with feature selection or regularization.
 
-**Tree-based models do not benefit from polynomial features.** Trees can already
-capture nonlinear effects and interactions through recursive partitioning. Adding
-polynomial terms to a Random Forest just adds noise without new information.
+**Tree-based models rarely benefit from polynomial features.** Trees can already
+capture nonlinear effects and interactions through recursive partitioning, so
+polynomial terms mostly add columns a Random Forest does not need.
 """)
         section("Mathematical Transforms")
         st.markdown("""
@@ -1713,24 +1713,30 @@ As discussed in the Data Quality chapter, tree-based models are invariant to mon
 transforms, so these only benefit linear, neural, and distance-based models.
 """)
         section("Ratio Features")
-        st.markdown("""
+        st.markdown(f"""
 Ratio features divide one variable by another to create a normalized quantity that
-often has more predictive signal than either variable alone. Classic examples include
-BMI (weight/height²), price-per-square-foot, and debt-to-income ratio.
+can carry more predictive signal than either variable alone. Classic examples include
+BMI (weight/height²), the waist-to-hip ratio, and a nutrient's intake per 1,000 kcal.
 
-The intuition: ratios control for a confounding variable. Income alone and spending
-alone may both correlate with default risk, but spending-to-income ratio isolates the
-*overspending behavior* that actually predicts default.
+The intuition: a ratio can say what you mean more directly than its parts. Intake per
+1,000 kcal describes the make-up of a diet apart from how much a person eats. But a
+ratio does not adjust for its denominator the way a regression does. It assumes the
+outcome scales in proportion to the denominator, and a ratio can be associated with an
+outcome only because its denominator is. Keeping the denominator as a predictor of its
+own guards against that. {cite("Kronmal, 1993")}
 
 **Caution:** Ratios can create extreme values when the denominator is near zero. The
-app clips or warns when this occurs.
-""")
+Feature Engineering page skips a ratio whose denominator contains a zero. It does not
+check for values near zero, so look at the new column's range.
+""", unsafe_allow_html=True)
         section("Binning")
-        st.markdown("""
+        st.markdown(f"""
 Binning (discretization) converts a continuous feature into categorical bins. This
 is useful when the relationship between the feature and response is step-like rather
-than smooth — for example, clinical thresholds (normal/pre-diabetic/diabetic based
-on HbA1c) that represent genuine regime changes.
+than smooth, or when a cut-off defines the groups you need to report, such as normal,
+prediabetes and diabetes by HbA1c. Biological risk usually changes smoothly across
+such cut-offs, though, so binning a continuous predictor usually loses information
+and power. {cite("Royston et al., 2006")}
 
 Three strategies are available:
 
@@ -1744,7 +1750,7 @@ Three strategies are available:
 **When NOT to bin:** Binning always destroys information — within each bin, all
 variation is lost. If the true relationship is smooth and monotone, binning will hurt
 model performance compared to using the raw (or transformed) continuous feature.
-""")
+""", unsafe_allow_html=True)
         section("Dimensionality Reduction")
         st.markdown(f"""
 When the feature space is very high-dimensional — either from raw data or after
@@ -1759,6 +1765,8 @@ and projects the data onto the top *k* of them. {cite("ISLR, §12.2")}
         \text{ are the top } k \text{ eigenvectors of } \mathbf{X}^\top \mathbf{X}
         """)
         st.markdown("""
+Here **X** is centered (each column has its mean subtracted), and usually
+standardized, so that no feature dominates just because of its units.
 Each principal component *z_j* is a linear combination of the original features,
 weighted by the corresponding eigenvector *w_j*. The first component captures the
 most variance, the second captures the most remaining variance orthogonal to the
@@ -1791,13 +1799,18 @@ Persistent homology tracks when these topological features (components, loops, v
 *appear* and *disappear* as the radius grows. Features that persist over a wide
 range of radii represent genuine structure; features that appear and vanish quickly
 are noise. This birth-death information is summarized in a **persistence diagram**,
-from which numerical features are extracted: persistence entropy, amplitude statistics,
-and Betti numbers at various scales.
+from which numerical features are extracted. The app extracts the persistence entropy,
+three amplitudes and the number of points in each diagram.
 
 **When TDA adds value:** Datasets where the spatial *arrangement* of points carries
 signal beyond what individual feature values capture. Examples include protein
 structure data, sensor networks, and datasets with complex nonlinear manifold
 structure. {cite("Otter et al., 2017")}
+
+**How this app uses it:** the Feature Engineering page treats all the training rows
+as *one* point cloud. Each TDA feature is therefore a single number about the whole
+dataset, repeated on every row. A column with the same value on every row cannot help
+a model tell one person from another; it describes the dataset's shape and nothing more.
 
 **When to avoid:** TDA features are computationally expensive (the Vietoris-Rips
 complex scales poorly beyond a few thousand points) and nearly impossible to
@@ -1807,10 +1820,12 @@ achieve comparable performance, prefer them.
 """, unsafe_allow_html=True)
         app_connection(
             "The <strong>Feature Engineering</strong> page offers all of these transforms: "
-            "polynomial features (degree 2–3), mathematical transforms (log, sqrt, square, "
-            "reciprocal), ratio features, binning (equal-width, quantile, K-means), "
-            "PCA, UMAP, and even TDA (topological data analysis). Each has an explainability "
-            "impact rating to help you weigh the predictive benefit against interpretability cost."
+            "polynomial features (degree 2–3), mathematical transforms (log, log(x+1), sqrt, "
+            "square, cube, reciprocal), ratio features, binning (equal-width, quantile, K-means), "
+            "PCA, UMAP, and even TDA (topological data analysis). New columns are added beside "
+            "the originals, and anything fitted to data (PCA, binning, UMAP, TDA) is fitted on "
+            "the training rows. Each technique has an explainability impact rating to help you "
+            "weigh the predictive benefit against interpretability cost."
         )
 
         with st.expander("Deep Dive: The Explainability-Performance Tradeoff"):
@@ -1818,27 +1833,32 @@ achieve comparable performance, prefer them.
 Every feature engineering step sits on a spectrum from highly interpretable to
 highly opaque. The Feature Engineering page rates each technique:
 
-- 🟢 **Low impact** — Ratio features, mathematical transforms. "log(glucose)" is
-  still one column with a clear meaning.
-- 🟡 **Medium impact** — Polynomial features. "BMI² × Age" is harder to explain
-  in a methods section but still traceable.
-- 🔴 **High impact** — PCA, UMAP, TDA. The features are abstract constructions
-  with no direct domain interpretation.
+- 🟢 **Low impact** — Ratio features, which are often clearer than their parts
+  ("BMI" rather than weight and height), and binning ("high BMI category").
+- 🟡 **Medium impact** — Mathematical transforms and PCA/UMAP. "log(glucose)" is
+  still one column with a clear meaning, just on another scale; "PC1" is abstract,
+  but your original features stay in the model beside it.
+- 🔴 **High impact** — Polynomial features. "Age × BMI interaction" is harder to
+  explain than either feature alone.
+- 🔴 **Very high impact** — TDA. "Persistent homology entropy of dimension 1" is
+  nearly impossible to explain to a clinical reader.
 
-For publication, this tradeoff matters. A reviewer can evaluate "we log-transformed
-skewed features" easily. "We used the first 5 principal components" requires more
+For publication, this tradeoff matters. Readers can follow "we log-transformed
+skewed features" easily. "We used the first 5 principal components" needs more
 justification. "We computed persistent homology on the Vietoris-Rips complex" may
-require an entire supplementary section. {cite("ISLR, §2.1.3")}
+need an entire supplementary section. {cite("ISLR, §2.1.3")}
 
 The right choice depends on your audience and goals. If interpretability is paramount
 (clinical prediction models), stay in the green zone. If raw prediction accuracy
-matters most (competition, screening), the orange and red techniques may be worthwhile.
+matters most (screening), the yellow and red techniques may be worthwhile.
 """, unsafe_allow_html=True)
 
         references([
             "James, G., Witten, D., Hastie, T., & Tibshirani, R. (2021). *An Introduction to Statistical Learning* (2nd ed.), §7.1, §12.2. Springer.",
             "Carlsson, G. (2009). Topology and data. *Bulletin of the American Mathematical Society*, 46(2), 255–308.",
             "Otter, N., Porter, M.A., Tillmann, U., Grindrod, P., & Harrington, H.A. (2017). A roadmap for the computation of persistent homology. *EPJ Data Science*, 6(1), 17.",
+            "Kronmal, R.A. (1993). Spurious correlation and the fallacy of the ratio standard revisited. *J. R. Stat. Soc. A*, 156(3), 379–392.",
+            "Royston, P., Altman, D.G., & Sauerbrei, W. (2006). Dichotomizing continuous predictors in multiple regression: A bad idea. *Statistics in Medicine*, 25(1), 127–141.",
         ])
 
     # ── Encoding Categoricals ────────────────────────────────────────────────
@@ -1887,24 +1907,27 @@ Target encoding replaces each category level with the mean of the target variabl
 for that level. For a classification task, "Hospital A" might be encoded as 0.34
 (the proportion of positive outcomes at Hospital A).
 
-This is powerful for high-cardinality features where one-hot encoding would create
+This is useful for high-cardinality features where one-hot encoding would create
 too many columns. But it carries a serious risk: **data leakage**. The encoding uses
 the target variable, which means information about *y* is baked into the feature *x*.
 Without careful regularization, the model can overfit to the noise in the target
 means — especially for rare categories where the mean is estimated from very few
 observations.
 
-The standard mitigation is **leave-one-out target encoding with additive smoothing**:
-each observation's encoding uses the target mean computed *without* that observation,
-and rare categories are smoothed toward the global mean. Even with these safeguards,
-target encoding should be done inside cross-validation to prevent information leakage
-from the test set.
+The standard mitigations are **smoothing**, which pulls a rare category's mean toward
+the overall mean, and **cross-fitting**: each row's code is computed from data folds
+that do not contain that row. scikit-learn's TargetEncoder, which this app uses, does
+both. The encoder must also be fit without the test set; in this app it is part of
+each model's pipeline, so it is refit inside every cross-validation fold.
 """)
         app_connection(
-            "The <strong>Feature Engineering</strong> page offers one-hot, ordinal, and target "
-            "encoding. It warns when one-hot encoding will create more than 20 columns "
-            "(suggesting ordinal or target encoding instead) and automatically handles the "
-            "reference category for dummy variables."
+            "The <strong>Preprocess</strong> page offers one-hot, target and ordinal encoding, "
+            "set per model; Smart Defaults use one-hot. Under Advanced, it suggests target "
+            "encoding when a categorical feature has more than 10 levels. One-hot drops a reference column "
+            "only for a two-level feature. With more levels it keeps one column per level, "
+            "which penalized models handle; for the unpenalized GLM it means the coefficients "
+            "of the individual levels have no unique values, although its predictions are "
+            "unaffected."
         )
 
         with st.expander("Deep Dive: The Dummy Variable Trap"):
@@ -1920,9 +1943,11 @@ example, if "treatment group" has levels {placebo, drug A, drug B} and placebo i
 reference, the coefficients for drug A and drug B represent the *effect relative to
 placebo*.
 
-The choice of reference category doesn't affect predictions — only the
-interpretation of individual coefficients changes. Tree-based models are not affected
-by this issue, since they don't invert XᵀX.
+For an unpenalized model, the choice of reference category doesn't affect predictions —
+only the interpretation of individual coefficients changes. With a penalty (Ridge, LASSO)
+the choice can change the fit slightly, because the penalty treats the coefficients of
+the remaining levels differently. Tree-based models are not affected by this issue,
+since they don't invert XᵀX.
 """)
 
         references([
@@ -1964,8 +1989,10 @@ by one.
 
 The **LASSO path** traces this process: starting from λ = 0 (the full OLS solution)
 and increasing λ until all coefficients are zero. Features that survive to higher
-values of λ are the most important. The app uses cross-validation to select the
-optimal λ — the value that minimizes prediction error on held-out folds.
+values of λ are the most important. The app standardizes the features first, so the
+penalty does not depend on the units a variable is recorded in. It then chooses λ by
+cross-validation: the value with the lowest prediction error on held-out folds for a
+continuous outcome, and the highest accuracy for a categorical one.
 
 **Limitation:** When features are correlated, LASSO tends to select one arbitrarily
 and zero the others. Elastic Net (L1 + L2 penalty) is more stable in this case,
@@ -1977,14 +2004,16 @@ Recursive Feature Elimination with Cross-Validation (RFE-CV) is a greedy backwar
 selection algorithm:
 
 1. Train a model on all features.
-2. Rank features by importance (e.g., absolute coefficient size for linear models,
-   impurity importance for trees).
+2. Rank features by importance (for a linear model, the absolute size of each
+   coefficient).
 3. Remove the least important feature.
 4. Repeat steps 1–3, recording cross-validated performance at each step.
 5. Select the feature set that produced the best CV score.
 
-RFE-CV is **model-aware** — it uses the actual model's importance rankings, so the
-selected features are tailored to the model you'll use downstream. But it is
+The ranking comes from whatever model RFE is given. In this app that is a ridge
+regression for a continuous outcome and an L2-penalized logistic regression for a
+categorical one, fitted on standardized features. The selected set therefore suits
+linear models; it is not tailored to the model you train later. RFE-CV is also
 computationally expensive: each elimination step requires retraining the model,
 and with cross-validation at each step, the total cost is O(p · k) model fits
 (p features × k CV folds).
@@ -1999,9 +2028,10 @@ Univariate screening is the simplest and fastest approach: test each feature
 *individually* against the target variable and keep those with statistically
 significant associations.
 
-For regression tasks, the app uses the **Pearson correlation coefficient** between
-each feature and the target. For classification, it uses **Spearman's rank correlation**,
-which captures monotone (not just linear) relationships. Each test produces a
+For a continuous outcome, the app tests the **Pearson correlation** between each
+feature and the outcome. For a two-class outcome it uses **Spearman's correlation**
+with the 0/1 outcome, which ranks features the same way the Mann-Whitney test would.
+With three or more classes it uses the **Kruskal-Wallis test**. Each test produces a
 p-value measuring the strength of evidence against the null hypothesis that
 there is no association.
 
@@ -2077,24 +2107,22 @@ precision over recall.
 """)
         section("Consensus Approach")
         st.markdown("""
-Because each selection method has different blind spots, the app runs multiple
-methods and reports the **consensus** — features selected across methods. A feature
-that survives LASSO's geometric sparsity, RFE's greedy importance ranking,
-univariate statistical testing, *and* stability selection's bootstrap resampling
-has passed four fundamentally different filters. This provides much stronger
-evidence of genuine signal than any single method alone.
+Because each selection method has different blind spots, the app can run several
+methods and report the **consensus**: the features chosen by at least two of the
+methods that ran. Agreement is reassuring, but it is not independent confirmation.
+Every method sees the same rows, and LASSO, stability selection and (in this app)
+RFE-CV all rank features with penalized linear models. A feature can be chosen by
+every method and still be a chance finding in this sample.
 
-The app shows which features were selected by all methods, most methods, or only
-one method. Features in the consensus core are high-confidence selections. Features
-selected by only one method may warrant manual review — they might represent real
-signal that other methods missed, or noise that one method incorrectly retained.
+Features chosen by only one method may warrant a closer look — they might be real
+signal that the other methods missed, or noise that one method kept.
 """)
         app_connection(
             "The <strong>Feature Selection</strong> page runs up to four methods: LASSO path, "
-            "RFE-CV, univariate screening (FDR-corrected), and stability selection. It shows "
-            "individual and consensus results with manual override. The coaching layer warns "
-            "when the consensus set is very small (potential signal loss) or very large "
-            "(potential noise retention)."
+            "RFE-CV, univariate screening (FDR-corrected), and stability selection. LASSO and "
+            "RFE-CV are ticked by default. It shows each method's results and the consensus, "
+            "with a manual override, and warns when no feature was chosen by at least two "
+            "methods. Every method sees only the rows outside the held-out test set."
         )
 
         references([
@@ -2127,14 +2155,16 @@ test observations when deciding which features to keep. Features were selected p
 because they happened to correlate with the test set's target values, so the test
 performance is optimistically biased.
 
-The correct workflow wraps feature selection *inside* the cross-validation loop:
+The correct workflow keeps the test rows out of selection:
 
 1. Split into train and test sets.
 2. Run feature selection on the training set *only*.
 3. Train a model on the selected features.
 4. Evaluate on the test set using the same features selected in step 2.
 
-This means the feature set may differ across folds — and that's correct. It
+The same logic applies inside the training set. For a cross-validated score to be
+honest, the selection has to be repeated inside every fold, using only that fold's
+training part. The feature set may then differ across folds — and that's correct. It
 reflects the reality that different samples from the same population might lead
 to different feature selections, which is itself useful information about the
 stability of your features.
@@ -2221,17 +2251,22 @@ steps that respects the train/test boundary.
             )
 
         takeaway(
-            "If your test performance is suspiciously close to your training performance, "
-            "leakage is the first hypothesis to investigate. A 2% gap between train and "
-            "test accuracy is normal. A 0.1% gap on a complex model is a red flag."
+            "If performance on unseen rows is better than anything in your field gives you "
+            "reason to expect, or one feature predicts the outcome almost perfectly, look for "
+            "leakage first: a feature recorded after the outcome, a record duplicated across "
+            "the split, or a step fitted on all the rows. A small gap between training and "
+            "unseen performance is not itself a sign of leakage; a well-regularized model on "
+            "a large sample often has one."
         )
 
         app_connection(
-            "The app's pipeline architecture is designed to prevent leakage: all preprocessing "
-            "steps (scaling, imputation, encoding) are fit on the training fold and applied to "
-            "the test fold within cross-validation. Feature selection is performed before the "
-            "train-test split as a practical compromise, but the coaching layer warns about this "
-            "and recommends the user verify stability across CV folds."
+            "The app's pipelines are built to prevent leakage: imputation, scaling and "
+            "encoding are fit on the training rows, and refit inside every cross-validation "
+            "fold. The test set is sealed at upload, so EDA, feature engineering and feature "
+            "selection see only the other rows. Feature selection is not repeated inside each "
+            "cross-validation fold, though, so cross-validated scores after a data-driven "
+            "selection can lean optimistic. The test set, scored once for the models you mark, "
+            "is not affected."
         )
 
         references([
