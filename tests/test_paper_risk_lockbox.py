@@ -891,17 +891,23 @@ class TestSweep008OpeningTheSealedSetIsCounted:
         not before it — a call at the top of the handler counts a run that may
         never produce a number.
         """
-        text = source(PAGE_06)
-        call = text.index("record_lockbox_open(")
-        block_start = text.rindex("if st.button", 0, call)
-        assert "test" in text[block_start:call].lower()
-        # And ONE per run across every model in it: page 06 loops the trained
-        # models inside a single handler, and a call without this guard would
-        # count four consultations where the sealed rows were read once.
-        assert "_opened_this_run" in text[block_start:call], (
-            "the open is counted per model rather than per run")
-        assert text.count("record_lockbox_open(") == 1, (
-            "a second call site on this page would double-count one run")
+        # K7 (decision D14): training no longer opens the sealed rows. Page 06
+        # opens them through `utils.paper_marks.open_test_set`, for the marked
+        # models only, and that is the one place the opening is counted.
+        assert "record_lockbox_open(" not in source(PAGE_06), (
+            "training counts an opening it no longer makes")
+        text = source("utils/paper_marks.py")
+        start = text.index("def open_test_set(")
+        call = text.index("record_open(OPEN_SOURCE)", start)
+        assert "metrics = calculate_" in text[start:call], (
+            "the open is counted before any held-out metric exists")
+        # And ONE per press across every marked model: the loop scores them
+        # inside a single call, and a count without this guard would record
+        # four consultations where the sealed rows were read once.
+        assert "_opened_this_run" in text[start:call], (
+            "the open is counted per model rather than per press")
+        assert text.count("record_open(OPEN_SOURCE)") == 1, (
+            "a second call site would double-count one press")
 
     def test_each_open_records_where_it_happened(self):
         """The chip may not assert Train & Compare over an open somewhere else."""
@@ -953,8 +959,9 @@ class TestSweep008OpeningTheSealedSetIsCounted:
         assert "{len(seed_list)} seeds, fresh split each" not in window
 
     def test_train_and_compare_records_the_open_where_metrics_are_computed(self):
+        # K7: the test set is opened, and counted, by utils/paper_marks.py.
+        assert "record_lockbox_open" in source("utils/paper_marks.py")
         text = source(PAGE_06)
-        assert "record_lockbox_open" in text
         for promise in ("opens the held-out test set exactly once",
                         "Test is scored once"):
             assert promise not in text, (

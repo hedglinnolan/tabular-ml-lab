@@ -613,8 +613,11 @@ class TestFinding25TheReopenNoticeIsWrittenInWords:
     def test_the_zero_case_is_unchanged(self):
         from utils.test_lockbox import reopen_notice
 
-        assert reopen_notice(0) == ("Training on this page opens the held-out "
-                                    "test set.")
+        # K7 (decision D14) changed what the zero case has to say: training
+        # no longer opens the sealed set, marking models for the paper does.
+        assert reopen_notice(0) == ("Training does not open the held-out test set; "
+                                    "it opens only for the models you mark for "
+                                    "the paper, below the results.")
 
     def test_page_06_uses_the_shared_composer(self):
         text = source(PAGE_06)

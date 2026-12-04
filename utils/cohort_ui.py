@@ -311,8 +311,10 @@ def render_next_cohort(task_type: str, metrics: Optional[Dict[str, Any]] = None)
     st.info(
         f"**Your decisions come with you; nothing fitted does.** The features "
         f"you engineered are rebuilt from their formulas on {nxt}'s rows, and "
-        f"your preprocessing settings, model picks and hyperparameter choices "
-        f"are carried over — so the two runs really do answer the same "
+        f"your preprocessing settings, model picks, hyperparameter choices and "
+        f"the models you marked for the paper are carried over — the marks "
+        f"arrive pre-filled, and {nxt}'s test set still opens only when you "
+        f"record them there — so the two runs really do answer the same "
         f"question. What is NOT carried is anything with a number learned from "
         f"these people: a scaler's mean, an imputer's median, a PCA's "
         f"components, a tuned hyperparameter. Those are refit on {nxt}'s own "

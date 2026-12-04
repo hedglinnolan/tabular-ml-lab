@@ -297,7 +297,9 @@ class TestWiringPins:
         assert "record_split(" in self._read("pages/06_Train_and_Compare.py")
 
     def test_calibration_results_written_by_train_page(self):
-        src = self._read("pages/06_Train_and_Compare.py")
+        # K7: the test-set calibration is computed when the test set is opened
+        # for the marked models, in the page's results module.
+        src = self._read("utils/train_results_ui.py")
         assert 'st.session_state["calibration_results"]' in src
 
     def test_preprocess_resolves_real_insight_ids(self):

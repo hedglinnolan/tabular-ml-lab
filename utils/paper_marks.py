@@ -182,7 +182,15 @@ def open_test_set(
                 scoring = regression_scoring_disclosure(y_eval, pred)
             else:
                 if hasattr(model, "supports_proba") and model.supports_proba():
-                    proba = model.predict_proba(Xt)
+                    proba = np.asarray(model.predict_proba(Xt), dtype=float)
+                # F1 and accuracy are read at the stated probability threshold
+                # (decision D15), the same rule the unseen-row table uses
+                # (`ml.eval._threshold_labels`), whenever the probability
+                # columns can be matched to the outcome's classes.
+                cls = np.unique(np.asarray(classes)) if classes is not None else np.unique(y_test)
+                if proba is not None and proba.ndim == 2 and proba.shape[1] == len(cls):
+                    from ml.eval import _threshold_labels
+                    pred = _threshold_labels(proba, cls)
                 metrics = calculate_classification_metrics(y_test, pred, proba, classes=classes)
         except Exception as exc:
             errors[m] = f"{type(exc).__name__}: {exc}"
@@ -206,6 +214,34 @@ def open_test_set(
              "not_scored": [k for k in model_results if k not in opened and k not in already],
              "group": group or None, "at": stamp, "errors": dict(errors)})
     return {"marked": marked, "opened": opened, "errors": errors}
+
+
+def record_opening_in_provenance(model_results: Dict[str, Dict[str, Any]],
+                                 basis_label: str) -> None:
+    """Write the opened models' test metrics and the primary model to the record.
+
+    Training records no test metrics and no primary model (none exist yet).
+    After an opening, the Methods can report what was opened: the test metrics
+    of every opened model, and — when exactly one model is marked — that model
+    as the primary one, chosen on `ml.holdout_selection.marked_phrase`. Nothing
+    was chosen on the test set, so `selected_on_holdout` stays False.
+    """
+    try:
+        from utils.workflow_provenance import get_provenance
+        from ml.holdout_selection import marked_phrase
+        prov = get_provenance()
+        training = getattr(prov, "training", None)
+        if training is None:
+            return
+        opened = opened_models(model_results)
+        training.metrics_by_model = {m: dict(model_results[m].get("metrics") or {})
+                                     for m in opened}
+        training.primary_model = opened[0] if len(opened) == 1 else ""
+        if opened:
+            training.selection_criteria = marked_phrase(basis_label)
+        training.selected_on_holdout = False
+    except Exception:
+        pass  # provenance must never break the page
 
 
 def cohort_metrics(model_results: Dict[str, Dict[str, Any]], marks: Sequence[str],

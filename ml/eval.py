@@ -941,11 +941,15 @@ def analyze_pred_vs_actual(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, 
     corr = np.corrcoef(yt, yp)[0, 1] if np.std(yt) > 0 and np.std(yp) > 0 else 0.0
     corr = float(corr) if not np.isnan(corr) else 0.0
 
-    q_edges = np.percentile(yt, [0, 20, 40, 60, 80, 100])
+    # Quintiles of the PREDICTION, for the reason `analyze_residuals_stratified`
+    # gives: quintiles of the actual outcome show regression to the mean as
+    # bias — the highest actual values are "under-predicted" by any model with
+    # noise in the outcome, however unbiased.
+    q_edges = np.percentile(yp, [0, 20, 40, 60, 80, 100])
     q_edges[-1] += 1e-9
     bias_by_quintile = []
     for i in range(5):
-        mask = (yt >= q_edges[i]) & (yt < q_edges[i + 1])
+        mask = (yp >= q_edges[i]) & (yp < q_edges[i + 1])
         if mask.sum() > 0:
             b = float(np.mean(yp[mask] - yt[mask]))
         else:

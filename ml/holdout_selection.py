@@ -69,6 +69,32 @@ def criterion_phrase(metric: str = "") -> str:
     return f"the {HELD_OUT} {metric}" if metric else f"{HELD_OUT} performance"
 
 
+def unseen_criterion_phrase(metric: str, basis_label: str) -> str:
+    """What the ranking on Train & Compare compares, since K7 (decision D5).
+
+    The models are ranked on rows they did not train on — cross-validation, or
+    the validation set when cross-validation is off — and never on the test
+    set. `basis_label` is `ml.unseen_performance.Basis.label`.
+    """
+    metric = str(metric or "").strip() or "performance"
+    basis = str(basis_label or "").strip()
+    if basis.startswith("validation set"):
+        return f"the {metric} on the {basis}"
+    return f"the {metric} in {basis}" if basis else f"the {metric} on unseen rows"
+
+
+def marked_phrase(basis_label: str) -> str:
+    """Why a model is the primary model once the researcher has marked it (D14).
+
+    The marks are recorded in the decision log before the test set is opened,
+    so the choice was made without the test set; this says on what it was made.
+    """
+    basis = str(basis_label or "").strip() or "unseen rows"
+    where = f"on the {basis}" if basis.startswith("validation set") else f"in {basis}"
+    return (f"the researcher's review of its performance {where} and of the "
+            f"validity checks, recorded before the test set was opened")
+
+
 def optimism_sentence(n_models: int) -> str:
     """The cost of having chosen among `n_models` on the held-out set.
 

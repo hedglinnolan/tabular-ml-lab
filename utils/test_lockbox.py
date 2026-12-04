@@ -947,14 +947,18 @@ def reopen_notice(opens: Optional[int] = None) -> str:
     Train & Compare"), so one render said it twice. This says it once, in
     words, and leaves the count to the chip.
     """
+    # K7 (decision D14): training no longer opens the sealed set. It opens
+    # only when the researcher marks models for the paper, below the results,
+    # and only for those models.
     n = lockbox_open_count() if opens is None else int(opens)
     if n <= 0:
-        return "Training on this page opens the held-out test set."
+        return ("Training does not open the held-out test set; it opens only for "
+                "the models you mark for the paper, below the results.")
     if n == 1:
-        return ("Training again re-opens the same sealed rows — they have "
-                "already been scored against once.")
-    return (f"Training again re-opens the same sealed rows — they have "
-            f"already been scored against on {n} separate occasions.")
+        return ("Opening it for more models scores the same sealed rows again — "
+                "they have already been scored against once.")
+    return (f"Opening it for more models scores the same sealed rows again — they "
+            f"have already been scored against on {n} separate occasions.")
 
 
 def lockbox_open_count() -> int:

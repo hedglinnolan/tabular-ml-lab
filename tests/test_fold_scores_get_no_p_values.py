@@ -102,8 +102,18 @@ def test_neither_surface_runs_or_prints_a_test_on_fold_scores(name):
     ast.parse(src, filename=name)
     assert "compare_models_paired_cv" not in src
     assert "paired_location_test" not in src
-    assert "cv_fold_differences" in src and "fold_difference_rows" in src
-    i = src.index("cv_fold_differences")
+    if name == "06_Train_and_Compare.py":
+        # K7: Train & Compare's results live in utils/train_results_ui.py and
+        # compare every model with the best one, fold by fold
+        # (`ml.unseen_performance.differences_from_best`), with no test.
+        with open(os.path.join(ROOT, "utils", "train_results_ui.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        anchor = "differences_from_best"
+    else:
+        assert "cv_fold_differences" in src and "fold_difference_rows" in src
+        anchor = "cv_fold_differences"
+    assert "compare_models_paired_cv" not in src and "paired_location_test" not in src
+    i = src.index(anchor)
     block = src[i:i + 4000]
     for marker in ("Significant", "p < 0.05", "_p_ok", "format_pvalue"):
         assert marker not in block, f"{name} still prints {marker!r} beside the fold comparison"

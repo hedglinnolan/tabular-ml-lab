@@ -55,7 +55,8 @@ def narrative_pred_vs_actual(stats: Dict[str, Any], model_name: Optional[str] = 
         b = bias_q[worst_q] if worst_q < len(bias_q) else 0
         if abs(b) > 1e-6:
             q_label = ["lowest", "low", "mid", "high", "highest"][worst_q]
-            parts.append(f"Consider whether bias in the {q_label} quintile (mean error {b:.4f}) matters for deployment.")
+            parts.append(f"Consider whether bias in the {q_label} fifth of the predictions "
+                         f"(mean error {b:.4f}) matters for deployment.")
     if abs(max_over) > 1e-6 or abs(max_under) > 1e-6:
         parts.append(f"Max over-prediction {max_over:.4f}; max under-prediction {max_under:.4f}.")
     return pref + " ".join(parts) if parts else ""

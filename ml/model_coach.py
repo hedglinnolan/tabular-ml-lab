@@ -1790,14 +1790,27 @@ def compose_coach_summary(
         others = [r for r in order if r["model"] not in best]
         if others:
             nxt = others[0]
-            diff = differences_from_best(rows, task_type, best[0]).get(nxt["model"])
-            if diff:
+            shown = fmt_metric(primary, nxt["primary"])
+            # The runners-up can tie too, and then naming one of them would be
+            # the silent tie-break this summary exists to avoid.
+            tied = [r for r in others if fmt_metric(primary, r["primary"]) == shown]
+            diffs = differences_from_best(rows, task_type, best[0])
+            if len(tied) > 1:
+                wins = [diffs.get(r["model"]) for r in tied]
+                line += (f" The next best, {' and '.join(label(r['model']) for r in tied)}, "
+                         f"tie at {shown}")
+                if all(wins):
+                    counts = sorted({(w["best_better"], w["n_folds"]) for w in wins})
+                    line += (f"; it beats each of them in "
+                             f"{' or '.join(f'{b} of {k}' for b, k in counts)} folds.")
+                else:
+                    line += "."
+            elif diffs.get(nxt["model"]):
+                diff = diffs[nxt["model"]]
                 line += (f" It beats the next best, {label(nxt['model'])} "
-                         f"({fmt_metric(primary, nxt['primary'])}), in "
-                         f"{diff['best_better']} of {diff['n_folds']} folds.")
+                         f"({shown}), in {diff['best_better']} of {diff['n_folds']} folds.")
             else:
-                line += (f" The next best is {label(nxt['model'])} "
-                         f"({fmt_metric(primary, nxt['primary'])}).")
+                line += f" The next best is {label(nxt['model'])} ({shown})."
         out.append(("best", line))
     else:
         out.append(("best", f"**Best on unseen rows: a tie.** {names(best)} have the "

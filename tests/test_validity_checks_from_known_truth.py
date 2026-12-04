@@ -38,6 +38,19 @@ def test_a_straight_line_through_a_quadratic_truth_warns_on_pattern():
     check = mv.residual_pattern(y, _oof_linear(x, y))
     assert check.status == mv.WARN
     assert check.value >= mv.PATTERN_MIN_SHARE
+    assert "curve" in check.cell and "misses a shape" in check.reason
+
+
+def test_predictions_shrunk_toward_the_mean_warn_as_a_trend_not_a_curve():
+    rng = np.random.default_rng(16)
+    x = rng.uniform(0, 3, 400)
+    y = 2 * x + rng.normal(0, 0.5, 400)
+    shrunk = y.mean() + 0.4 * (2 * x - y.mean())      # a heavy penalty's predictions
+    check = mv.residual_pattern(y, shrunk)
+    assert check.status == mv.WARN
+    assert "trend" in check.cell and "squeezed toward the mean" in check.reason
+    spread = y.mean() + 1.8 * (2 * x - y.mean())       # predictions spread too far
+    assert "spread too far" in mv.residual_pattern(y, spread).reason
 
 
 def test_a_straight_line_through_a_linear_truth_passes_pattern():

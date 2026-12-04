@@ -119,6 +119,14 @@ def test_binning_by_prediction_shows_an_unbiased_model_as_unbiased():
     assert all(b["bias_direction"] == "balanced" for b in out["bins"])
 
 
+def test_the_quintile_bias_of_predicted_vs_actual_is_binned_on_the_prediction():
+    from ml.eval import analyze_pred_vs_actual
+    y, pred = _conditional_mean_model()
+    bias = analyze_pred_vs_actual(y, pred)["bias_by_quintile"]
+    assert max(abs(b) for b in bias) < 0.1, (
+        "an unbiased model read as biased: the quintiles were drawn on the outcome")
+
+
 def test_the_narrative_names_the_predicted_range():
     from ml.plot_narrative import narrative_residuals_stratified
     y, pred = _conditional_mean_model()

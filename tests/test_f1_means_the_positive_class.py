@@ -169,8 +169,12 @@ def test_the_coach_names_the_class_without_moving_its_threshold(labeled_session)
 def test_train_and_compare_records_the_label_and_names_its_columns():
     src = _source("pages", "06_Train_and_Compare.py")
     assert "st.session_state[_F1_LABEL_KEY] = _f1_label(" in src
-    assert "rename(columns={'F1': _f1_name_06, 'Train F1': f'Train {_f1_name_06}'})" in src
     assert "classes=st.session_state.get('f1_classes')" in src
+    # K7: the results tables are built in utils/train_results_ui.py, and every
+    # F1 column there is headed by the recorded label.
+    ui = _source("utils", "train_results_ui.py")
+    assert 'up.metric_label(m, _f1_name())' in ui
+    assert 'f"{_f1_name()} at 0.5 [95% CI]"' in ui
     report = _source("pages", "10_Report_Export.py")
     assert "**Test {f1_display_name()}:**" in report
     assert "rename(columns={'F1': f1_display_name()})" in report

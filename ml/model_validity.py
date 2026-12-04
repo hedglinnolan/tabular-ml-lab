@@ -187,6 +187,26 @@ def residual_pattern(y: Any, yhat: Any) -> Check:
     plot = {"fitted": yhat, "residual": r,
             "curve_x": grid * sd + float(np.mean(yhat)), "curve_y": curve}
     if share >= PATTERN_MIN_SHARE and p < PATTERN_MAX_P:
+        # A straight-line part and a bend mean different things. Residuals
+        # that rise along the prediction say the predictions are squeezed
+        # toward the mean (a heavily penalized fit does this); residuals that
+        # fall say they are spread too far (overfitting does this). Only what
+        # the straight line leaves is a shape the model missed.
+        lin = np.column_stack([np.ones(n), z])
+        b_lin, *_ = np.linalg.lstsq(lin, r, rcond=None)
+        share_lin = max(0.0, 1.0 - float(np.sum((r - lin @ b_lin) ** 2)) / ss_tot)
+        plot.update(linear_share=share_lin)
+        if share_lin >= share / 2:
+            if b_lin[1] > 0:
+                how = ("the predictions are squeezed toward the mean: the outcome moves "
+                       "more than they do")
+            else:
+                how = ("the predictions are spread too far: they move more than the "
+                       "outcome does, the usual sign of overfitting")
+            return Check(key, WARN, f"trend explains {share_lin:.0%}",
+                         f"The leftover error follows the predicted value along a straight "
+                         f"line, which explains {share_lin:.0%} of it (F test p "
+                         f"{_p_text(p)}): {how}.", share, plot)
         return Check(key, WARN, f"curve explains {share:.0%}",
                      f"A smooth curve in the predicted value explains {share:.0%} of the "
                      f"leftover error (F test p {_p_text(p)}): the model misses a shape "

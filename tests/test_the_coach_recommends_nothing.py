@@ -101,6 +101,16 @@ def test_summary_names_the_best_and_the_clean_models_and_the_trade_off():
         assert not _RECOMMENDING.search(text), text
 
 
+def test_tied_runners_up_are_named_together():
+    rows = [_row("rf", 0.621, [0.6, 0.6, 0.6, 0.65, 0.65]),
+            _row("ridge", 1.004, [1.0, 1.0, 1.0, 1.01, 1.01]),
+            _row("glm", 1.004, [1.0, 1.0, 1.0, 1.01, 1.01])]
+    items = dict(compose_coach_summary("regression", "5-fold cross-validation", rows, ["rf"],
+                                       {}, _LABELS))
+    assert "RIDGE and GLM, tie at 1.004" in items["best"]
+    assert "5 of 5 folds" in items["best"]
+
+
 def test_a_tie_is_stated_as_a_tie():
     rows = [_row("ridge", 4.0), _row("lasso", 4.0), _row("rf", 4.5)]
     items = dict(compose_coach_summary("regression", "5-fold cross-validation", rows,

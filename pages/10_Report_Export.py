@@ -86,7 +86,17 @@ split_config: SplitConfig = st.session_state.get('split_config')
 model_config: ModelConfig = st.session_state.get('model_config')
 pipeline = get_preprocessing_pipeline()
 trained_models = st.session_state.get('trained_models', {})
-model_results = st.session_state.get('model_results', {})
+# K7 (decision D14): test metrics exist only for the models marked for the
+# paper on Train & Compare, and only after the test set was opened for them.
+# Every table, figure and sentence below reports test-set numbers, so it reads
+# those models and no others; an unmarked model has nothing to report here.
+from utils.paper_marks import opened_results as _opened_results
+_all_model_results = st.session_state.get('model_results', {}) or {}
+model_results = _opened_results(_all_model_results)
+if _all_model_results and not model_results:
+    st.info("No model has been marked for the paper yet. On **Train & Compare**, mark the "
+            "models you will report and open the test set for them; the report describes "
+            "those models.")
 data_audit = st.session_state.get('data_audit')
 # `DRIVE-073`. The manifest states whether a profile exists and the missing-data
 # summary is built from one; a selection applied on page 04 cleared it, so the
