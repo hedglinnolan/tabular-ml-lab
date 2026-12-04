@@ -1838,7 +1838,7 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                                     "are worse than none._")
                 report_lines.append("")
             if coef_df is not None:
-                report_lines.append("**Model Coefficients (Top 10 by magnitude):**")
+                report_lines.append("**Model Coefficients (Top 10 by magnitude), a description of the fitted model:**")
                 report_lines.append("")
                 try:
                     report_lines.append(coef_df.head(10).to_markdown(index=False, floatfmt='.4f'))
@@ -1846,10 +1846,17 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                     for _, row in coef_df.head(10).iterrows():
                         report_lines.append(f"- {row['Feature']}: {row['Coefficient']:.4f}")
                 report_lines.append("")
-                
-                # Interpretation note
+
+                # Interpretation note. The scale is read from THIS model's
+                # fitted pipeline: "standardized" only where a StandardScaler ran.
+                from ml.pipeline import coefficient_scale_note as _coef_scale_note
+                _coef_pipe = ((st.session_state.get('fitted_preprocessing_pipelines') or {}).get(model_key)
+                              or (st.session_state.get('preprocessing_pipelines_by_model') or {}).get(model_key))
                 report_lines.append("> **Interpretation:** A positive coefficient means the feature increases the target value")
-                report_lines.append("> (or log-odds for classification). Coefficients are on the scale of standardized features.")
+                report_lines.append(f"> (or log-odds for classification). {_coef_scale_note(_coef_pipe)}")
+                report_lines.append("> These coefficients describe the fitted model and are given with no standard errors, "
+                                    "confidence intervals or p-values: the predictors and the model were chosen using "
+                                    "the same data, so classical intervals would be too narrow.")
                 report_lines.append("")
         
         # Neural network architecture
