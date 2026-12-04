@@ -3164,8 +3164,8 @@ def render_preprocessing():
     # ── Per-Model Pipelines ──────────────────────────────────────────────────
     with tabs[0]:
         st.markdown("""
-Most ML tools apply a single preprocessing pipeline to all models. This is
-fundamentally wrong, because different model families have different mathematical
+Many workflows apply one preprocessing pipeline to every model. That is a
+compromise, because different model families have different mathematical
 requirements. Consider a simple example: standardizing features to zero mean and
 unit variance.
 """)
@@ -3188,27 +3188,33 @@ correct approach is per-model pipelines.
 
         section("How the App Builds Pipelines")
         st.markdown("""
-For each selected model, the app constructs an independent scikit-learn `Pipeline`
-object containing the following steps in order:
+For each selected model, the app constructs an independent scikit-learn `Pipeline`.
+Numeric columns go through these steps, in order:
 
-1. **Imputation** — Fill missing values (method may vary by model).
-2. **Encoding** — Convert categorical features to numeric (one-hot, ordinal, etc.).
-3. **Outlier treatment** — Clip or transform extreme values (optional, per-model).
-4. **Scaling** — Standardize, normalize, or robust-scale features (per-model).
-5. **Feature transformation** — Log, power, or PCA transforms (per-model).
-6. **The model itself** — The estimator is the final step.
+1. **Unit harmonization and plausibility filtering** (optional) — convert recognized
+   columns to the units their limits are written in, and blank values outside the
+   hard limits.
+2. **Imputation** — fill missing values, optionally adding missing-value indicators.
+3. **Power transform** (optional) — log(1 + x) or Yeo-Johnson.
+4. **Outlier capping** (optional) — percentile clipping or MAD capping.
+5. **Scaling** — standard, robust, min-max or none.
 
-Every step is **fit** on the training data only, then **applied** (without re-fitting)
-to the test data. This prevents data leakage: the test set never influences
-the imputation values, scaling parameters, or encoding mappings.
+Categorical columns have their own branch: imputation (the most frequent level, or a
+"missing" level), then encoding (one-hot, target or ordinal). After both branches come
+the optional cluster-distance features and PCA, and then the model itself.
+
+Every step is **fit** on the training rows only — and refit inside every
+cross-validation fold — then **applied** (without re-fitting) to the rows being scored.
+This prevents data leakage: the test set never influences the imputation values,
+scaling parameters, or encoding mappings.
 """)
 
         app_connection(
-            "The <strong>Preprocess</strong> page offers three configuration modes: "
-            "<strong>Auto</strong> (smart defaults per model family based on EDA findings), "
-            "<strong>Manual</strong> (full control per model), and an interpretability "
-            "slider that restricts which transforms are allowed. Each model gets its "
-            "own expandable configuration panel."
+            "The <strong>Preprocess</strong> page has two configuration modes: "
+            "<strong>Smart Defaults</strong> (recommended), which sets each model's pipeline "
+            "from the EDA findings, and <strong>Advanced</strong> (full control), which gives "
+            "each model its own configuration tab. An <strong>Interpretability preference</strong> "
+            "(High, Balanced or Performance) sits beside both."
         )
 
     # ── Scaling Methods ──────────────────────────────────────────────────────
@@ -3223,11 +3229,12 @@ depends on the data's characteristics and the model's requirements.
         z = \frac{x - \bar{x}}{s}
         """)
         st.markdown("""
-Subtracts the mean and divides by the standard deviation, producing features with
-zero mean and unit variance. This is the default for linear models and neural
-networks. It assumes that the feature is approximately normal — if the feature has
-a heavy tail or extreme outliers, the mean and standard deviation will be distorted,
-and the "standardized" values will still have an uneven spread.
+Subtracts the mean and divides by the standard deviation, both computed on the
+training rows, producing features with zero mean and unit variance. (scikit-learn
+divides by n rather than n − 1 here, which makes no practical difference.) This is
+the default for linear models and neural networks. It does not require the feature
+to be normal, but heavy tails and extreme outliers pull the mean and standard
+deviation, so the "standardized" values can still have an uneven spread.
 """)
 
         section("Robust Scaling")
@@ -3237,7 +3244,7 @@ and the "standardized" values will still have an uneven spread.
         st.markdown("""
 Uses the median and interquartile range (IQR) instead of the mean and standard
 deviation. Because the median and IQR are based on percentiles rather than moments,
-they are not influenced by outliers. If your data has outliers that you want to
+they are barely influenced by outliers. If your data has outliers that you want to
 keep (not clip), robust scaling prevents them from distorting the scale for all
 other observations.
 """)
@@ -3257,12 +3264,13 @@ all other values into a tiny portion of the [0, 1] range.
         st.markdown("""
 | Model Family | Needs Scaling? | Why |
 |:---|:---|:---|
-| Linear | **Yes** | Regularization penalty must treat coefficients equally |
+| Linear, penalized (Ridge, Lasso, ElasticNet, Logistic Regression) | **Yes** | The penalty must treat coefficients equally |
+| Linear, unpenalized (GLM; GLM (Huber) at its default alpha of 0) | **No** | Scaling changes the coefficients' units, not the predictions |
 | Neural Network | **Yes** | Gradient descent converges much faster with scaled inputs |
 | Distance-based (KNN) | **Yes** | Distances dominated by large-range features |
 | Margin-based (SVM) | **Yes** | Kernel computation is distance-based |
 | Tree-based | **No** | Splits based on rank order, not magnitude |
-| Probabilistic | **Depends** | LDA estimates covariance; NB estimates per-feature variance |
+| Probabilistic | **No** | LDA and Gaussian NB adapt to each feature's spread, so rescaling a feature does not change their predictions |
 """)
 
         section("Outlier Treatment in Preprocessing")
@@ -3275,43 +3283,42 @@ clipping — capping extreme values at a threshold rather than removing observat
 value; values above the 99th are capped similarly. This preserves the observation
 while limiting the outlier's magnitude.
 
-**IQR-based clipping** uses the interquartile range fences (Q1 − 1.5·IQR and
-Q3 + 1.5·IQR) as thresholds, consistent with the outlier detection method used
-in the EDA page.
+**MAD capping** caps values more than k robust standard deviations from the median
+(k = 3.5 by default; one robust standard deviation is 1.4826 × the median absolute
+deviation, MAD). A column whose MAD is zero, such as a mostly-zero count, is left
+uncapped. Both cut points are learned on the training rows.
 
-The choice between clipping and robust scaling depends on the downstream model:
-for linear models, robust scaling often suffices (it reduces the outlier's
-influence without altering the value). For neural networks, clipping may be
-preferable because it limits the input range explicitly, preventing extreme
-activations.
+Robust scaling and capping do different things. Robust scaling is a change of units:
+it stops an outlier from distorting the scale used for every other value, which
+matters for penalties and distances. In a linear model, though, the outlying point
+keeps exactly the same leverage and influence after any rescaling. Only capping, a
+robust loss (Huber) or a transform changes how hard one extreme value can pull the fit.
+For neural networks, capping also limits the input range explicitly, preventing
+extreme activations.
 """)
 
         section("Interpretability Mode")
         st.markdown("""
-The preprocessing page offers three interpretability levels that control which
-transforms are available:
+The Preprocess page's Interpretability preference has three levels:
 
-- **High** — Only simple, explainable transforms. No PCA, no K-means binning, no
-  log/power transforms. Pipelines are transparent and easy to describe in a
-  methods section.
-- **Balanced** — The recommended default. Allows most transforms but limits
-  complexity.
-- **Performance** — All transforms available, including PCA dimensionality
-  reduction and aggressive feature transformations. Maximizes potential accuracy
-  but may produce pipelines that are difficult to explain.
+- **High** — when the pipelines are built, power and log transforms, PCA and
+  cluster-based (K-means) features are switched off for every model. Pipelines are
+  transparent and easy to describe in a methods section.
+- **Balanced** (the default) and **Performance** — every transform is allowed. The
+  app builds the same pipelines for both; the choice is recorded with your settings.
 
-This is a design choice, not a mathematical one. The interpretability mode reflects
-the tradeoff discussed in Chapter 2: every preprocessing step sits on a spectrum
-from transparent to opaque, and the right position depends on your audience and
-publication venue.
+This is a design choice, not a mathematical one. The preference reflects the tradeoff
+discussed in the Feature Engineering chapter: every preprocessing step sits on a
+spectrum from transparent to opaque, and the right position depends on your audience.
 """)
 
         app_connection(
-            "The app auto-selects the appropriate scaling method per model: standard "
-            "scaling for linear/neural/distance/margin models, no scaling for trees, "
-            "and robust scaling when the EDA detected outliers. The interpretability "
-            "mode slider controls which transforms are available across all models. "
-            "You can override individual settings in the per-model configuration panels."
+            "Smart Defaults give standard scaling to every model that needs it: the penalized "
+            "linear models, LDA, KNN, SVM and the neural network. Every other model (the "
+            "trees, the GLM, GLM (Huber), Naive Bayes) gets robust scaling when the EDA found "
+            "outliers and standard scaling otherwise; for these models scaling changes no "
+            "predictions, though it does change the units of the GLM's coefficients. You can "
+            "override any setting under Advanced."
         )
 
         references([
@@ -3321,52 +3328,49 @@ publication venue.
     # ── Imputation Strategies ────────────────────────────────────────────────
     with tabs[2]:
         st.markdown("""
-This tab complements the Missing Data section in Chapter 1 (which covers the *theory*
-of missing data mechanisms) with the practical details of each imputation method
-available in the preprocessing pipeline.
+This tab complements the Missing Data tab of the Data Quality chapter (which covers the
+*theory* of missing data mechanisms) with the practical details of each imputation
+method available in the preprocessing pipeline: median, mean, iterative and constant.
 """)
 
         section("Mean / Median Imputation")
         st.markdown("""
 Replace each missing value with the mean (or median) of the observed values for that
-feature. This is the fastest option and is appropriate as a baseline or when
-missingness is rare (< 5%).
+feature, learned on the training rows. This is the fastest option and is appropriate
+as a baseline or when missingness is rare (< 5%).
 
 **Mean** imputation preserves the sample mean but underestimates the variance.
 **Median** imputation is more robust to skewed features and outliers, since the
 median is not pulled by extreme values. For heavily skewed features, median is
-almost always preferable.
+almost always preferable. Either way, one value fills every gap, so the column's
+variance is understated and its associations with other variables are weakened.
 """)
 
-        section("KNN Imputation")
+        section("Constant Fill")
         st.markdown("""
-For each observation with a missing value, find the *k* nearest complete observations
-(using the features that are present) and average their values for the missing
-feature. This preserves local structure: an observation surrounded by high-value
-neighbors gets a high imputed value, even if the overall mean is low.
-
-**Configuration:** The number of neighbors *k* (default: 5) and the distance metric
-(default: Euclidean with nan-aware handling). Larger *k* produces smoother imputations;
-smaller *k* preserves local variation.
-
-**Limitation:** Computationally expensive for large datasets (must compute distances
-to all training observations for each imputation). Also sensitive to the distance
-metric — which means the *scaling* of features affects the imputation.
+Fill every gap with one fixed value: 0 for a numeric feature, and a "missing" level
+for a categorical one. This claims that a blank *means* that value. It is defensible
+only when missingness is structural — a question skipped because it did not apply.
+Otherwise it distorts the distribution more than the median does. (This app does not
+offer KNN imputation.)
 """)
 
         section("Iterative Imputation (MICE)")
         st.markdown("""
-As described in Chapter 1, MICE models each feature with missing values as a
-function of all other features, cycling iteratively until convergence. In the
-pipeline context, it is fit on the training set: the regression models learned
-during fitting are then applied to impute missing values in the test set.
+As described in the Missing Data tab of the Data Quality chapter, iterative imputation
+models each feature with missing values as a function of the other features. This app
+uses scikit-learn's IterativeImputer, with up to 10 rounds. It is fit on the training
+rows, and the regression models it learns are then applied to fill gaps in the rows
+being scored.
 
-This is the most principled approach under the MAR assumption, but also the slowest
-and most computationally intensive.
+It keeps the relationships between variables better than a single-value fill, but it
+produces one completed dataset, not several. The filled values are then treated as if
+they had been measured, so standard errors computed afterwards are too small. It is
+also the slowest option.
 """)
 
         section("Missing Indicators")
-        st.markdown("""
+        st.markdown(f"""
 In addition to imputing the missing values, the pipeline can create binary
 **missing indicator** columns — one per feature with missingness. These take value
 1 when the original value was missing and 0 otherwise.
@@ -3374,15 +3378,23 @@ In addition to imputing the missing values, the pipeline can create binary
 Why? If the *fact that a value is missing* carries information (e.g., a patient
 didn't get a test because the doctor judged it unnecessary), the missing indicator
 captures that signal. The model can then learn that "missingness in feature X is
-predictive of outcome Y" — information that imputation alone would destroy.
-""")
+predictive of outcome Y" — information that imputation alone would destroy. That
+helps prediction. If you want to estimate associations instead, the indicator method
+can bias the other coefficients, and multiple imputation is the safer choice.
+{cite("Groenwold et al., 2012")}
+""", unsafe_allow_html=True)
 
         app_connection(
-            "The <strong>Preprocess</strong> page offers mean, median, KNN, and iterative "
-            "imputation, configurable per model. Missing indicators can be added alongside "
-            "any imputation method. The auto-configuration uses median imputation with "
-            "missing indicators as its default."
+            "The <strong>Preprocess</strong> page offers median, mean, iterative (MICE) and "
+            "constant imputation, set per model. Missing indicators can be added alongside "
+            "any of them. Smart Defaults use median imputation, with missing indicators when "
+            "the EDA found missing values."
         )
+
+        references([
+            "van Buuren, S. (2018). *Flexible Imputation of Missing Data* (2nd ed.). CRC Press.",
+            "Groenwold, R.H.H., White, I.R., Donders, A.R.T., Carpenter, J.R., Altman, D.G., & Moons, K.G.M. (2012). Missing covariate data in clinical research: When and when not to use the missing-indicator method for analysis. *CMAJ*, 184(11), 1265–1269.",
+        ])
 
     # ── Train-Test Splitting ─────────────────────────────────────────────────
     with tabs[3]:
@@ -3403,6 +3415,11 @@ for final evaluation.
 **Disadvantages:** The performance estimate depends on which observations happen
 to land in the test set. With a small dataset, a different random split might give
 substantially different results.
+
+This app splits three ways. A **test set** is sealed first; the remaining rows are
+divided into a **training set**, which fits the models, and a **validation set**,
+used for tuning (when you ask for it) and, when cross-validation is off, for
+comparing models.
 """)
 
         section("Stratified Splitting")
@@ -3414,7 +3431,7 @@ ensures that each set mirrors the overall class distribution.
 This matters most when the minority class is small. If only 5% of observations
 are positive and you do an 80/20 split, a random split might put 3% positive in the
 test set and 7% in training, distorting both training dynamics and evaluation.
-Stratification guarantees 5% in both sets.
+Stratification keeps the share at about 5% in both sets.
 """)
 
         section("The Test Set Is Sacred")
@@ -3424,15 +3441,20 @@ not for feature selection, not for hyperparameter tuning, not for choosing betwe
 models. Any time the test set influences a decision, the final evaluation is
 optimistically biased — you've adapted your model to the test set's idiosyncrasies.
 
-This is why the app uses **cross-validation** on the training set for all
-model comparison and tuning, reserving the test set for final evaluation only.
+This is why the app compares models with **cross-validation** on the training rows
+(or on the validation set when cross-validation is off), and tunes them, when you ask,
+on the validation set. The test set stays sealed. It opens only for the models you mark for
+reporting, after the marks are logged, and nothing in the app picks a "best" model on it.
 """)
 
         app_connection(
-            "The <strong>Train & Compare</strong> page configures the train/test split: "
-            "split ratio, random seed, and stratification (automatic for classification). "
-            "The random seed is saved for reproducibility and can be varied in the "
-            "<strong>Sensitivity Analysis</strong> page to test stability."
+            "<strong>Upload &amp; Audit</strong> seals the test set before any other step: "
+            "15% of the rows by default, drawn with the session's seed and stratified where it "
+            "can be. <strong>Train &amp; Compare</strong> then divides the remaining rows into "
+            "training and validation sets (stratified for classification), and for a continuous "
+            "outcome can trim it before the split. The seed is saved with the session, and the "
+            "<strong>Sensitivity Analysis</strong> page redraws the split with other seeds to "
+            "test stability."
         )
 
         references([

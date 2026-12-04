@@ -358,3 +358,108 @@ def test_scaling_is_not_said_to_leave_every_linear_model_unchanged():
     text = MF()
     assert "Unlike linear models (where scaling only affects coefficient" not in text
     assert "It also changes the predictions of penalized linear models" in text
+
+
+# ── Preprocessing Theory ─────────────────────────────────────────────────────
+
+def PP() -> str:
+    return _chapter("render_preprocessing")
+
+
+def test_the_pipeline_steps_are_listed_in_the_order_they_are_built():
+    pipeline = _source("ml", "pipeline.py")
+    body = pipeline[pipeline.index("def build_preprocessing_pipeline"):]
+    order = [body.index(s) for s in ("('imputer'", "('power_transform'", "'outlier',",
+                                     "('scaler'", "('kmeans_features'", "('pca'")]
+    assert order == sorted(order)
+    text = PP()
+    assert "3. **Power transform** (optional)" in text
+    assert "4. **Outlier capping** (optional)" in text
+    assert "5. **Feature transformation** — Log, power, or PCA transforms" not in text
+
+
+def test_the_preprocess_modes_and_preference_are_named_as_on_screen():
+    page = _source("pages", "05_Preprocess.py")
+    assert "Smart Defaults (recommended)" in page and "Advanced (full control)" in page
+    text = PP()
+    assert "<strong>Smart Defaults</strong> (recommended)" in text
+    assert "<strong>Auto</strong> (smart defaults" not in text
+    # Balanced and Performance build the same pipelines; only High switches off.
+    assert 'if imode != "high":\n                    return notes' in page
+    assert "The app builds the same pipelines for both" in text
+    assert "Allows most transforms but limits complexity" not in text
+
+
+def test_rescaling_does_not_change_a_points_leverage():
+    rng = np.random.default_rng(3)
+    X = rng.normal(size=(40, 2))
+    X[0] = [8.0, -6.0]
+
+    def hat(M):
+        A = np.column_stack([np.ones(len(M)), M])
+        return np.diag(A @ np.linalg.pinv(A.T @ A) @ A.T)
+
+    med = np.median(X, axis=0)
+    iqr = np.subtract(*np.percentile(X, [75, 25], axis=0))
+    assert hat((X - med) / iqr) == pytest.approx(hat(X), rel=1e-9)
+    text = PP()
+    assert "it reduces the outlier's influence without altering the value" not in text
+    assert "keeps exactly the same leverage and influence after any rescaling" in text
+
+
+def test_the_preprocessing_chapter_lists_only_built_imputers_and_cappers():
+    text = PP()
+    titles = _section_titles()
+    assert "KNN Imputation" not in titles and "Constant Fill" in titles
+    assert "IQR-based clipping" not in text
+    assert "MAD capping" in text
+    pipeline = _source("ml", "pipeline.py")
+    assert "max_iter=10" in pipeline
+    assert "with up to 10 rounds" in text
+    assert "it produces one completed dataset, not several" in text
+    assert "This is the most principled approach under the MAR assumption" not in text
+
+
+def test_lda_predictions_do_not_change_when_a_feature_is_rescaled():
+    from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+    rng = np.random.default_rng(5)
+    X = rng.normal(size=(120, 3))
+    y = (X[:, 0] + 0.5 * X[:, 1] + rng.normal(size=120) > 0).astype(int)
+    p1 = LinearDiscriminantAnalysis().fit(X, y).predict_proba(X)
+    Xs = X * np.array([1.0, 250.0, 0.01])
+    p2 = LinearDiscriminantAnalysis().fit(Xs, y).predict_proba(Xs)
+    assert p2 == pytest.approx(p1, abs=1e-8)
+    text = PP()
+    assert "| Probabilistic | **Depends** |" not in text
+    assert "| Probabilistic | **No** |" in text
+
+
+def test_the_smart_default_scaling_callout_matches_the_recipe():
+    from ml.model_registry import get_registry
+    from ml.pipeline import scaling_from_recipe
+    reg = get_registry()
+    for key in ("ridge", "lasso", "lda", "knn_reg", "svc", "nn"):
+        assert scaling_from_recipe(key, reg)["applied"] == "standard", key
+    for key in ("rf", "glm", "huber", "gaussian_nb"):
+        assert scaling_from_recipe(key, reg)["applied"] is None, key
+    text = PP()
+    assert "no scaling for trees, and robust scaling when the EDA detected outliers" not in text
+    assert "Smart Defaults give standard scaling to every model that needs it" in text
+
+
+def test_the_split_text_describes_the_sealed_test_set():
+    from utils.test_lockbox import DEFAULT_TEST_FRACTION
+    assert DEFAULT_TEST_FRACTION == 0.15
+    text = PP()
+    assert "15% of the rows by default" in text
+    assert "It opens only for the models you mark for reporting" in text
+    assert "reserving the test set for final evaluation only" not in text
+
+
+def test_standard_scaling_is_described_with_scikit_learns_divisor():
+    from sklearn.preprocessing import StandardScaler
+    x = np.array([[1.0], [2.0], [4.0], [7.0]])
+    assert StandardScaler().fit(x).scale_[0] == pytest.approx(x.std(ddof=0))
+    text = PP()
+    assert "scikit-learn divides by n rather than n − 1 here" in text
+    assert "It assumes that the feature is approximately normal" not in text
