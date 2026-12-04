@@ -61,7 +61,7 @@ computes today.
 | `calibration_curve_reference.R` | `ml/calibration.py` bins, Brier, ECE, MCE, `c_statistic` | `tests/test_calibration_curve_matches_r.py` |
 | `decision_curve_reference.R` | `ml/calibration.py` `decision_curve_analysis` | `tests/test_calibration_curve_matches_r.py` |
 | `table_one_reference.R` | `ml/table_one.py` SMDs and the Fisher rule | `tests/test_table_one_smd_and_fisher_rule.py` (fix/table-one-smd-and-fisher-rule) |
-| `sample_sd_reference.R` | residual, seed-sensitivity, missingness and clustering SDs | `tests/test_standard_deviations_use_n_minus_1.py` (fix/standard-deviations-use-n-minus-1) |
+| `sample_sd_reference.R` | residual, seed-sensitivity, missingness and clustering SDs; the seed table's mean and range | `tests/test_standard_deviations_use_n_minus_1.py` (fix/standard-deviations-use-n-minus-1); mean and range: `tests/test_seed_sensitivity_summary_matches_r.py` |
 | `welch_reference.R` | `ml/stats_tests.py` Welch's t-test and ANOVA, Table 1 | `tests/test_the_t_test_is_welch.py`, `tests/test_the_anova_is_welch.py` (fix/the-t-test-is-welch) |
 | `residual_statistics_reference.R` | `ml/eval.py` residual summaries, quintile bias, stratified residuals | `tests/test_residual_statistics_match_r.py` |
 | `missingness_screen_reference.R` | `ml/eda_actions.py` `missingness_target_association`, its Benjamini-Hochberg | `tests/test_eda_diagnostics_match_r.py` |

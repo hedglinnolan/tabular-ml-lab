@@ -12,7 +12,9 @@
 # PYTHON PIN. tests/test_standard_deviations_use_n_minus_1.py on branch
 # fix/standard-deviations-use-n-minus-1 (tolerance 1e-12; the seed table is a
 # four-decimal string, compared exactly; the profile z-units are rounded to
-# three places by the app). main divides by n everywhere listed.
+# three places by the app). main divides by n everywhere listed. The seed
+# table's mean and range: tests/test_seed_sensitivity_summary_matches_r.py on
+# this branch.
 #
 # Run: Rscript --vanilla tests/r/sample_sd_reference.R
 
@@ -26,6 +28,11 @@ show("residual SD, divisor n (main)", sqrt(mean(((y - p) - mean(y - p))^2)))
 seeds <- c(1.00, 1.99, 2.23, 5.56)
 show("seed-sensitivity sd", sd(seeds))
 show("seed-sensitivity sd, 4 places", round(sd(seeds), 4))
+# The rest of the seed table, unchanged by any branch and pinned on
+# test/custom-statistics-have-r-references in
+# tests/test_seed_sensitivity_summary_matches_r.py:
+show("seed-sensitivity mean", mean(seeds))
+show("seed-sensitivity range", range(seeds))
 
 t <- c(10, 12, 9, 15, 11, 14, 8, 13, 16, 7, 12, 10)
 d <- mean(t[1:5]) - mean(t[6:12])
