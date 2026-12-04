@@ -823,7 +823,14 @@ elif test_type == "Categorical association (two categorical variables)":
                 contingency.values,
                 use_fisher=use_fisher
             )
-            
+            # Fisher's estimate is R's conditional MLE odds ratio; its 95% CI
+            # travels with it (`ml.stats_tests.fisher_conditional_or`).
+            _or_ci = None
+            if 'fisher' in str(test_name).lower():
+                from ml.stats_tests import fisher_conditional_or
+                _, _or_lo, _or_hi = fisher_conditional_or(contingency.values)
+                _or_ci = (_or_lo, _or_hi)
+
             st.session_state.hypothesis_test_results = {
                 'test_type': 'categorical_assoc',
                 'var1': var1,
@@ -831,7 +838,8 @@ elif test_type == "Categorical association (two categorical variables)":
                 'contingency': contingency.to_dict(),
                 'stat': stat,
                 'p': p,
-                'test_name': test_name
+                'test_name': test_name,
+                'or_ci': _or_ci,
             }
             log_methodology(step='Statistical Validation', action=test_name, details={
                 'var1': var1,
@@ -859,10 +867,16 @@ elif test_type == "Categorical association (two categorical variables)":
         contingency = pd.DataFrame(results['contingency'])
         st.write("**Contingency Table:**")
         table(contingency, key="contingency_table", width="stretch")
-        
+
+        _is_fisher = 'fisher' in str(results['test_name']).lower()
         col1, col2 = st.columns(2)
         with col1:
-            st.metric("Test Statistic", f"{results['stat']:.4f}")
+            st.metric("Odds ratio (conditional MLE)" if _is_fisher else "Test Statistic",
+                      f"{results['stat']:.4f}")
+            if _is_fisher and results.get('or_ci'):
+                _lo, _hi = results['or_ci']
+                st.caption(f"95% CI {_lo:.4f} to {_hi:.4f}. The conditional maximum-likelihood "
+                           "estimate, as R's fisher.test reports it; not the sample odds ratio.")
         with col2:
             st.metric("p-value", format_pvalue(results['p']))
         
@@ -881,8 +895,12 @@ elif test_type == "Categorical association (two categorical variables)":
             st.session_state['custom_table1_tests'].append({
                 'variable': f"{results['var1']} vs {results['var2']}",
                 'test': results['test_name'],
-                # Fisher's exact returns an odds ratio as its statistic, not χ²
-                'statistic': (f"OR = {results['stat']:.3f}" if 'fisher' in str(results['test_name']).lower()
+                # Fisher's exact reports an odds ratio, not χ²: R's conditional
+                # MLE, named as one, with its 95% CI.
+                'statistic': ((f"OR (conditional MLE) = {results['stat']:.3f}"
+                               + (f", 95% CI {results['or_ci'][0]:.3f}–{results['or_ci'][1]:.3f}"
+                                  if results.get('or_ci') else ""))
+                              if 'fisher' in str(results['test_name']).lower()
                               else f"χ² = {results['stat']:.3f}"),
                 'p_value': results['p'],
                 'note': 'Categorical association'
@@ -902,7 +920,9 @@ elif test_type == "Categorical association (two categorical variables)":
         # LLM interpretation for chi-squared
         from utils.llm_ui import build_llm_context, render_interpretation_with_llm_button, gather_session_context
         _bg_chi = gather_session_context()
-        _chi_summary = (f"test={results['test_name']}; chi2={results['stat']:.4f}; p={results['p']:.3e}; "
+        _stat_label = ("odds_ratio_conditional_mle" if 'fisher' in str(results['test_name']).lower()
+                       else "chi2")
+        _chi_summary = (f"test={results['test_name']}; {_stat_label}={results['stat']:.4f}; p={results['p']:.3e}; "
                         f"df={results.get('dof', '?')}; cramers_v={results.get('cramers_v', 'N/A')}; "
                         f"min_expected_count={results.get('min_expected', 'N/A')}")
         ctx_chi = build_llm_context(
