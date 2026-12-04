@@ -2301,7 +2301,16 @@ with col_meta2:
 
 st.markdown("---")
 
-all_model_names = list(trained_models.keys()) if trained_models else []
+# K7 (D14): the models marked for the paper, the only ones the test set was
+# opened for. Offering every trained model let an unmarked one be named the
+# manuscript-primary model below, with no test result behind it.
+all_model_names = list(model_results.keys()) if model_results else []
+if isinstance(st.session_state.get("report_model_selection"), list):
+    _kept = [m for m in st.session_state["report_model_selection"] if m in all_model_names]
+    if _kept:
+        st.session_state["report_model_selection"] = _kept
+    else:
+        st.session_state.pop("report_model_selection", None)
 if all_model_names:
     selected_for_report = st.multiselect(
         "Models to include in report",
@@ -2309,7 +2318,8 @@ if all_model_names:
         default=all_model_names,
         format_func=_export_model_label,
         key="report_model_selection",
-        help="Select which models' results to include in the methods/results section.",
+        help=("The models marked for the paper on Train & Compare. Select which of "
+              "their results to include in the methods/results section."),
     )
 else:
     selected_for_report = []

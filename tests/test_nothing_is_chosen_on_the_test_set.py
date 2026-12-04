@@ -155,6 +155,15 @@ def test_report_export_ranks_no_model_on_its_test_metrics():
         assert stale not in src, stale
 
 
+def test_only_marked_models_can_be_reported_or_named_primary():
+    """The report's model list, and so the manuscript-primary choices, came from
+    every trained model; an unmarked one could be named primary."""
+    src = _page10()
+    assert "all_model_names = list(model_results.keys()) if model_results else []" in src
+    assert "all_model_names = list(trained_models.keys())" not in src
+    assert 'primary_options = [' in src and '+ selected_for_report' in src
+
+
 def test_the_export_context_says_nothing_was_chosen_on_the_test_set():
     src = _page10()
     assert "'selected_on_holdout': False" in src

@@ -485,7 +485,13 @@ def _clean_for_manuscript(text: str) -> str:
         display_remainder = display[len(key):] if display.lower().startswith(key.lower()) else ""
 
         def _replace_model_key(match: re.Match[str]) -> str:
-            if display_remainder and text[match.end():].lower().startswith(display_remainder.lower()):
+            after = text[match.end():]
+            if display_remainder and after.lower().startswith(display_remainder.lower()):
+                return match.group(0)
+            # Already qualified in the text's own words: "GLM (OLS)", the name
+            # Train & Compare gives the regression GLM, must not become
+            # "GLM (OLS/Logistic) (OLS)".
+            if display_remainder.startswith(" (") and after.startswith(" ("):
                 return match.group(0)
             return display
 

@@ -62,6 +62,46 @@ def _f1_name() -> str:
     return f1_display_name()
 
 
+#: Shown in place of the binary-only columns for an outcome with three or more
+#: classes, where calibration slope and calibration-in-the-large are not
+#: defined and labels come from the most probable class, not a 0.5 cut-off.
+BINARY_ONLY = ("Calibration slope", "CITL")
+
+
+def _class_names(classes: Sequence[Any]) -> List[str]:
+    """The outcome's own class names for encoded labels (0, 1, 2 -> low, medium, high)."""
+    enc = st.session_state.get("target_label_encoder")
+    try:
+        if enc is not None and hasattr(enc, "inverse_transform"):
+            return [str(c) for c in enc.inverse_transform(np.asarray(classes))]
+    except Exception:
+        pass
+    return [str(c) for c in classes]
+
+
+def n_outcome_classes() -> int:
+    """How many classes the outcome has (0 when it is not known)."""
+    classes = st.session_state.get("f1_classes")
+    return len(classes) if classes else 0
+
+
+def is_multiclass(task_type: str) -> bool:
+    return task_type == "classification" and n_outcome_classes() > 2
+
+
+def classification_caption(rows_label: str, n_classes: int) -> str:
+    """How the classification numbers are read, for two classes or more."""
+    if n_classes > 2:
+        return (f"With {n_classes} classes, AUC is the average over the classes of each "
+                f"class's AUC against all the others, and {_f1_name()} and accuracy give "
+                f"each row the class with the highest predicted probability. Calibration "
+                f"slope and calibration-in-the-large are defined for a two-class outcome "
+                f"only, so they are not shown.")
+    return (f"Calibration slope and calibration-in-the-large are read on the pooled "
+            f"{rows_label}; {_f1_name()} and accuracy count a row as positive when its "
+            f"predicted probability is at least 0.5.")
+
+
 # ── validity: computed at training time ─────────────────────────────────────
 
 def compute_validity(model_name: str, results: Dict[str, Any], task_type: str, use_cv: bool,
@@ -189,6 +229,8 @@ def _performance_table(order: List[Dict[str, Any]], task_type: str, basis: up.Ba
                                  f"{up.fmt_metric(primary, r['fold_max'])}"
                                  if r.get("fold_min") is not None else "—")
         for m in up.SECONDARY[task_type]:
+            if m in BINARY_ONLY and is_multiclass(task_type):
+                continue
             # The 0.5 threshold of F1 and accuracy is stated in the caption
             # under the table, which keeps the headers short enough to read.
             row[up.metric_label(m, _f1_name())] = up.fmt_metric(m, (r.get("secondary") or {}).get(m))
@@ -267,9 +309,7 @@ def _render_performance(mr: Dict[str, Any], task_type: str, basis: up.Basis,
                        file_name="performance_on_unseen_rows.tsv", mime="text/tab-separated-values",
                        key="perf_unseen_tsv")
     if task_type == "classification":
-        st.caption(f"Calibration slope and calibration-in-the-large are read on the pooled "
-                   f"{basis.rows}; {_f1_name()} and accuracy count a row as positive when its "
-                   f"predicted probability is at least 0.5.")
+        st.caption(classification_caption(basis.rows, n_outcome_classes()))
 
     from ml.model_coach import compose_coach_summary
     best_line = dict(compose_coach_summary(task_type, basis.label, order, best, {}, {},
@@ -701,6 +741,12 @@ def _test_table(mr: Dict[str, Any], opened: List[str], task_type: str) -> pd.Dat
             row["RMSE [95% CI]"] = _ci(b, "RMSE", met.get("RMSE"), "RMSE")
             row["MAE [95% CI]"] = _ci(b, "MAE", met.get("MAE"), "MAE")
             row["R² [95% CI]"] = _ci(b, "R2", met.get("R2"), "R2")
+        elif is_multiclass(task_type):
+            # No calibration pair and no 0.5 cut-off with three or more
+            # classes (`classification_caption`); the AUC has no interval.
+            row["AUC"] = up.fmt_metric("AUC", met.get("ROC-AUC"))
+            row[f"{_f1_name()} [95% CI]"] = _ci(b, "F1", met.get("F1"), "F1")
+            row["Accuracy [95% CI]"] = _ci(b, "Accuracy", met.get("Accuracy"), "Accuracy")
         else:
             row["AUC [95% CI]"] = _ci(b, "AUC", met.get("ROC-AUC"), "AUC")
             fit = {"slope": None, "citl": None}
@@ -781,6 +827,9 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
                f"models only; nothing above this section used it. Intervals are 95% BCa "
                f"bootstrap intervals over 1,000 resamples of those rows.")
     table(_test_table(mr, opened, task_type), key="test_metrics_marked")
+    if is_multiclass(task_type):
+        st.caption(classification_caption("test rows", n_outcome_classes())
+                   + " The AUC has no bootstrap interval here.")
 
     bl = st.session_state.get("baseline_results")
     c1, c2 = st.columns(2)
@@ -832,9 +881,12 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
                 st.plotly_chart(fig, width="stretch", key="test_cal_plot")
                 st.caption(f"Brier score {cal[pick].brier_score:.4f}; slope and "
                            f"calibration-in-the-large are in the table above.")
+            elif is_multiclass(task_type):
+                st.caption(f"The outcome has {n_outcome_classes()} classes. The calibration "
+                           f"curve is drawn for a two-class outcome only.")
             else:
-                st.caption("No marked model gives probabilities for two classes, so there is no "
-                           "calibration curve.")
+                st.caption("No marked model gives probabilities, so there is no calibration "
+                           "curve.")
 
 
 # ── 6. per-model details ─────────────────────────────────────────────────────
@@ -990,15 +1042,20 @@ def _render_details(mr: Dict[str, Any], task_type: str, basis: up.Basis, data_co
                           if proba is not None and np.asarray(proba).shape[1] == len(classes)
                           else pred)
                 cm = confusion_matrix(y, labels, labels=classes)
+                shown = _class_names(classes)
                 fig = px.imshow(cm, text_auto=True, aspect="auto", color_continuous_scale="Blues",
-                                labels=dict(x="Predicted", y="Actual"),
-                                x=[str(c) for c in classes], y=[str(c) for c in classes],
-                                title=f"Confusion matrix at a {CLASSIFICATION_THRESHOLD} threshold")
+                                labels=dict(x="Predicted", y="Actual"), x=shown, y=shown,
+                                title=(f"Confusion matrix at a {CLASSIFICATION_THRESHOLD} threshold"
+                                       if len(classes) == 2 else
+                                       "Confusion matrix, each row given its most probable class"))
                 fig.update_xaxes(type="category")
                 fig.update_yaxes(type="category")
                 fig.update_layout(height=320)
                 st.plotly_chart(fig, width="stretch", key=f"diag_cm_{name}")
-                nar = narrative_confusion_matrix(analyze_confusion_matrix(y, labels), model_name=name)
+                nar = narrative_confusion_matrix(
+                    analyze_confusion_matrix(np.asarray(_class_names(y)),
+                                             np.asarray(_class_names(labels))),
+                    model_name=model_label(name, task_type))
                 if nar:
                     st.markdown(f"**Summary:** {nar}")
 
