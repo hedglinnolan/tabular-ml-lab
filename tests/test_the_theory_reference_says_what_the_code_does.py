@@ -719,3 +719,31 @@ def test_the_export_callouts_list_what_is_exported():
             "models, and session state into a") not in text
     assert "a manifest that records software versions, seeds and a hash of the data" in text
     assert "rebuilds Table 1 from the analysis cohort" in ST()
+
+
+# ── utils/theory_demos.py ────────────────────────────────────────────────────
+
+def DEMO_TEXT() -> str:
+    return _corpus(DEMOS)
+
+
+def test_the_demos_teach_the_same_statistics_as_the_page():
+    text = DEMO_TEXT()
+    assert "More samples → smoother distribution → narrower CI." not in text
+    assert "but not a narrower interval" in text
+    assert "More folds → less variation per fold" not in text
+    assert "so the fold scores vary more" in text
+    assert "Below the diagonal = overconfident. Above = underconfident." not in text
+    assert "Below the diagonal = predicted risks too high; above = too low." in text
+    assert "ECE > 0.05 warrants recalibration" not in text
+    assert "Median imputation amplifies this." not in text
+    assert "Robust methods (Huber, RANSAC) resist this." not in text
+    assert "R² > 0.95 on tabular data is a red flag" not in text
+    assert "all distances converge — the histogram narrows" not in text
+    assert "% of variance)." not in text
+
+
+def test_the_demo_seed_labels_are_the_sensitivity_pages():
+    src = DEMOS.read_text(encoding="utf-8")
+    assert ('"Highly robust" if cv_pct < 2 else "Moderately robust" if cv_pct < 5 '
+            'else "Some instability" if cv_pct < 10 else "Unstable"') in src
