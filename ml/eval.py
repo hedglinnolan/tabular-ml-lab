@@ -99,6 +99,17 @@ def calculate_regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict
 METRIC_DISPLAY_NAMES = {"PR-AUC": "Average precision (PR-AUC)"}
 
 
+def metric_display_names() -> dict:
+    """`METRIC_DISPLAY_NAMES`, each naming the event of a two-class outcome.
+
+    Average precision is read for one class, so its label says which:
+    "Average precision (PR-AUC) (event: obese)". `ml.event_class.with_event`
+    leaves a label alone when no two-class event is on record.
+    """
+    from ml.event_class import with_event
+    return {k: with_event(v) for k, v in METRIC_DISPLAY_NAMES.items()}
+
+
 def _proba_classes(y_true, y_proba, classes=None):
     """The class labels the probability columns stand for, or None if unknown.
 
@@ -131,23 +142,21 @@ def _proba_classes(y_true, y_proba, classes=None):
 # negative class's F1 by its share of the rows, so with a 90/10 split it is
 # mostly the majority class's score and not the number a reader means by F1.
 #
-# The positive class is the label that sorts LAST. That is the rule the rest
-# of the app already follows: `ml/splits.py` encodes a text outcome with
-# LabelEncoder, which sorts, so class 1 is `classes[-1]`; and every
-# `predict_proba(...)[:, 1]` reads the column of the larger label because
-# scikit-learn sorts `classes_`. Classic has no control for naming the event
-# (`ml/binary_text.apply_positive_class` is reached only from TurboTab), so
-# for a text outcome that rule is an alphabetical choice — 'control' over
-# 'case' — and `f1_label` says so rather than present it as the event.
+# The positive class is the EVENT the researcher named on Upload & Audit
+# (`ml.event_class`). `ml/splits.py` encodes a two-class outcome with the event
+# as 1 and the other class as 0, so class 1 (`classes[-1]` of the codes) and
+# every `predict_proba(...)[:, 1]` are the event, whatever the labels are
+# called or how they sort.
 #
 # The metrics dicts keep the key 'F1'; what the user reads is `f1_label`,
-# recorded per session by Train & Compare under F1_LABEL_KEY.
+# "F1 (event: obese)", recorded per session by Train & Compare under
+# F1_LABEL_KEY.
 MACRO_F1_LABEL = "Macro F1"
 F1_LABEL_KEY = "f1_label"
 
 
 def positive_class_of(labels) -> Any:
-    """The positive class of a binary outcome: the label that sorts last."""
+    """The positive class of an encoded binary outcome: code 1, the event."""
     return np.unique(np.asarray(labels))[-1]
 
 
@@ -171,31 +180,20 @@ def f1_metric(y_true, y_pred, classes=None) -> float:
 def f1_label(classes, positive_name: Optional[str] = None,
              target: Optional[str] = None,
              assigned_by: Optional[str] = None) -> str:
-    """`F1 (positive class: diabetes = 1)` for two classes, `Macro F1` for more.
+    """`F1 (event: obese)` for two classes, `Macro F1` for more.
 
-    `positive_name` is what to call the positive class when the encoded value
-    is not its name (a text outcome encoded 0/1); default: the label itself.
-    `target` names the outcome so the label reads as an event. `assigned_by`
-    is the split's record of how the classes were encoded; when it says
-    alphabetical, the label says the positive class was chosen alphabetically,
-    because nothing in Classic lets the user name the event. Two numeric codes
-    other than 0/1 say the larger value was taken.
+    `positive_name` is the event's own label when the encoded value is not its
+    name (the split encodes the event as 1); default: the label itself.
+    `target` and `assigned_by` are accepted for older callers: the event is
+    named at upload now (`ml.event_class`), so how it was chosen is in the
+    decision log, not in every metric's name.
     """
+    del target, assigned_by
     cls = np.unique(np.asarray(classes))
     if len(cls) > 2:
         return MACRO_F1_LABEL
     name = positive_name if positive_name is not None else cls[-1]
-    event = f"{target} = {name}" if target else f"{name}"
-    basis = ""
-    if assigned_by and "alphabetical" in str(assigned_by).lower():
-        basis = ", chosen alphabetically"
-    elif positive_name is None:
-        values = cls.tolist()
-        if all(isinstance(v, str) for v in values):
-            basis = ", chosen alphabetically"
-        elif not {0, 1}.issuperset(values):
-            basis = ", the larger value"
-    return f"F1 (positive class: {event}{basis})"
+    return f"F1 (event: {name})"
 
 
 def f1_display_name(default: str = "F1") -> str:

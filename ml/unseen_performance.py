@@ -124,7 +124,10 @@ def fmt_metric(metric: str, value: Optional[float]) -> str:
 
 
 def metric_label(metric: str, f1_name: str = "F1") -> str:
-    return {"R2": "R²", "F1": f1_name, "CITL": "Calibration-in-the-large"}.get(metric, metric)
+    # Calibration-in-the-large changes sign with the event, so it names it.
+    from ml.event_class import with_event
+    return {"R2": "R²", "F1": f1_name,
+            "CITL": with_event("Calibration-in-the-large")}.get(metric, metric)
 
 
 # ── the table ────────────────────────────────────────────────────────────────

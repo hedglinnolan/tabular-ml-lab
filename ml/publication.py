@@ -1657,7 +1657,8 @@ def generate_methods_section(
 
     # Performance evaluation
     sections.append("\n\n### Performance Evaluation\n")
-    from ml.eval import METRIC_DISPLAY_NAMES as _METRIC_NAMES
+    from ml.eval import metric_display_names as _metric_display_names
+    _METRIC_NAMES = _metric_display_names()
     sections.append(
         f"Model performance was evaluated on the workflow's held-out data using "
         f"{', '.join(_METRIC_NAMES.get(m, m) for m in metrics_used)}. "

@@ -592,6 +592,9 @@ if st.button("Prepare Splits", type="primary"):
             target_trim_enabled=bool(getattr(split_config, "target_trim_enabled", False)),
             target_trim_lower=float(getattr(split_config, "target_trim_lower", 0.0)),
             target_trim_upper=float(getattr(split_config, "target_trim_upper", 1.0)),
+            # The event the researcher named on Upload & Audit; the split
+            # encodes it as class 1 (`ml.event_class`).
+            event_class=getattr(data_config, "event_class", None),
         )
 
         # The engine decides which branch applies; the page only reports it.
@@ -619,19 +622,22 @@ if st.button("Prepare Splits", type="primary"):
         else:
             st.session_state.pop("target_label_encoder", None)
 
-        # T0-BUILD-006. Which level is the event was decided by the alphabet and
-        # was never rendered, offered or recorded anywhere. The engine now states
+        # T0-BUILD-006. Which level is the event: named on Upload & Audit for a
+        # two-class outcome and encoded as class 1 by the engine, which states
         # it in `notes` (surfaced above) and hands back the mapping; the record
         # keeps it so the Methods section can name the class its metrics are about.
         if _split.class_encoding:
             st.session_state["target_class_encoding"] = _split.class_encoding
             if task_type_final == 'classification':
+                _enc = _split.class_encoding
                 log_methodology(
                     step='Model Training',
                     action=(
-                        f"Outcome levels encoded alphabetically; "
-                        f"{_split.class_encoding.get('positive_class')!r} is class 1 "
-                        f"(the event every classification metric describes)"
+                        f"{_enc.get('positive_class')!r} is the event, class 1, that "
+                        f"every classification metric describes ({_enc.get('assigned_by')})"
+                        if len(_enc.get('classes') or []) == 2 else
+                        "Outcome levels encoded alphabetically; macro F1 averages "
+                        "over every class"
                     ),
                     details=_split.class_encoding,
                 )
@@ -639,10 +645,8 @@ if st.button("Prepare Splits", type="primary"):
             st.session_state.pop("target_class_encoding", None)
 
         # What "F1" means for this outcome, named once for every surface that
-        # prints it (`ml.eval.f1_label`): the positive class's F1 for two
-        # classes, macro F1 for more. The positive class is the encoded label
-        # that sorts last; a text outcome is named by its original level, and
-        # the label says when that level was chosen alphabetically.
+        # prints it (`ml.eval.f1_label`): the event's F1 for two classes,
+        # "F1 (event: obese)", and macro F1 for more.
         from ml.eval import F1_LABEL_KEY as _F1_LABEL_KEY, f1_label as _f1_label
         if task_type_final == 'classification':
             _f1_classes_all = np.unique(np.concatenate(

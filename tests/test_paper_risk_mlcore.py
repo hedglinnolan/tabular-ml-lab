@@ -213,20 +213,31 @@ class TestT0Build006TheEventClassIsDisclosed:
         return make_split(self._clinical(), ["age", "bmi"], "outcome",
                           "classification", SplitSpec(random_state=0))
 
+    def _chosen(self):
+        from ml.splits import SplitSpec, make_split
+        return make_split(self._clinical(), ["age", "bmi"], "outcome",
+                          "classification",
+                          SplitSpec(random_state=0, event_class="stable"))
+
     def test_the_mapping_is_recorded(self):
-        split = self._split()
+        split = self._chosen()
         assert split.class_encoding is not None
         assert split.class_encoding["positive_class"] == "stable", (
-            "LabelEncoder sorts, so 'stable' is class 1 — if that changed, every "
-            "published metric moved with it")
+            "the event named at upload is class 1; if that changed, every "
+            "metric moved with it")
         assert split.class_encoding["encoding"] == {"improved": 0, "stable": 1}
+        assert split.class_encoding["assigned_by"] == "chosen at upload"
 
     def test_the_mapping_is_disclosed_in_the_notes_the_page_renders(self):
-        split = self._split()
+        split = self._chosen()
         joined = " ".join(split.notes)
-        assert "'stable' is class 1" in joined or '"stable" is class 1' in joined, (
+        assert "'stable' is the event (class 1)" in joined, (
             f"the event class is not stated anywhere the page can show it: {joined}")
-        assert "alphabetical" in joined
+        assert "chosen at upload" in joined
+        # With no choice the suggestion is named, and so is the reason for it.
+        suggested = " ".join(self._split().notes)
+        assert "is the event (class 1)" in suggested
+        assert "less frequent" in suggested or "equally frequent" in suggested
 
     def test_the_page_records_the_encoding(self):
         assert "class_encoding" in PAGE_06, (

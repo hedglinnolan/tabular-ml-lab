@@ -97,6 +97,13 @@ def classification_caption(rows_label: str, n_classes: int) -> str:
                 f"each row the class with the highest predicted probability. Calibration "
                 f"slope and calibration-in-the-large are defined for a two-class outcome "
                 f"only, so they are not shown.")
+    from ml.event_class import recorded_event
+    event = recorded_event()
+    if event:
+        return (f"The event is {event}. Calibration slope and calibration-in-the-large "
+                f"are read for it on the pooled {rows_label}; {_f1_name()} and accuracy "
+                f"count a row as {event} when its predicted probability of {event} is "
+                f"at least 0.5.")
     return (f"Calibration slope and calibration-in-the-large are read on the pooled "
             f"{rows_label}; {_f1_name()} and accuracy count a row as positive when its "
             f"predicted probability is at least 0.5.")
@@ -770,7 +777,9 @@ def _test_table(mr: Dict[str, Any], opened: List[str], task_type: str) -> pd.Dat
                 if not why:
                     fit = mv.calibration_fit(yb, pb)
             row["Calibration slope"] = up.fmt_metric("Calibration slope", fit.get("slope"))
-            row["Calibration-in-the-large"] = up.fmt_metric("CITL", fit.get("citl"))
+            # It changes sign when the other class is the event, so it names it.
+            from ml.event_class import with_event as _with_event
+            row[_with_event("Calibration-in-the-large")] = up.fmt_metric("CITL", fit.get("citl"))
             row[f"{_f1_name()} at 0.5 [95% CI]"] = _ci(b, "F1", met.get("F1"), "F1")
             row["Accuracy at 0.5 [95% CI]"] = _ci(b, "Accuracy", met.get("Accuracy"), "Accuracy")
         scoring = mr[m].get("test_scoring")
@@ -872,7 +881,8 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
             st.caption("Baselines could not be computed: "
                        + (st.session_state.get("_baseline_error") or "no baseline result."))
     with c2:
-        st.markdown("**Calibration on the test set**")
+        from ml.event_class import with_event as _with_event
+        st.markdown(f"**{_with_event('Calibration on the test set') if task_type != 'regression' else 'Calibration on the test set'}**")
         cal = st.session_state.get("calibration_results") or {}
         if task_type == "regression":
             rows = [{"Model": model_label(m, task_type),
@@ -1048,9 +1058,12 @@ def _render_details(mr: Dict[str, Any], task_type: str, basis: up.Basis, data_co
                         # PR-AUC (`ml.eval.METRIC_DISPLAY_NAMES`), not the
                         # trapezoidal area under this curve.
                         from sklearn.metrics import average_precision_score
+                        from ml.event_class import recorded_event as _recorded_event
+                        _ev = _recorded_event()
                         fig = px.area(x=rec, y=prec, labels=dict(x="Recall", y="Precision"),
-                                      title=f"Precision–recall curve, pooled (average precision = "
-                                            f"{average_precision_score(yb, pos):.3f})")
+                                      title=(f"Precision–recall curve{f' (event: {_ev})' if _ev else ''}, "
+                                             f"pooled (average precision = "
+                                             f"{average_precision_score(yb, pos):.3f})"))
                         fig.add_shape(type="line", x0=0, x1=1, y0=yb.mean(), y1=yb.mean(),
                                       line=dict(dash="dash", color="gray"))
                         fig.update_layout(template="plotly_white", height=320)

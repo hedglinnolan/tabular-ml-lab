@@ -66,6 +66,10 @@ class DataConfig:
     feature_cols: List[str] = field(default_factory=list)
     datetime_col: Optional[str] = None  # For time-series splits
     task_type: Optional[str] = None  # 'regression' or 'classification' (DEPRECATED: use task_type_detection.final)
+    # The event class of a two-class outcome, named on Upload & Audit
+    # (`ml.event_class.canon` form); saved with the session as part of this
+    # dataclass. None for any other outcome.
+    event_class: Optional[str] = None
 
 
 @dataclass
