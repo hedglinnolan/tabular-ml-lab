@@ -510,7 +510,7 @@ def build_llm_context(
 
     `cohort_phrase` is the study's sample size: the analysis cohort and its
     partition (`session_cohort_phrase`). `sample_size` is only the number of
-    rows behind this one result, and is labelled as such.
+    rows behind this one result, and is labeled as such.
     """
     parts = []
 

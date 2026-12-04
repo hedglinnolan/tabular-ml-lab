@@ -65,9 +65,9 @@ def test_table_one_uses_welchs_test_and_names_it():
     assert meta["raw_p_values"]["value"] == pytest.approx(R_WELCH["p"], rel=1e-9)
 
 
-#: R 4.6.0's wilcox.test(x, y) on the vectors above, printed by Rscript --vanilla
-#: on 2026-12-04: "Wilcoxon rank sum exact test" (the data have ties, so the
-#: exact distribution is conditional on them).
+#: R 4.6.0's wilcox.test(x, y) on the vectors above, printed by
+#: tests/r/welch_reference.R: "Wilcoxon rank sum exact test" (the data have
+#: ties, so the exact distribution is conditional on them).
 R_RANK_SUM = {"W": 118.0, "p": 0.085590432764107}
 
 

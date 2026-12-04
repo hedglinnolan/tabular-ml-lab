@@ -374,8 +374,9 @@ def test_pinning_threads_does_not_move_a_single_prediction(key):
 
 def test_cross_validation_returns_the_scores_it_returned_before_the_pin():
     """End to end through `perform_cross_validation` on the composite pages/06
-    builds, against the reference the function computed on main: the same folds,
-    the same estimator, no pin, run serially. Equality is exact."""
+    builds, against the reference the function computes without it: the same
+    folds, the same estimator, no pin, run serially. Equality is exact. The
+    regression folds are scored by RMSE (fix/cv-scores-name-their-metric)."""
     pytest.importorskip("lightgbm")
     X, y = _frame(n=400, p=6)
     composite = make_cv_pipeline(StandardScaler(), _lgbm())
@@ -383,7 +384,7 @@ def test_cross_validation_returns_the_scores_it_returned_before_the_pin():
     reference = cross_val_score(
         clone(composite), X, y,
         cv=KFold(n_splits=5, shuffle=True, random_state=42),
-        scoring='neg_mean_squared_error', n_jobs=1,
+        scoring='neg_root_mean_squared_error', n_jobs=1,
     )
     result = perform_cross_validation(composite, X, y, cv_folds=5,
                                       task_type='regression')

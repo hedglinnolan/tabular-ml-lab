@@ -4,10 +4,13 @@
 #
 # WHAT IT CHECKS. t, Welch-Satterthwaite df and two-sided p; Welch's F, its two
 # df and p. Student's t and the classic ANOVA are printed for contrast: main
-# still runs those.
+# still runs those. The rank-sum test on the same two groups is printed too:
+# two_sample_location_test's non-parametric branch, R 4.6.0's wilcox.test
+# (exact, conditional on the ties in these data).
 #
 # R DEFINITION. Base R stats::t.test (default var.equal = FALSE, Welch) and
-# stats::oneway.test(var.equal = FALSE) (Welch 1951).
+# stats::oneway.test(var.equal = FALSE) (Welch 1951); stats::wilcox.test with
+# its defaults (exact = NULL, correct = TRUE).
 #
 # PYTHON PIN. tests/test_the_t_test_is_welch.py and tests/test_the_anova_is_welch.py
 # on branch fix/the-t-test-is-welch (t, F, df at 1e-9 absolute; p at 1e-9
@@ -25,6 +28,8 @@ w <- t.test(x, y)
 show("Welch t, df, p", c(w$statistic, w$parameter, w$p.value))
 s <- t.test(x, y, var.equal = TRUE)
 show("Student t, df, p (main)", c(s$statistic, s$parameter, s$p.value))
+r <- wilcox.test(x, y)
+show("rank-sum W, p", c(r$statistic, r$p.value))
 
 g1 <- c(5.1, 4.9, 5.3, 5.0, 5.2, 4.8, 5.1, 5.0)
 g2 <- c(6.5, 3.2, 8.9, 4.4, 7.7, 2.9, 9.4, 5.8, 6.1, 3.7, 8.2, 4.9, 7.3, 5.5, 6.8)
