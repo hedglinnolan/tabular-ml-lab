@@ -65,7 +65,8 @@ def default_event(values: Iterable[Any]) -> Tuple[Optional[str], str]:
     lower = {u.lower(): u for u in uniq}
     for pos, neg in CONVENTIONAL_EVENTS:
         if set(lower) == {pos, neg}:
-            return lower[pos], f"{lower[pos]} of {lower[pos]}/{lower[neg]}"
+            return lower[pos], (f"{lower[pos]} is the usual code for the event in a "
+                                f"{lower[pos]}/{lower[neg]} outcome")
     counts = s.value_counts()
     a, b = uniq
     if counts[a] != counts[b]:

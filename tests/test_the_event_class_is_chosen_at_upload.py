@@ -41,7 +41,9 @@ def clean():
     (["yes", "no", "no"], "yes"), (["No", "Yes", "Yes"], "Yes"),
 ])
 def test_a_conventional_outcome_proposes_its_event(values, event):
-    assert default_event(values)[0] == event
+    proposed, why = default_event(values)
+    assert proposed == event
+    assert why.startswith(f"{event} is the usual code for the event")
 
 
 def test_otherwise_the_rarer_class_is_proposed_whatever_it_is_called():

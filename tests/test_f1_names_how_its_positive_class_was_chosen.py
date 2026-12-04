@@ -4,7 +4,8 @@ The event of a two-class outcome is named on Upload & Audit (`ml.event_class`)
 and encoded as class 1 by `ml/splits.py`, so the label reads
 "F1 (event: case)" and the split's `class_encoding` records how that class was
 set: "chosen at upload", or the suggestion it took ("the less frequent
-class", "1 of 1/0"). It used to be the level that sorted last, which made
+class", "1 is the usual code for the event in a 1/0 outcome"). It used to be
+the level that sorted last, which made
 "control" the event of case/control, and the label had to admit it.
 """
 import os
