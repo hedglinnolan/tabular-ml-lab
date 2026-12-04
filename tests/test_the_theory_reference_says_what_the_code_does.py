@@ -637,11 +637,11 @@ def test_table_one_rules_are_described_as_coded():
 
 
 def test_the_shapiro_wilk_cap_and_the_pretest_caveat_are_stated():
-    src = _source("ml", "stats_tests.py")
-    body = src[src.index("def normality_check"):src.index("def friedman_test")]
-    assert "n = min(5000, len(x))" in body and "rng.choice(x, size=n, replace=False)" in body
+    from ml.stats_tests import SHAPIRO_WILK_MAX_N
+    assert SHAPIRO_WILK_MAX_N == 5000
     text = ST()
-    assert "above 5,000 values it tests a random sample of 5,000" in text
+    assert "above 5,000 values it tests a random sample of 5,000" not in text
+    assert "Shapiro-Wilk up to 5,000 values and D'Agostino-Pearson above 5,000" in text
     assert "[Rochon et al., 2012]" in text
 
 

@@ -1458,7 +1458,10 @@ def normality_residuals(
     lm = LinearRegression().fit(X, y)
     res = (y - lm.predict(X)).ravel()
     osq, osr = stats.probplot(res, dist='norm')
-    stats_dict["shapiro_stat"], stats_dict["shapiro_p"] = stats.shapiro(res[:min(5000, len(res))])
+    # The app's one normality rule (`ml.stats_tests.normality_check`): this
+    # tested the FIRST 5,000 residuals with Shapiro–Wilk.
+    stats_dict["shapiro_stat"], stats_dict["shapiro_p"], _norm_name = normality_check(res)
+    stats_dict["normality_test"] = _norm_name
 
     slope, inter = np.polyfit(osq[0], osq[1], 1)
     fig = go.Figure()
@@ -1467,7 +1470,7 @@ def normality_residuals(
     fig.update_layout(title='Q–Q plot of residuals', xaxis_title='Theoretical', yaxis_title='Sample')
     figures.append(('plotly', fig))
 
-    findings.append(f"Shapiro–Wilk p={stats_dict['shapiro_p']:.4f}.")
+    findings.append(f"{_norm_name} p={stats_dict['shapiro_p']:.4f}.")
     if stats_dict['shapiro_p'] < 0.05:
         warnings.append("Residuals deviate from normality (p < 0.05); inference may be affected.")
     return {'findings': findings, 'warnings': warnings, 'figures': figures, 'stats': stats_dict}

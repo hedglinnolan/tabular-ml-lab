@@ -4620,7 +4620,8 @@ magnitude than Spearman's, so the two are not on the same scale.
 Group comparison tests determine whether the distribution of a numeric variable
 differs between groups. The choice between parametric and non-parametric tests
 depends on whether the normality assumption holds. The Hypothesis Testing page
-pre-sets the choice from a Shapiro-Wilk test in each group, and you can override it.
+pre-sets the choice from a normality test in each group (Shapiro-Wilk, or
+D'Agostino-Pearson above 5,000 values), and you can override it.
 """)
 
         section("Two-Sample Comparisons")
@@ -4792,7 +4793,8 @@ counts as a large association.
 Normality tests evaluate whether a variable's distribution is consistent with
 a Gaussian distribution. They are often used to decide whether parametric tests
 (which assume normality) are appropriate, and this app does that: Table 1 and the
-Hypothesis Testing page pre-set their choice of test from Shapiro-Wilk. The practice
+Hypothesis Testing page pre-set their choice of test from one rule: Shapiro-Wilk up to
+5,000 values, D'Agostino-Pearson above 5,000, on every value. The practice
 has known costs. The pretest misses real departures in small samples and flags
 trivial ones in large samples, and choosing the test from the same data changes the
 error rates of the test that follows. {cite("Rochon et al., 2012")}
@@ -4828,8 +4830,11 @@ heavily skewed, use non-parametric alternatives.
 """)
 
         app_connection(
-            "The <strong>Hypothesis Testing</strong> page offers the Shapiro-Wilk test "
-            "for any numeric variable; above 5,000 values it tests a random sample of 5,000. "
+            "The <strong>Hypothesis Testing</strong> page tests any numeric variable with "
+            "Shapiro-Wilk up to 5,000 values and D'Agostino-Pearson above 5,000, on every "
+            "value, the same rule Table 1 uses. Shapiro-Wilk's p-value approximation holds "
+            "only up to 5,000 values (R's shapiro.test refuses more); D'Agostino-Pearson, "
+            "built from skewness and kurtosis, is meant for large samples. "
             "The result includes the test statistic, p-value, and guidance on whether to use "
             "parametric or non-parametric tests downstream."
         )

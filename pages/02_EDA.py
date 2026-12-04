@@ -2968,7 +2968,8 @@ else:
 st.markdown("---")
 st.header("Residual Normality")
 st.caption(
-    "Q-Q plot and Shapiro-Wilk on the residuals of a quick OLS fit. Residual normality, "
+    "Q-Q plot and a normality test on the residuals of a quick OLS fit (Shapiro-Wilk up to "
+    "5,000 residuals, D'Agostino-Pearson above, on every residual). Residual normality, "
     "not the normality of any single column, is what governs whether parametric confidence "
     "intervals and p-values from a linear model can be trusted."
 )
