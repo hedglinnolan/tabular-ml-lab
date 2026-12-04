@@ -30,6 +30,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A manual run builds the tag it was given. Without this it would
+          # check out the default branch and package main under the tag's name.
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - name: Resolve version
         id: ver
@@ -54,17 +58,27 @@ jobs:
           ls -lh "$NAME.zip"
           sha256sum "$NAME.zip" > "$NAME.zip.sha256"
 
+      # A tag can be moved to newer code with `git push --force origin <tag>`.
+      # That push runs this job again, and the release that already exists for
+      # the tag gets the rebuilt bundle in place of the old one, so its page and
+      # download links stay the same. A new tag gets a new release.
       - name: Publish
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          files: |
-            TabularMLLab-${{ steps.ver.outputs.tag }}.zip
-            TabularMLLab-${{ steps.ver.outputs.tag }}.zip.sha256
-          body: |
-            Download **TabularMLLab-${{ steps.ver.outputs.tag }}.zip** below, unzip it,
-            and double-click the starter for your system.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          set -euo pipefail
+          NAME="TabularMLLab-$TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$NAME.zip" "$NAME.zip.sha256" --clobber
+            echo "Replaced the bundle on the existing $TAG release (commit $(git rev-parse --short HEAD))."
+          else
+            cat > notes.md <<EOF
+          Download **$NAME.zip** below, unzip it, and double-click the starter for your system.
 
-            If your institution blocks this download, see the "If the download
-            is blocked" section of the README for other ways to install.
-          generate_release_notes: true
+          If your institution blocks this download, see the "If the download is blocked" section of the README for other ways to install.
+          EOF
+            gh release create "$TAG" "$NAME.zip" "$NAME.zip.sha256" \
+              --title "$TAG" --notes-file notes.md --generate-notes --verify-tag
+          fi
