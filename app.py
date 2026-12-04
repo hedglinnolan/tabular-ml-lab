@@ -1,5 +1,5 @@
 """
-Tabular ML Lab — Publication-grade machine learning for tabular research data.
+Tabular ML Lab — Machine learning for tabular research data.
 
 A guided, interactive platform for researchers working with tabular data
 who need defensible methodology and publication-ready outputs.
