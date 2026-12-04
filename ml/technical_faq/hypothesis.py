@@ -349,15 +349,14 @@ WILCOXON_SIGNED_RANK = Entry(
             "d1 = np.array([1, 2, 2, 3, -1, 4, 5, 5, -2, 6.0])\n"
             "d2 = np.array([0, 1.5, 2.1, -0.3, 0, 3.2, 1.1, 2.7, -0.8, 1.9])\n"
             "r1, r2 = wilcoxon_signed_rank_test(d1), wilcoxon_signed_rank_test(d2)\n"
-            "s1, s2 = stats.wilcoxon(d1), stats.wilcoxon(d2)   # SciPy defaults, for contrast\n"
+            "# For contrast only: SciPy's defaults, and the continuity-corrected normal\n"
+            "# approximation R 4.0-4.5 used with ties or zeros (zeros dropped)\n"
+            "s1, s2 = stats.wilcoxon(d1), stats.wilcoxon(d2)\n"
+            "old1, old2 = (stats.wilcoxon(d, correction=True, method='asymptotic') for d in (d1, d2))\n"
             "result = {'V': r1.statistic, 'p': r1.p_value, 'V (zeros)': r2.statistic, 'p (zeros)': r2.p_value,\n"
-            "          'R 4.0-4.5 p': 0.0, 'R 4.0-4.5 p (zeros)': 0.0,\n"
+            "          'R 4.0-4.5 p': old1.pvalue, 'R 4.0-4.5 p (zeros)': old2.pvalue,\n"
             "          'SciPy statistic': s1.statistic, 'SciPy p': s1.pvalue,\n"
-            "          'SciPy statistic (zeros)': s2.statistic, 'SciPy p (zeros)': s2.pvalue}\n"
-            "# R before 4.6: normal approximation with continuity correction (zeros dropped)\n"
-            "from ml.stats_tests import _normal_p\n"
-            "result['R 4.0-4.5 p'] = _normal_p(49.5 - 27.5, np.sqrt(10 * 11 * 21 / 24 - 36 / 48), 'two-sided')\n"
-            "result['R 4.0-4.5 p (zeros)'] = _normal_p(33 - 18, np.sqrt(8 * 9 * 17 / 24), 'two-sided')"),
+            "          'SciPy statistic (zeros)': s2.statistic, 'SciPy p (zeros)': s2.pvalue}"),
         hand=(
             "**First sample.** |d| sorted: 1, 1, 2, 2, 2, 3, 4, 5, 5, 6, so the ranks are 1.5 (the 1s), 4 "
             "(the 2s), 6, 7, 8.5 (the 5s), 10. Negative differences −1 and −2 have ranks 1.5 and 4; "

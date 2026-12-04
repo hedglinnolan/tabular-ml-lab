@@ -224,7 +224,7 @@ def render_hard_limit_sources_section(reference: Optional[Dict[str, Any]] = None
         "A hard limit is a value no person on record has had or no assay reports, "
         "so a value outside it is a suspected data-entry error rather than an "
         "unusual measurement.")
-    with st.expander("Every limit and its source", expanded=expanded):
+    with st.expander("Every limit and its source", expanded=expanded, type="compact"):
         st.markdown(
             "Upload & Audit flags values outside these limits, and Preprocess's "
             "plausibility filtering can set them to missing or remove their rows. Each "

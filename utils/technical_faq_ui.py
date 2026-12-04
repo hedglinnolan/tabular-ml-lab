@@ -25,35 +25,43 @@ from utils.hard_limit_card import HARD_LIMITS_ANCHOR, render_hard_limit_sources_
 
 _CSS = """
 <style>
-.st-key-technical-faq h3 { font-size: 1.12rem; font-weight: 700; margin: 1.1rem 0 0.1rem 0;
-  letter-spacing: -0.005em; }
-.faq-intro { color: #334155; font-size: 0.92rem; line-height: 1.6; max-width: 62rem; }
-.faq-index { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  gap: 0.9rem 1.6rem; margin: 0.8rem 0 0.6rem 0; padding: 1rem 1.2rem; background: #f8fafc;
-  border: 1px solid #e2e8f0; border-radius: 10px; }
+.st-key-technical-faq h3 { font-size: 1.1rem !important; font-weight: 700 !important;
+  margin: 1.3rem 0 0.15rem 0 !important; letter-spacing: -0.005em; }
+.st-key-technical-faq [data-testid="stMarkdownContainer"] p,
+.st-key-technical-faq [data-testid="stMarkdownContainer"] li { font-size: 0.94rem; line-height: 1.6; }
+.st-key-technical-faq code, .st-key-technical-faq pre { font-variant-ligatures: none !important;
+  font-feature-settings: "liga" 0, "calt" 0 !important; }
+.st-key-technical-faq [data-testid="stCode"] pre, .st-key-technical-faq [data-testid="stCode"] code {
+  font-size: 0.8rem !important; line-height: 1.55 !important; }
+.faq-intro { color: #334155; font-size: 0.94rem; line-height: 1.6; max-width: 62rem; }
+.faq-index { columns: 3 16rem; column-gap: 2rem; margin: 0.8rem 0 0.6rem 0; padding: 1rem 1.3rem 0.4rem 1.3rem;
+  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
+.faq-index > div { break-inside: avoid; margin: 0 0 0.9rem 0; }
 .faq-index h5 { font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.06em; color: #5b5fc7; margin: 0 0 0.3rem 0; padding: 0; }
 .faq-index ul { list-style: none; margin: 0; padding: 0; }
-.faq-index li { margin: 0 0 0.18rem 0; padding: 0; font-size: 0.84rem; line-height: 1.35; }
+.faq-index li { margin: 0 0 0.2rem 0; padding: 0; font-size: 0.84rem; line-height: 1.35; }
 .faq-index a { color: #1e293b; text-decoration: none; border-bottom: 1px solid #cbd5e1; }
 .faq-index a:hover { color: #4f46e5; border-bottom-color: #4f46e5; }
-.faq-group { margin: 2.2rem 0 0.2rem 0; padding-top: 0.7rem; border-top: 2px solid #c7d2fe; }
+.faq-group { margin: 2.4rem 0 0.1rem 0; padding-top: 0.7rem; border-top: 2px solid #c7d2fe; }
 .faq-group .faq-group-title { font-size: 0.78rem; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.07em; color: #4f46e5; }
-.faq-group .faq-group-blurb { font-size: 0.86rem; color: #64748b; margin-top: 0.1rem; }
-.faq-meta { font-size: 0.78rem; color: #64748b; margin: 0 0 0.35rem 0; }
+.faq-group .faq-group-blurb { font-size: 0.88rem; color: #64748b; margin-top: 0.1rem; }
+.faq-meta { font-size: 0.78rem; color: #64748b; margin: 0 0 0.3rem 0; }
 .faq-kind { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 999px;
   font-weight: 600; margin-right: 0.45rem; border: 1px solid; }
 .faq-kind-library { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
 .faq-kind-custom { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
 .faq-kind-rule { background: #fffbeb; color: #b45309; border-color: #fde68a; }
 .faq-kind-reference { background: #faf5ff; color: #7e22ce; border-color: #e9d5ff; }
-.faq-summary { font-size: 0.93rem; color: #1e293b; margin: 0 0 0.45rem 0; line-height: 1.55; }
-.faq-label { font-size: 0.74rem; font-weight: 700; text-transform: uppercase;
-  letter-spacing: 0.06em; color: #64748b; margin: 0.9rem 0 0.2rem 0; }
+.faq-summary { font-size: 0.94rem; color: #1e293b; margin: 0 0 0.3rem 0; line-height: 1.55; }
+.faq-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.07em; color: #64748b; margin: 1rem 0 0.25rem 0; }
 .faq-convention { border-left: 3px solid #f59e0b; background: #fffbeb; padding: 0.55rem 0.9rem;
-  margin: 0.35rem 0; border-radius: 0 6px 6px 0; font-size: 0.88rem; color: #422006; }
+  margin: 0.4rem 0; border-radius: 0 6px 6px 0; font-size: 0.9rem; line-height: 1.55; color: #422006; }
 .faq-convention strong { color: #78350f; }
+.st-key-technical-faq [data-testid="stExpanderDetails"] { border-left: 2px solid #e2e8f0;
+  padding-left: 1rem; margin-left: 0.2rem; }
 </style>
 """
 
@@ -156,7 +164,8 @@ def _render_example(e: faq.Entry) -> None:
     st.markdown("<div class='faq-label'>In R</div>", unsafe_allow_html=True)
     st.code(ex.r_code, language="r", wrap_lines=True)
     st.caption(f"Base R {faq.r_version()}, `Rscript --vanilla`. Every example's R code is in "
-               f"{faq.R_SCRIPT_PATH.as_posix()}; the R column above is what it printed.")
+               f"[{faq.R_SCRIPT_PATH.as_posix()}]({faq.REPOSITORY_URL}{faq.R_SCRIPT_PATH.as_posix()}); "
+               f"the R column above is what it printed.")
 
 
 def _render_entry(e: faq.Entry, open_anchor: Optional[str]) -> None:
@@ -173,11 +182,11 @@ def _render_entry(e: faq.Entry, open_anchor: Optional[str]) -> None:
         st.markdown(f"<div class='faq-summary'>{_md(e.summary)}</div>", unsafe_allow_html=True)
     if e.status:
         st.warning(e.status)
-    with st.expander("What is computed, and how it was checked", expanded=opened):
+    with st.expander("What is computed, and how it was checked", expanded=opened, type="compact"):
         _render_details(e)
     if e.example is not None:
         box = st.expander("Worked example: check it by hand and in R", key=f"faq_example_{e.anchor}",
-                          on_change="rerun")
+                          on_change="rerun", type="compact")
         with box:
             if box.open:
                 _render_example(e)

@@ -30,6 +30,7 @@ import streamlit as st
 from ml import model_validity as mv
 from ml import unseen_performance as up
 from utils import paper_marks as pm
+from utils.faq_links import render_faq_link
 
 _ICON = {mv.PASS: "✓", mv.WARN: "⚠", mv.NOT_APPLICABLE: "–", mv.NOT_COMPUTED: "?"}
 _CELL_STYLE = {
@@ -840,6 +841,7 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
     st.caption(f"Data scope: computed on the held-out test set (n={n_test:,}) for the marked "
                f"models only; nothing above this section used it. Intervals are 95% BCa "
                f"bootstrap intervals over 1,000 resamples of those rows.")
+    render_faq_link("bootstrap-bca-intervals")
     table(_test_table(mr, opened, task_type), key="test_metrics_marked")
     if is_multiclass(task_type):
         st.caption(classification_caption("test rows", n_outcome_classes())
@@ -873,6 +875,8 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
                        + (st.session_state.get("_baseline_error") or "no baseline result."))
     with c2:
         st.markdown("**Calibration on the test set**")
+        render_faq_link("regression-calibration" if task_type == "regression"
+                        else "calibration-curve-brier-ece")
         cal = st.session_state.get("calibration_results") or {}
         if task_type == "regression":
             rows = [{"Model": model_label(m, task_type),
@@ -921,6 +925,8 @@ def _render_details(mr: Dict[str, Any], task_type: str, basis: up.Basis, data_co
     names = list((st.session_state.get("trained_models") or {}).keys())
     st.caption(f"Plots use the {basis.rows} ({basis.label}), the rows the validity matrix "
                f"reads. The test set appears only in the section above.")
+    if task_type == "regression":
+        render_faq_link("residual-summaries")
     tabs = st.tabs([model_label(n, task_type) for n in names])
     fn_by_model = st.session_state.get("feature_names_by_model", {})
     bg = gather_session_context()
@@ -1098,9 +1104,11 @@ def render_results(task_type: str, data_config: Any, use_cv: bool) -> Tuple[up.B
 
     _render_run_line(task_type, data_config)
     st.header("Performance on unseen data")
+    render_faq_link("cross-validation-summaries")
     _render_performance(mr, task_type, basis, order, best)
     st.markdown("---")
     st.header("Validity")
+    render_faq_link("validity-residual-checks" if task_type == "regression" else "validity-fit-checks")
     matrix = _render_validity(mr, task_type, basis, order)
     st.markdown("---")
     st.header("Coach summary")

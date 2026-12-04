@@ -127,6 +127,43 @@ def test_the_verification_table_is_what_the_registry_writes():
     assert (out / "verification_table.md").read_text(encoding="utf-8") == ex.table_markdown()
 
 
+def _faq_link_targets(path: Path):
+    """Anchor-like strings inside any page code whose name mentions the FAQ."""
+    import ast
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    slug = re.compile(r"[a-z0-9]+(-[a-z0-9]+)+")
+    for node in ast.walk(tree):
+        name = ""
+        if isinstance(node, ast.Call):
+            f = node.func
+            name = f.id if isinstance(f, ast.Name) else getattr(f, "attr", "")
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            name = " ".join(getattr(t, "id", "") for t in targets)
+        elif isinstance(node, ast.FunctionDef):
+            name = node.name
+        if "faq" not in name.lower():
+            continue
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str) \
+                    and slug.fullmatch(sub.value):
+                yield sub.value
+
+
+def test_every_page_link_opens_an_entry_that_exists():
+    from utils.faq_links import TECHNICAL_FAQ_ANCHOR
+    anchors = {e.anchor for e in faq.ENTRIES} | {TECHNICAL_FAQ_ANCHOR}
+    files = sorted((ROOT / "pages").glob("*.py")) + sorted((ROOT / "utils").glob("*.py"))
+    linked = {(f.name, a) for f in files for a in _faq_link_targets(f)}
+    assert linked, "no page links into the Technical FAQ"
+    missing = sorted((f, a) for f, a in linked if a not in anchors)
+    assert not missing, missing
+    pages_with_links = {f for f, _ in linked}
+    for page in ("02_EDA.py", "04_Feature_Selection.py", "07_Explainability.py",
+                 "08_Sensitivity_Analysis.py", "09_Hypothesis_Testing.py", "train_results_ui.py"):
+        assert page in pages_with_links, page
+
+
 def test_the_scripts_and_tests_an_entry_names_exist():
     for e in faq.ENTRIES:
         for p in (*e.r_scripts, *e.pytests):

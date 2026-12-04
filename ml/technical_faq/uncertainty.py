@@ -30,7 +30,7 @@ BCA = Entry(
     anchor="bootstrap-bca-intervals",
     title="Bootstrap BCa confidence intervals",
     group="test_set",
-    summary="The 95% interval printed beside every test-set metric: 1,000 bootstrap resamples of the test rows, with Efron's bias-corrected and accelerated (BCa) adjustment.",
+    summary="The 95% interval printed beside every test-set metric: bootstrap resamples of the test rows (1,000 on Train & Compare, 500 for external validation), with Efron's bias-corrected and accelerated (BCa) adjustment.",
     surfaces=("Train & Compare: Final estimate on the test set", "Explainability: external validation", "Report Export"),
     kind="custom",
     formula=(
@@ -43,7 +43,8 @@ BCA = Entry(
         "           α₁, α₂ clamped to [0.001, 0.999]"),
     implementation=(
         "The application's own code: `ml/bootstrap.py` `bootstrap_metric` draws "
-        "`numpy.random.RandomState(42).randint(0, n, n)` 1,000 times and computes the metric on "
+        "`numpy.random.RandomState(42).randint(0, n, n)` 1,000 times (500 for the external "
+        "validation set on Explainability) and computes the metric on "
         "each resample; a resample the metric cannot score (one class only, for AUC) is dropped "
         "rather than replaced. `_jackknife_values` leaves out every row in turn (identical rows "
         "share one computation), `_bca_constants` gives z₀ and a, and `_bca_ci` the interval. "
