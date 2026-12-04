@@ -1767,7 +1767,11 @@ def _train_models(models_to_train, selected_model_params, use_optimization=False
                         )
                 else:
                     y_test_proba = model.predict_proba(X_test_model) if model.supports_proba() else None
-                    test_metrics = calculate_classification_metrics(y_test, y_test_pred, y_test_proba)
+                    # The probability columns are the fitted model's classes;
+                    # log loss needs them when the test set lacks one.
+                    _proba_cls = getattr(getattr(model, 'model', model), 'classes_', None)
+                    test_metrics = calculate_classification_metrics(
+                        y_test, y_test_pred, y_test_proba, classes=_proba_cls)
 
                 # Recorded HERE, at the line where a held-out number comes into
                 # existence, rather than at the button — a run that fails before
@@ -1795,7 +1799,9 @@ def _train_models(models_to_train, selected_model_params, use_optimization=False
                         train_metrics = calculate_regression_metrics(y_train_eval, y_train_pred)
                     else:
                         y_train_proba = model.predict_proba(X_train_model) if model.supports_proba() else None
-                        train_metrics = calculate_classification_metrics(y_train, y_train_pred, y_train_proba)
+                        train_metrics = calculate_classification_metrics(
+                            y_train, y_train_pred, y_train_proba,
+                            classes=getattr(getattr(model, 'model', model), 'classes_', None))
                 except Exception:
                     train_metrics = {}
 

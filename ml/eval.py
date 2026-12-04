@@ -92,45 +92,84 @@ def calculate_regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict
     }
 
 
+def _proba_classes(y_true, y_proba, classes=None):
+    """The class labels the probability columns stand for, or None if unknown.
+
+    `classes` wins when given (the fitted model's `classes_`). Otherwise: the
+    labels in `y_true` when there is one per column; else, since Classic
+    encodes a class target 0..k-1, the integers 0..k-1 when `y_true` uses only
+    those.
+    """
+    proba = np.asarray(y_proba)
+    k = proba.shape[1] if proba.ndim == 2 else 2
+    if classes is not None:
+        return np.asarray(classes)
+    present = np.unique(np.asarray(y_true))
+    if len(present) == k:
+        return present
+    try:
+        ints = present.astype(int)
+        if np.array_equal(ints, present) and ints.min() >= 0 and ints.max() < k:
+            return np.arange(k)
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
 def calculate_classification_metrics(
     y_true: np.ndarray,
     y_pred: np.ndarray,
-    y_proba: Optional[np.ndarray] = None
+    y_proba: Optional[np.ndarray] = None,
+    classes: Optional[Any] = None,
 ) -> Dict[str, float]:
     """
     Calculate classification metrics.
-    
+
     Args:
         y_true: True labels
         y_pred: Predicted labels
         y_proba: Predicted probabilities (optional)
-        
+        classes: the labels of `y_proba`'s columns (the fitted model's
+            `classes_`); inferred when not given (`_proba_classes`)
+
     Returns:
-        Dictionary with Accuracy, F1, ROC-AUC (if probas), LogLoss, PR-AUC
+        Dictionary with Accuracy, F1, ROC-AUC (if probas), LogLoss, PR-AUC.
+        Each probability metric is computed on its own: one that cannot be
+        computed is absent, and the others are still reported.
     """
+    import logging
+    _log = logging.getLogger(__name__)
     metrics = {}
-    
+
     metrics['Accuracy'] = float(accuracy_score(y_true, y_pred))
     metrics['F1'] = float(f1_score(y_true, y_pred, average='weighted'))
-    
+
     if y_proba is not None:
+        binary = len(np.unique(y_true)) == 2
+        # ROC-AUC (binary or multiclass)
         try:
-            # ROC-AUC (binary or multiclass)
-            if len(np.unique(y_true)) == 2:
+            if binary:
                 metrics['ROC-AUC'] = float(roc_auc_score(y_true, y_proba[:, 1]))
             else:
                 metrics['ROC-AUC'] = float(roc_auc_score(y_true, y_proba, multi_class='ovr'))
-            
-            # Log Loss
-            metrics['LogLoss'] = float(log_loss(y_true, y_proba))
-            
-            # PR-AUC
-            if len(np.unique(y_true)) == 2:
-                metrics['PR-AUC'] = float(average_precision_score(y_true, y_proba[:, 1]))
         except Exception as e:
-            # If metrics fail, skip them
-            pass
-    
+            _log.warning("ROC-AUC not computed: %s", e)
+
+        # Log loss over the model's classes, so a test set that lacks one of
+        # them is still scored.
+        try:
+            metrics['LogLoss'] = float(log_loss(
+                y_true, y_proba, labels=_proba_classes(y_true, y_proba, classes)))
+        except Exception as e:
+            _log.warning("Log loss not computed: %s", e)
+
+        # PR-AUC
+        if binary:
+            try:
+                metrics['PR-AUC'] = float(average_precision_score(y_true, y_proba[:, 1]))
+            except Exception as e:
+                _log.warning("PR-AUC not computed: %s", e)
+
     return metrics
 
 
