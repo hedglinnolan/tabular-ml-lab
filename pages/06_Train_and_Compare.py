@@ -985,6 +985,10 @@ try:
         )
 except Exception:
     _viability = {}
+    from utils.coaching_ui import report_coach_failure
+    report_coach_failure(
+        "The Model Coach's notes on how well each model suits this data "
+        "could not be computed.", logger)
 _VIAB_ICONS = {"good": "✓", "ok": "△", "poor": "✗"}
 
 # Display models by group, ordered by explainability — card layout
@@ -1119,7 +1123,12 @@ for group_name in sorted_groups:
                                 else:
                                     st.session_state["nn_config_source"] = "custom"
                         except Exception:
-                            pass  # Recommendation should never block training
+                            # It must not block training, and it must not
+                            # vanish without a word either.
+                            from utils.coaching_ui import report_coach_failure
+                            report_coach_failure(
+                                "The recommended neural-network configuration "
+                                "could not be computed.", logger)
 
                     # Get training sample size for KNN validation
                     n_train_samples = len(X_train) if X_train is not None else 1000
@@ -2076,7 +2085,11 @@ def _train_models(models_to_train, selected_model_params, use_optimization=False
                     metadata=diag.get('metadata', {}),
                 ))
         except Exception:
-            pass  # Coaching diagnostics should never break the workflow
+            # Coaching diagnostics should never break the workflow, and a
+            # failure must not read as "nothing to report".
+            from utils.coaching_ui import report_coach_failure
+            report_coach_failure(
+                "The post-training coaching could not be computed.", logger)
 
 # Class imbalance handling toggle
 if task_type_final == 'classification':
@@ -2582,7 +2595,10 @@ if st.session_state.get('trained_models'):
                     _summary += f" **Simplest competitive:** {_simplest_key} ({_simplest_val:.3f})."
                 st.info(_summary)
         except Exception:
-            pass
+            from utils.coaching_ui import report_coach_failure
+            report_coach_failure(
+                "The performance spread summary and the simplest competitive "
+                "model could not be computed.", logger)
 
     # Model metrics table with export option
     _xte = st.session_state.get('X_test')
@@ -2968,7 +2984,8 @@ if st.session_state.get('trained_models'):
                     f"→ {_insight.recommended_action}"
                 )
     except Exception:
-        pass
+        from utils.coaching_ui import report_coach_failure
+        report_coach_failure("The post-training coaching could not be shown.", logger)
 
     # Helper function for complexity description
     def get_model_complexity(model_name: str) -> str:
