@@ -3544,6 +3544,12 @@ The F1 score is the harmonic mean of precision and recall. It is highest when bo
 are high and penalizes extreme imbalance between them. The harmonic mean (rather
 than arithmetic mean) ensures that a model with 100% precision but 1% recall gets
 an F1 near 2%, not 50%.
+
+**How this app reports F1:** for a two-class outcome, it is the F1 of the positive
+class, the label that sorts last (1 for a 0/1 outcome; for a text outcome, the label
+later in the alphabet, which the column header names). For three or more classes it
+is **macro F1**, the unweighted mean of the per-class F1 scores. Train & Compare reads
+F1 and accuracy at a predicted probability of 0.5.
 """)
 
         section("AUROC — Area Under the ROC Curve")
@@ -3559,12 +3565,15 @@ thresholds: {cite("Hanley & McNeil, 1982")}
         st.markdown("""
 The probabilistic interpretation is elegant: AUROC equals the probability that a
 randomly chosen positive observation receives a higher predicted score than a
-randomly chosen negative observation. AUROC = 0.5 is random guessing; AUROC = 1.0
-is perfect discrimination.
+randomly chosen negative observation (ties count as one half). AUROC = 0.5 is random
+guessing; AUROC = 1.0 is perfect discrimination. The app shows it as **AUC**
+(ROC-AUC). For three or more classes it reports the **macro one-vs-rest** AUC: each
+class's AUC against all the others, averaged with equal weight.
 
-**Limitation:** AUROC can be misleadingly high under severe class imbalance, because
-it treats all thresholds equally — including thresholds that no one would use in
-practice. AUPRC (see below) is more informative in imbalanced settings.
+**Limitation:** AUROC does not depend on how common the outcome is. That makes it
+comparable across settings, but it also means it says nothing about how many of the
+people a model flags are true cases: with a rare outcome, a model with a high AUROC
+can still have low precision. The precision–recall view below shows that side.
 """)
 
         section("AUPRC — Area Under the Precision-Recall Curve")
@@ -3573,11 +3582,15 @@ The precision-recall curve plots precision against recall at each threshold. Unl
 the ROC curve, it does not reward correctly classifying the abundant negative class,
 making it more sensitive to performance on the minority class.
 
-AUPRC is the preferred metric when:
-- The positive class is rare (< 10% prevalence).
-- The cost of missing a positive case is high.
-- You want to evaluate how well the model *ranks* positive cases above negative ones,
-  focusing on the positive-end of the prediction spectrum.
+The app summarizes the curve as **average precision**, shown as "Average precision
+(PR-AUC)": the precision at each threshold, weighted by how much recall rises there.
+This is the step-wise area under the curve; the trapezoidal area, which joins the
+points with straight lines, is a different and optimistic number. A model with no
+skill scores the prevalence, not 0.5, so average precision depends on how common the
+outcome is: compare it only between models scored on the same rows.
+
+Average precision is most informative when the positive class is rare and what matters
+is how trustworthy the model's positive calls are.
 """)
 
         with st.expander("🧮 Interactive: See how the decision threshold trades precision for recall"):
@@ -3631,10 +3644,14 @@ AUPRC is the preferred metric when:
             )
 
         app_connection(
-            "The <strong>Train & Compare</strong> page reports accuracy, precision, "
-            "recall, F1, AUROC, and AUPRC for every trained classification model, with "
-            "bootstrap 95% confidence intervals. The coaching layer warns when accuracy "
-            "is high but AUROC is low (sign of class imbalance masking poor discrimination)."
+            "<strong>Train &amp; Compare</strong> scores every model on rows it did not train "
+            "on: the out-of-fold rows of cross-validation, or the validation set when "
+            "cross-validation is off. It ranks classifiers by AUC and also shows calibration "
+            "slope, calibration-in-the-large, F1 and accuracy. Each model's details add its ROC "
+            "and precision–recall curves, the latter with its average precision. 95% BCa "
+            "bootstrap intervals (1,000 resamples) appear only on the test set, for the models "
+            "you mark for reporting. The coach flags accuracy that is no better than always "
+            "predicting the majority class (the no-information rate)."
         )
 
         references([
@@ -3661,8 +3678,8 @@ MSE is the average squared difference between true and predicted values. The
 squaring means large errors are penalized quadratically — an error of 10 contributes
 100 times as much as an error of 1. RMSE (the square root of MSE) returns the
 metric to the original units of *y*, making it interpretable: an RMSE of 3.2
-means predictions are off by about 3.2 units on average, with large errors
-weighted more heavily.
+is a typical error of about 3.2 units, with large errors weighted more heavily
+(RMSE is never smaller than MAE).
 """)
 
         section("Mean Absolute Error (MAE)")
@@ -3686,24 +3703,27 @@ more costly than small ones, or when the data has outliers in the response varia
         """)
         st.markdown("""
 R² compares the model's residual sum of squares (SS_res) to the total sum of
-squares (SS_tot, the variance in *y*). It represents the fraction of variance
-in the response that the model explains.
+squares (SS_tot, the total variation of *y* around its mean). On the rows a model
+was fitted to, it is the fraction of the variance in the response that the model explains.
 
 - R² = 1: perfect predictions (SS_res = 0).
 - R² = 0: the model is no better than predicting the mean of *y*.
-- R² < 0: the model is *worse* than predicting the mean — possible on test data
+- R² < 0: the model is *worse* than predicting the mean — possible on unseen rows
   when the model overfits or when applied to a different distribution.
 
-**On test data, R² can be negative.** This is not a bug — it means the model's
-predictions are less accurate than simply predicting the training mean for every
-observation. It typically signals overfitting or distribution shift.
+**On unseen rows, R² can be negative.** This is not a bug — it means the model's
+predictions are less accurate than predicting the mean of those rows for every one of
+them. The app computes R² as scikit-learn does, against the mean of the rows being
+scored (in cross-validation, each fold's own rows), not the training mean. A negative
+value typically signals overfitting or distribution shift.
 """)
 
         app_connection(
-            "The <strong>Train & Compare</strong> page reports RMSE, MAE, and R² for "
-            "every regression model, with bootstrap 95% confidence intervals. The "
-            "coaching layer flags models where R² is negative on the test set as "
-            "severely overfitting."
+            "<strong>Train &amp; Compare</strong> ranks regression models by RMSE on rows "
+            "they did not train on (cross-validation, or the validation set) and shows MAE and "
+            "R² beside it. 95% BCa bootstrap intervals (1,000 resamples) appear on the test set "
+            "for the models you mark for reporting. The coach flags a negative R²: predictions "
+            "worse than the mean of the rows scored."
         )
 
         references([
@@ -3714,8 +3734,8 @@ observation. It typically signals overfitting or distribution shift.
     with tabs[2]:
         st.markdown(f"""
 A single train/test split gives one estimate of model performance. Cross-validation
-gives *k* estimates from the same data, producing both a more reliable point estimate
-and a measure of variability. {cite("ISLR, §5.1")}
+gives *k* estimates from the same data, producing a steadier point estimate and a view
+of how much the score moves from fold to fold. {cite("ISLR, §5.1")}
 """, unsafe_allow_html=True)
 
         section("k-Fold Cross-Validation")
@@ -3727,15 +3747,19 @@ held-out fold for evaluation. The final metric is the average across all *k* fol
         st.latex(r"""
         \text{CV}_{(k)} = \frac{1}{k} \sum_{i=1}^{k} \text{Metric}_i
         """)
-        st.markdown("""
+        st.markdown(f"""
+**How the app averages:** each fold's metric is computed on that fold's held-out rows,
+then the k values are averaged. For RMSE that is the mean of the per-fold RMSEs, not
+the square root of the pooled mean squared error; the two differ slightly.
+
 **Why k = 5 or 10?** This is an empirical compromise:
 - **k = n** (leave-one-out CV) has low bias (each training set is nearly the full
   data) but high variance (the training sets are almost identical, so the estimates
   are highly correlated).
 - **k = 2** has high bias (each training set is only half the data) but low variance.
-- **k = 5 or 10** strikes a balance, and empirical studies show it gives the best
-  tradeoff between bias and variance of the performance estimate.
-""")
+- **k = 5 or 10** strikes a balance, and empirical studies support it as a good
+  tradeoff between bias and variance of the performance estimate. {cite("Kohavi, 1995")}
+""", unsafe_allow_html=True)
 
         with st.expander("🧮 Interactive: See fold-to-fold variation in cross-validation"):
             cv_k = st.slider("Number of folds (k)", min_value=2, max_value=20, value=5, step=1, key="theory_cv_k",
@@ -3779,8 +3803,10 @@ held-out fold for evaluation. The final metric is the average across all *k* fol
             st.markdown(
                 "**Train your eye:** At low noise, the bars are nearly uniform — the model works consistently regardless of which fold is held out. "
                 "Now crank the noise to 4 or 5: some folds score well, others score poorly or even go negative. "
-                "That spread *is* the uncertainty in your performance estimate. "
-                "A mean R² of 0.40 ± 0.25 tells a very different scientific story than 0.40 ± 0.03. "
+                "That spread shows how much the score depends on which rows are held out. "
+                "It is not the standard error of the mean score: the folds share most of their training rows, so their "
+                "scores are correlated, and no simple formula turns their SD into a confidence interval (Bengio & Grandvalet, 2004). "
+                "Still, a mean R² of 0.40 with fold scores from 0.10 to 0.70 tells a very different story than 0.40 with scores from 0.37 to 0.43. "
                 "**In your own results:** if the red dashed line (mean) looks good but individual bars scatter wildly, the result is fragile."
             )
 
@@ -3801,13 +3827,23 @@ variance of the CV estimate and prevents folds where the minority class is
 absent or overrepresented.
 """)
 
+        section("Comparing Models Across Folds")
+        st.markdown(f"""
+Two models scored on the same folds can be compared fold by fold. Train & Compare shows,
+for each model, its difference from the leading model in every fold: the mean
+difference, its range, and in how many folds the leader was better. It gives **no
+p-value**. The folds share most of their training rows, so a paired test on fold
+scores treats them as more independent than they are and gives p-values that are too
+small. {cite("Nadeau & Bengio, 2003")} Read the spread of the differences beside their mean.
+""", unsafe_allow_html=True)
+
         section("What Cross-Validation Estimates")
         st.markdown("""
 An important subtlety: cross-validation estimates the performance of the
 **modeling procedure** (the combination of preprocessing + model + hyperparameters),
-not of the specific model fit on the full training set. The model that will
-ultimately be deployed is trained on *all* the data, and its performance may be
-slightly better than the CV estimate (because it sees more data).
+not of the specific model fit on the full training set. The model the app scores on
+the test set is fit on all the training rows, so its performance may be slightly
+better than the CV estimate (because it sees more data).
 
 Cross-validation is used for:
 - **Model comparison:** Which algorithm performs best on this data?
@@ -3832,22 +3868,27 @@ setting.
 **Bayesian optimization (Optuna):** Rather than exhaustively trying all combinations
 (grid search) or randomly sampling (random search), Bayesian optimization builds a
 probabilistic model of the relationship between hyperparameter settings and
-performance, then intelligently chooses the next settings to try based on where
-improvement is most likely. This finds good hyperparameters with far fewer trials
-than grid or random search.
+performance, then chooses the next settings to try based on where improvement is
+most likely. It often finds good settings in fewer trials than grid or random search.
 """)
 
         app_connection(
-            "The <strong>Train & Compare</strong> page runs stratified k-fold CV (default "
-            "k = 5) for every trained model and reports mean ± standard deviation of the "
-            "primary metric across folds. Hyperparameter tuning via Optuna (Bayesian "
-            "optimization) is available for models with tunable parameters, using CV "
-            "performance as the objective."
+            "<strong>Train &amp; Compare</strong> runs k-fold cross-validation by default "
+            "(5 folds; 3 to 10 can be chosen), stratified for classification, on the training "
+            "rows only, with preprocessing refit inside every fold. It reports each model's "
+            "primary metric (AUC for classifiers, RMSE for regression) as the mean ± sample SD "
+            "across folds, with the range of fold scores. The neural network is not "
+            "cross-validated. Hyperparameter tuning with Optuna (30 trials by default) is "
+            "optional, and it scores each candidate setting on the validation set: RMSE for a "
+            "continuous outcome, accuracy for a categorical one."
         )
 
         references([
             "James, G., Witten, D., Hastie, T., & Tibshirani, R. (2021). *An Introduction to Statistical Learning* (2nd ed.), §5.1. Springer.",
             "Hastie, T., Tibshirani, R., & Friedman, J. (2009). *The Elements of Statistical Learning* (2nd ed.), §7.10. Springer.",
+            "Kohavi, R. (1995). A study of cross-validation and bootstrap for accuracy estimation and model selection. *Proceedings of the 14th International Joint Conference on Artificial Intelligence*, 1137–1143.",
+            "Nadeau, C. & Bengio, Y. (2003). Inference for the generalization error. *Machine Learning*, 52(3), 239–281.",
+            "Bengio, Y. & Grandvalet, Y. (2004). No unbiased estimator of the variance of k-fold cross-validation. *JMLR*, 5, 1089–1105.",
         ])
 
     # ── Calibration ──────────────────────────────────────────────────────────
@@ -3866,10 +3907,12 @@ A reliability diagram (calibration plot) bins predicted probabilities into group
 against the actual positive rate in each bin. A perfectly calibrated model falls
 on the diagonal (predicted 70% = observed 70%).
 
-- **Above the diagonal:** The model is *underconfident* — it predicts lower probabilities
-  than the actual positive rate.
-- **Below the diagonal:** The model is *overconfident* — it predicts higher probabilities
-  than the actual positive rate.
+- **Above the diagonal:** the predicted risks are too low — the model underestimates
+  risk in that range.
+- **Below the diagonal:** the predicted risks are too high — it overestimates risk there.
+- **Flatter than the diagonal** (predicted risks too high at the top and too low at
+  the bottom): the predictions are too extreme. This is what "overconfident" means, and it is the usual
+  sign of overfitting. A curve steeper than the diagonal means predictions too modest.
 """)
 
         section("Brier Score")
@@ -3879,8 +3922,8 @@ on the diagonal (predicted 70% = observed 70%).
         st.markdown("""
 The Brier score is the mean squared error of probability predictions, where *p̂_i*
 is the predicted probability and *y_i* is the binary outcome (0 or 1). Lower is
-better. A Brier score of 0 means perfect probabilistic predictions; the maximum
-useful reference is the Brier score of a model that always predicts the base rate.
+better. A Brier score of 0 means perfect probabilistic predictions; a useful reference
+is the Brier score of a model that always predicts the base rate p, which is p(1 − p).
 
 The Brier score captures both discrimination *and* calibration: a well-discriminating
 but poorly calibrated model will still have a mediocre Brier score.
@@ -3897,7 +3940,9 @@ positive rate (*ȳ_m*). For example, if observations in the "70–80%" bin have 
 average prediction of 0.75 but only 0.60 are actually positive, the bin's calibration
 error is |0.75 − 0.60| = 0.15. The weight |B_m|/n is the proportion of observations
 in bin *m*, so bins with more observations contribute more. ECE = 0 means perfect
-calibration; values above 0.05 typically warrant investigation.
+calibration. ECE depends on the number of bins and on the sample size, so there is
+no universal cut-off; read it beside the reliability diagram. The app's ECE uses
+10 equal-width bins.
 """)
 
         with st.expander("🧮 Interactive: See what miscalibration looks like"):
@@ -3905,7 +3950,7 @@ calibration; values above 0.05 typically warrant investigation.
                 "Miscalibration direction and strength",
                 min_value=-0.3, max_value=0.3, value=0.15, step=0.05,
                 key="theory_calibration_miscal",
-                help="Positive = overconfident (predicts higher than reality). Negative = underconfident. Zero = perfect.",
+                help="Positive = predicted risks too high (curve below the diagonal). Negative = too low. Zero = perfect.",
             )
             # Generate 10 bins of predicted probabilities
             bin_centers = np.linspace(0.05, 0.95, 10)
@@ -3944,9 +3989,11 @@ calibration; values above 0.05 typically warrant investigation.
             st.plotly_chart(fig_cal)
             st.markdown(
                 "**Train your eye:** The dashed diagonal is the honesty line — where every probability statement is exactly right. "
-                "At positive miscalibration, the red curve bows **below** it: the model says '80% risk' but reality is closer to 65%. "
-                "Notice the shaded gap is widest in the middle bins — miscalibration often concentrates where the model is most 'confident.' "
-                "Slide to 0 and watch the curve snap onto the diagonal. Slide negative to see the opposite failure: underconfidence. "
+                "At positive miscalibration, the red curve bows **below** it: in the 70–80% bin the model says 75% risk, "
+                "but only about 64% of those people have the outcome. "
+                "In this demo the shaded gap is widest in the middle bins, by construction; a real model can miss anywhere, "
+                "and an overfit one misses most at the extremes. "
+                "Slide to 0 and watch the curve snap onto the diagonal. Slide negative to see the opposite failure: predicted risks that are too low. "
                 "**In your own results:** if the calibration curve in Train & Compare bows away from the diagonal, the predicted probabilities need recalibration before clinical use."
             )
 
@@ -3958,25 +4005,42 @@ calibration; values above 0.05 typically warrant investigation.
             "If two models have similar AUROC but one has a much better calibration curve, which one would you trust more for risk communication or decision thresholds — and why?"
         )
 
-        section("Calibration for Regression")
-        st.markdown("""
-For regression models, calibration takes a different form: a calibration slope and
-intercept are computed by regressing the true values on the predicted values. A
-perfectly calibrated model has slope = 1 and intercept = 0. A slope < 1 means the
-model's predictions are too spread out (overconfident in their variation); a
-slope > 1 means they are too compressed.
-""")
+        section("Calibration Slope and Calibration-in-the-Large")
+        st.markdown(f"""
+Two numbers summarize calibration. {cite("Van Calster et al., 2019")}
+
+**For a two-class outcome**, both come from a logistic regression of the outcome on
+the logit of the predicted risk. The **calibration slope** is the coefficient on
+logit(p), as R's `glm(y ~ logit(p), binomial)` gives it: 1 is ideal, below 1 means the
+predictions are too extreme (overfitting does this), above 1 too modest.
+**Calibration-in-the-large** is the intercept when that slope is fixed at 1 (an
+offset): 0 is ideal, above 0 means the predicted risks are too low on average. The
+intercept of the slope model is not used, because it depends on the slope.
+
+**For a continuous outcome**, the calibration slope is the slope of the observed values
+regressed on the predictions (R's `lm(y ~ prediction)`), with the same reading: below 1
+means the predictions are too spread out. Calibration-in-the-large is the mean of
+observed minus predicted: above 0 means the model under-predicts on average.
+""", unsafe_allow_html=True)
 
         app_connection(
-            "The <strong>Train & Compare</strong> page generates reliability diagrams, "
-            "Brier scores, and ECE for classification models, and calibration slopes "
-            "for regression models. These appear alongside discrimination metrics to "
-            "give a complete picture of model performance."
+            "On rows the models did not train on (cross-validation or the validation set), "
+            "<strong>Train &amp; Compare</strong> shows calibration slope and "
+            "calibration-in-the-large for two-class outcomes, in the performance table and the "
+            "validity matrix, with a plot of the observed event rate in ten equal-sized groups "
+            "of predicted risk. The "
+            "validity checks warn when the slope is more than 0.2 from 1, or "
+            "calibration-in-the-large more than 0.2 from 0, and its 95% confidence interval "
+            "excludes the ideal value. On the test set, for the models you mark, it adds a "
+            "reliability diagram with the Brier score and ECE for classifiers, and calibration "
+            "slope and calibration-in-the-large for regression. With three or more classes the "
+            "slope and calibration-in-the-large are not defined, so they are not shown."
         )
 
         references([
             "Niculescu-Mizil, A. & Caruana, R. (2005). Predicting good probabilities with supervised learning. *Proceedings of the 22nd International Conference on Machine Learning*, 625–632.",
             "Steyerberg, E.W. (2019). *Clinical Prediction Models* (2nd ed.), Ch. 15. Springer.",
+            "Van Calster, B., McLernon, D.J., van Smeden, M., Wynants, L., & Steyerberg, E.W. (2019). Calibration: The Achilles heel of predictive analytics. *BMC Medicine*, 17, 230.",
         ])
 
     # ── SHAP & Feature Importance ────────────────────────────────────────────
@@ -3998,14 +4062,15 @@ the target. {cite("Breiman, 2001")}
         \text{PI}_j = \text{Metric}_{\text{original}} - \frac{1}{R}\sum_{r=1}^{R} \text{Metric}_{\text{permuted}}^{(r)}
         """)
         st.markdown("""
-Here the metric is computed on the *test set* (not training set — computing on the
-training set can inflate importance of overfit features). The feature is shuffled
-*R* times and the degradation is averaged. If shuffling feature *j* barely changes
-performance, it's unimportant. If performance drops substantially, the model relied
-heavily on that feature.
+The metric should be computed on rows the model did not train on (computing it on
+the training rows can inflate the importance of overfit features). This app uses the
+held-out test set, with accuracy for classifiers and R² for regression, and shuffles
+each feature *R* = 10 times by default, averaging the drop. If shuffling feature *j*
+barely changes performance, the model does not rely on it. If performance drops
+substantially, the model relied heavily on that feature.
 
-**Advantage:** Completely model-agnostic — works for any model. Correctly measures
-importance for *prediction*, not just association.
+**Advantage:** Completely model-agnostic — works for any model. It measures importance
+for this model's *predictions*, not association in the population.
 
 **Limitation:** Correlated features share importance. If features A and B are
 highly correlated, shuffling A leaves B intact, so the model can partially
@@ -4039,17 +4104,23 @@ exactly the features in *S* before feature *j*. The Shapley value is the average
 marginal contribution across all orderings — ensuring that the result is fair
 regardless of the order in which features are "added" to the model.
 
-The key properties that make SHAP values uniquely principled:
+The key properties of SHAP values:
 - **Local accuracy:** The SHAP values for a single prediction sum to the difference
   between the prediction and the average prediction.
 - **Consistency:** If a feature's contribution increases in a modified model, its
   SHAP value cannot decrease.
-- **Missingness:** A feature that has no effect receives a SHAP value of zero.
+- **No effect, no credit:** a feature that never changes the prediction gets a SHAP
+  value of zero.
 
 Different SHAP algorithms exploit model structure for speed:
 - **TreeSHAP** computes exact Shapley values for tree models in polynomial time.
 - **LinearSHAP** uses the closed-form solution for linear models.
 - **KernelSHAP** is model-agnostic but slower (used for neural networks, SVMs, KNN).
+
+**In this app**, SHAP explains a random sample of the held-out test rows (200 by
+default) against a random background sample (100 rows), both drawn with the session's
+seed. KernelSHAP is slow, so it uses 50 of each. The values describe the sampled rows,
+not every person in the data. Gaussian Naive Bayes has no SHAP in this app.
 """)
 
         with st.expander("🧮 Interactive: How SHAP values decompose a single prediction"):
@@ -4100,11 +4171,11 @@ Different SHAP algorithms exploit model structure for speed:
         )
 
         app_connection(
-            "The <strong>Explainability</strong> page computes both permutation importance "
-            "and SHAP values for every trained model. It generates SHAP summary plots "
-            "(beeswarm), SHAP dependence plots, and global feature importance rankings. "
-            "The method used (TreeSHAP, LinearSHAP, or KernelSHAP) is automatically "
-            "selected based on the model type."
+            "The <strong>Explainability</strong> page computes permutation importance and SHAP "
+            "values for the models you select (all of them by default), on the held-out test "
+            "set. It draws a SHAP summary (beeswarm) plot and a bar chart of each feature's mean "
+            "absolute SHAP value. The method (TreeSHAP, LinearSHAP, or KernelSHAP) is chosen "
+            "from the model type, and the page quotes the time before a long KernelSHAP run."
         )
 
         references([
@@ -4130,10 +4201,12 @@ marginalizing over all other features:
         \hat{f}_j(x_j) = \frac{1}{n} \sum_{i=1}^{n} \hat{f}(x_j, \mathbf{x}_{i,-j})
         """)
         st.markdown("""
-For each value of feature *x_j*, the PDP computes predictions for every training
-observation (substituting *x_j* while keeping all other features at their observed
-values) and averages them. The resulting curve shows the *marginal effect* of
-feature *j* on the prediction.
+For each value of feature *x_j*, the PDP computes predictions for every row of a
+reference set (substituting *x_j* while keeping all other features at their observed
+values) and averages them. This app uses the held-out test rows, up to 2,000 of them.
+The resulting curve shows the *marginal effect* of feature *j* on the prediction.
+When features are correlated, the substitution creates combinations that never occur
+(a 20-year-old with a typical 70-year-old's blood pressure), so read the curve with care.
 
 **Reading a PDP:** A flat line means the feature has no effect. A monotone increasing
 line means higher values of the feature produce higher predictions. A U-shaped
@@ -4204,7 +4277,8 @@ out the opposing effects, creating a false impression of unimportance.
                 "the feature matters a lot, but differently for the two groups. Now look at the thick black PDP: it's nearly flat. "
                 "That flat line is a lie — the average of opposing effects cancels to zero. "
                 "Slide interaction to 0: now all ICE lines agree and the PDP faithfully represents the real effect. "
-                "**In your own results:** whenever a PDP looks flat for a feature you expected to matter, overlay ICE lines before concluding it's unimportant."
+                "**In your own results:** whenever a PDP looks flat for a feature you expected to matter, look at that feature's "
+                "spread in the SHAP summary plot, or draw ICE curves outside the app, before concluding it's unimportant."
             )
 
         misconception(
@@ -4216,10 +4290,11 @@ out the opposing effects, creating a false impression of unimportance.
         )
 
         app_connection(
-            "The <strong>Explainability</strong> page generates PDP for the top features "
-            "identified by permutation importance. ICE plots are available as an "
-            "overlay on the PDP. These plots complement SHAP values: SHAP tells you "
-            "*how much* a feature matters; PDP tells you *how* it matters."
+            "The <strong>Explainability</strong> page draws PDPs for the four most important "
+            "features by permutation importance, on the held-out test rows. It does not draw "
+            "ICE curves; scikit-learn's PartialDependenceDisplay with kind='both' draws them. "
+            "These plots complement SHAP values: SHAP tells you *how much* a feature matters; "
+            "PDP tells you *how* it matters."
         )
 
         references([
@@ -4243,7 +4318,7 @@ AUROC = 0.92 for males and AUROC = 0.71 for females? The aggregate metric concea
 a serious performance disparity that has implications for both clinical utility
 and fairness.
 
-Subgroup analysis is increasingly expected by reviewers, especially for:
+Subgroup analysis matters most for:
 - **Clinical prediction models** — must demonstrate equitable performance across
   demographics (sex, race, age groups).
 - **Multi-site studies** — performance may vary by site due to different patient
@@ -4261,11 +4336,13 @@ performance and whether the confidence intervals are wide (few observations in
 that subgroup) or narrow.
 
 Reading a forest plot:
-- Subgroups whose CI includes the overall reference line are consistent with
-  overall performance.
-- Subgroups whose CI lies entirely below the reference line have significantly
-  worse performance.
-- Wide CIs indicate small subgroup size — the estimate is unreliable.
+- A subgroup whose interval lies entirely below the reference line *suggests* worse
+  performance there. It is not a formal test: the subgroup is part of the overall
+  estimate, the overall value has its own uncertainty, and with many subgroups some
+  will fall below by chance.
+- A subgroup whose interval crosses the line has not been shown to differ — which is
+  not the same as being shown to perform equally.
+- Wide intervals mean a small subgroup and an imprecise estimate.
 """)
 
         section("Limitations")
@@ -4328,10 +4405,11 @@ performance estimate is nearly meaningless.
         )
 
         app_connection(
-            "The <strong>Explainability</strong> page runs subgroup analysis by stratifying "
-            "test set performance across any categorical variable with ≤ 10 unique values. "
-            "It generates a forest plot showing metric point estimates and 95% CIs per "
-            "subgroup, making performance disparities visually obvious."
+            "The <strong>Explainability</strong> page runs subgroup analysis on the held-out "
+            "test set, for the models you mark for reporting, by any text column or any variable "
+            "with 20 or fewer distinct values. It shows RMSE (regression) or accuracy "
+            "(classification) in each subgroup with a 95% BCa bootstrap interval (200 "
+            "resamples), skips subgroups with fewer than 5 rows, and draws the forest plot."
         )
 
 

@@ -463,3 +463,121 @@ def test_standard_scaling_is_described_with_scikit_learns_divisor():
     text = PP()
     assert "scikit-learn divides by n rather than n − 1 here" in text
     assert "It assumes that the feature is approximately normal" not in text
+
+
+# ── Evaluation & Validation ──────────────────────────────────────────────────
+
+def EV() -> str:
+    return _chapter("render_evaluation")
+
+
+def test_f1_auc_and_average_precision_are_defined_as_ml_eval_computes_them():
+    from ml.eval import METRIC_DISPLAY_NAMES, f1_metric
+    y = np.array([0, 0, 1, 1, 1, 0, 1, 0])
+    p = np.array([0, 1, 1, 0, 1, 0, 1, 0])
+    from sklearn.metrics import f1_score
+    assert f1_metric(y, p) == pytest.approx(f1_score(y, p, pos_label=1))
+    y3 = np.array([0, 1, 2, 2, 1, 0])
+    p3 = np.array([0, 2, 2, 1, 1, 0])
+    assert f1_metric(y3, p3) == pytest.approx(f1_score(y3, p3, average="macro"))
+    src = _source("ml", "eval.py")
+    assert "multi_class='ovr',\n                                                         average='macro'" in src
+    assert METRIC_DISPLAY_NAMES["PR-AUC"] == "Average precision (PR-AUC)"
+    text = EV()
+    assert "it is the F1 of the positive class, the label that sorts last" in text
+    assert "For three or more classes it is **macro F1**" in text
+    assert "it reports the **macro one-vs-rest** AUC" in text
+    assert "shown as \"Average precision (PR-AUC)\"" in text
+    assert "how well the model *ranks* positive cases above negative ones" not in text
+
+
+def test_the_metric_callouts_put_intervals_on_the_test_set_only():
+    ui = _source("utils", "train_results_ui.py")
+    assert "n_resamples=1000" in ui and "95% BCa" in ui
+    text = EV()
+    assert "95% BCa bootstrap intervals (1,000 resamples) appear only on the test set" in text
+    assert "AUPRC for every trained classification model, with bootstrap 95% confidence" not in text
+    assert "warns when accuracy is high but AUROC is low" not in text
+    assert "flags models where R² is negative on the test set as severely overfitting" not in text
+
+
+def test_r_squared_is_against_the_mean_of_the_rows_scored():
+    from sklearn.metrics import r2_score
+    y = np.array([10.0, 12.0, 9.0, 15.0])
+    yhat = np.array([11.0, 11.5, 10.0, 13.0])
+    assert r2_score(y, yhat) == pytest.approx(
+        1 - np.sum((y - yhat) ** 2) / np.sum((y - y.mean()) ** 2))
+    text = EV()
+    assert "against the mean of the rows being scored" in text
+    assert "simply predicting the training mean for every" not in text
+
+
+def test_the_cv_average_and_the_fold_comparison_are_described_as_coded():
+    from ml.eval import cv_metric_definition
+    assert "not the square root of the mean MSE" in cv_metric_definition("RMSE")
+    ui = _source("utils", "train_results_ui.py")
+    assert "No p-value is given" in ui and "Nadeau & Bengio, 2003" in ui
+    text = EV()
+    assert "For RMSE that is the mean of the per-fold RMSEs" in text
+    assert "It gives **no p-value**." in text
+    assert "That spread *is* the uncertainty in your performance estimate." not in text
+
+
+def test_tuning_is_described_on_the_rows_it_uses():
+    page = _source("pages", "06_Train_and_Compare.py")
+    body = page[page.index("def optimize_model_hyperparameters"):]
+    body = body[:body.index("study = optuna.create_study")]
+    assert "X_val_transformed" in body and "cross_val_score" not in body
+    text = EV()
+    assert "it scores each candidate setting on the validation set" in text
+    assert "using CV performance as the objective" not in text
+
+
+def test_calibration_directions_and_definitions_are_right():
+    from ml import model_validity as mv
+    from ml.calibration import calibration_regression
+    assert mv.CAL_SLOPE_TOLERANCE == 0.20 and mv.CITL_TOLERANCE == 0.20
+    y = np.array([3.0, 5.0, 7.0, 9.0, 12.0, 4.0])
+    yhat = np.array([2.5, 5.5, 6.0, 9.5, 10.0, 4.5])
+    assert calibration_regression(y, yhat).calibration_intercept == pytest.approx(np.mean(y - yhat))
+    text = EV()
+    assert "The model is *underconfident* — it predicts lower probabilities" not in text
+    assert "the predicted risks are too low — the model underestimates" in text
+    assert ("a calibration slope and intercept are computed by regressing the true values "
+            "on the predicted values") not in text
+    assert "Calibration-in-the-large is the mean of observed minus predicted" in text
+    assert "more than 0.2 from 1, or calibration-in-the-large more than 0.2 from 0" in text
+    assert "values above 0.05 typically warrant investigation" not in text
+    assert "Positive = overconfident (predicts higher than reality)" not in text
+
+
+def test_the_shap_sample_sizes_are_the_explainability_pages():
+    page = _source("pages", "07_Explainability.py")
+    assert 'st.slider("SHAP background samples", 50, 200, 100' in page
+    assert 'st.slider("SHAP evaluation samples", 100, 500, 200' in page
+    assert "X_ev[:min(50, len(X_ev))]" in page and "X_bg[:min(50, len(X_bg))]" in page
+    text = EV()
+    assert "SHAP explains a random sample of the held-out test rows (200 by default)" in text
+    assert "against a random background sample (100 rows)" in text
+    assert "KernelSHAP is slow, so it uses 50 of each." in text
+
+
+def test_the_explainability_callouts_name_only_plots_the_page_draws():
+    page = _source("pages", "07_Explainability.py")
+    assert "shap.summary_plot(" in page and "dependence_plot" not in page
+    assert "These are not yet built into this app" in page      # ICE
+    text = EV()
+    assert "SHAP dependence plots" not in text
+    assert "ICE plots are available as an overlay on the PDP" not in text
+    assert "It does not draw ICE curves" in text
+
+
+def test_the_subgroup_callout_and_forest_plot_reading_are_right():
+    page = _source("pages", "07_Explainability.py")
+    assert "df_raw[c].nunique() <= 20" in page
+    assert "if mask.sum() < 5:" in _source("ml", "publication.py")
+    text = EV()
+    assert "with 20 or fewer distinct values" in text
+    assert "any categorical variable with ≤ 10 unique values" not in text
+    assert "have significantly worse performance" not in text
+    assert "It is not a formal test" in text
