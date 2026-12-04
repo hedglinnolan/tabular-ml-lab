@@ -194,6 +194,17 @@ st.markdown("---")
 st.markdown(
     """
 <div class="guidance-card">
+<strong>How every number is computed:</strong> the <a href="#technical-faq">Technical FAQ</a>
+at the end of every chapter documents each number the app reports, with a worked example you
+can check by hand and in R.
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+<div class="guidance-card">
 <strong>How to use this page as a learner:</strong> move in this order — first read <em>why the concept matters</em>, then study the equation, then use the worked example and visual prompt to build intuition, and finally check yourself with the misconception and self-check boxes. The goal is not to memorize formulas, but to understand what the app is doing and why a reviewer would care.
 </div>
 """,
@@ -5223,15 +5234,17 @@ CHAPTER_RENDERERS = {
 CHAPTER_RENDERERS[chapter]()
 
 # ── Technical FAQ ────────────────────────────────────────────────────────────
-# Shown under every chapter, so a link to one of its anchors always lands. The
-# first entry is the hard limits, rendered from the bundle the Upload & Audit
-# card reads; the card's "Where these limits come from" opens it.
-from utils.hard_limit_card import (TECHNICAL_FAQ_ANCHOR,
-                                   render_hard_limit_sources_section)
+# Shown under every chapter, so a link to one of its anchors always lands. Every
+# entry comes from the registry in ml/technical_faq; the first is the hard
+# limits, rendered from the bundle the Upload & Audit card reads, whose "Where
+# these limits come from" link opens it. Other pages link here with
+# utils.faq_links.render_faq_link.
+from utils.faq_links import TECHNICAL_FAQ_ANCHOR
+from utils.technical_faq_ui import render_technical_faq
 
 st.markdown("---")
 st.header("Technical FAQ", anchor=TECHNICAL_FAQ_ANCHOR)
-render_hard_limit_sources_section()
+render_technical_faq()
 
 # ── Footer ───────────────────────────────────────────────────────────────────
 st.markdown("---")

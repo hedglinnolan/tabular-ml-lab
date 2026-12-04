@@ -312,7 +312,8 @@ class _Ctx:
 
 
 def test_the_card_is_one_sentence_one_count_table_and_one_copy(monkeypatch):
-    from utils.hard_limit_card import FLAGGED_LEAD, HARD_LIMITS_ANCHOR, THEORY_PAGE_PATH
+    from utils.faq_links import faq_href
+    from utils.hard_limit_card import FLAGGED_LEAD, HARD_LIMITS_ANCHOR
     df = _mixed()
     calls, copied = _card_calls(monkeypatch, df)
     kinds = [n for n, _ in calls]
@@ -323,7 +324,7 @@ def test_the_card_is_one_sentence_one_count_table_and_one_copy(monkeypatch):
     assert table.loc["hba1c", "Flagged"].startswith("not checked")
     assert any(n == "markdown" and t == FLAGGED_LEAD for n, t in calls)
     link = next(t for n, t in calls if n == "markdown" and "target=\"_blank\"" in str(t))
-    assert f'href="{THEORY_PAGE_PATH}#{HARD_LIMITS_ANCHOR}"' in link
+    assert f'href="{faq_href(HARD_LIMITS_ANCHOR)}"' in link
     assert not any("Where each limit comes from" in str(t) for _, t in calls)
     assert copied == [("bp_sys (mmHg), 1 value: row 0 = 900 (above 300)", 1)]
 
