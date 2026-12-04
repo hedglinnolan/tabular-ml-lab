@@ -63,16 +63,25 @@ def _group_label() -> str:
     return f"{run['column']} = {run['label']}" if run else ""
 
 
+def _has_test_metrics(v: Any) -> bool:
+    """Whether a model's results carry test metrics.
+
+    Training leaves `metrics` empty, so after K7 a non-empty `metrics` means the
+    test set was opened for the model. `test_opened` is the record of when; a
+    result written before it existed (a restored session, an older fixture) has
+    the metrics without the record and still counts.
+    """
+    return isinstance(v, dict) and bool(v.get("test_opened") or v.get("metrics"))
+
+
 def opened_models(model_results: Dict[str, Dict[str, Any]]) -> List[str]:
     """Models whose test metrics exist in THIS group, in result order."""
-    return [k for k, v in (model_results or {}).items()
-            if isinstance(v, dict) and v.get("test_opened")]
+    return [k for k, v in (model_results or {}).items() if _has_test_metrics(v)]
 
 
 def opened_results(model_results: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """The results that carry test metrics — the only ones a report may print."""
-    return {k: v for k, v in (model_results or {}).items()
-            if isinstance(v, dict) and v.get("test_opened")}
+    return {k: v for k, v in (model_results or {}).items() if _has_test_metrics(v)}
 
 
 def carried_marks(trained: Sequence[str]) -> Tuple[List[str], str]:
@@ -261,6 +270,6 @@ def cohort_metrics(model_results: Dict[str, Dict[str, Any]], marks: Sequence[str
     for m in marks:
         out[f"{label(m)} {primary}, {basis_short}"] = (by.get(m) or {}).get("primary")
         res = model_results.get(m) or {}
-        test_val = (res.get("metrics") or {}).get(test_key) if res.get("test_opened") else None
+        test_val = (res.get("metrics") or {}).get(test_key) if _has_test_metrics(res) else None
         out[f"{label(m)} {primary}, test"] = float(test_val) if test_val is not None else None
     return out
