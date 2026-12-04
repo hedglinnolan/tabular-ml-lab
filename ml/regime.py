@@ -597,6 +597,18 @@ def shap_row_sample(n_rows: int, n_background: int, n_eval: int,
     return background, explained
 
 
+def permutation_scoring(task_type: str) -> Tuple[str, str]:
+    """The scoring permutation importance uses, as (scikit-learn name, label).
+
+    What `estimator.score` computes for a scikit-learn estimator: R² for a
+    regressor, accuracy for a classifier. Passed explicitly so the label the
+    page and the Methods print is the metric that was used.
+    """
+    if str(task_type).lower().startswith("classif"):
+        return ("accuracy", "accuracy")
+    return ("r2", "R²")
+
+
 def shap_result_guard(
     n_eval_rows: int, n_features: int, n_classes: int = 1
 ) -> Dict[str, Any]:
