@@ -4448,16 +4448,18 @@ small p-value) indicate that the variables are associated.
 
         section("Fisher's Exact Test")
         st.markdown("""
-For 2×2 contingency tables with small expected counts (any cell < 5), **Fisher's
-exact test** computes the *exact* probability of observing the table (or one more
-extreme) under the null hypothesis of independence, using the hypergeometric
-distribution. Unlike the chi-squared test, it makes no large-sample approximation
-and is valid for any sample size.
+For contingency tables with small expected counts (any expected count below 5),
+**Fisher's exact test** computes the *exact* probability of observing the table
+(or one less probable) under the null hypothesis of independence, using the
+hypergeometric distribution. Unlike the chi-squared test, it makes no large-sample
+approximation and is valid for any sample size.
 
-Fisher's exact test is computationally intensive for larger tables, so it is
-typically reserved for 2×2 tables. For larger tables with small expected counts,
-alternatives include combining sparse categories or using simulation-based
-methods.
+The test is not limited to 2×2 tables. For a larger table it sums the probability
+of every table with the same row and column totals that is no more probable than
+the observed one. R's `fisher.test` does this with the network algorithm, and so
+does this app. Table 1 uses Fisher's exact test for any table with an expected
+count below 5. A table too large to compute exactly in a few seconds gets R's
+simulated p-value instead, from 100,000 random tables, and its label says so.
 """)
 
         section("Effect Size: Cramér's V")

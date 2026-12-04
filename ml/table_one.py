@@ -10,6 +10,7 @@ from typing import Optional, List, Dict, Tuple, Any
 from scipy import stats
 
 from ml import multiplicity
+from ml.fisher_rxc import MC_REPLICATES, MC_SEED, fisher_exact_rxc
 from dataclasses import dataclass, field
 
 
@@ -93,7 +94,12 @@ def _is_normal(series: pd.Series, alpha: float = 0.05) -> bool:
 
 
 def _smd(group1: pd.Series, group2: pd.Series) -> float:
-    """Compute standardized mean difference (Cohen's d)."""
+    """Standardized mean difference of a continuous variable, as R's tableone.
+
+    |m1 - m2| / sqrt((s1^2 + s2^2) / 2): the two group variances averaged
+    without weighting by group size (Austin 2009), so the value does not
+    depend on how unequal the groups are.
+    """
     g1 = group1.dropna()
     g2 = group2.dropna()
     n1, n2 = len(g1), len(g2)
@@ -101,10 +107,57 @@ def _smd(group1: pd.Series, group2: pd.Series) -> float:
         return float('nan')
     m1, m2 = g1.mean(), g2.mean()
     s1, s2 = g1.std(), g2.std()
-    pooled_std = np.sqrt(((n1 - 1) * s1**2 + (n2 - 1) * s2**2) / (n1 + n2 - 2))
+    pooled_std = np.sqrt((s1**2 + s2**2) / 2.0)
     if pooled_std == 0:
         return 0.0
     return abs(m1 - m2) / pooled_std
+
+
+def _smd_categorical(group1: pd.Series, group2: pd.Series) -> float:
+    """Standardized difference of a categorical variable (Yang & Dalton 2012).
+
+    With p1, p2 the category proportions among observed values, the first
+    category dropped as reference: T = p1 - p2 and S the average of the two
+    multinomial covariance matrices, S_kk = (p1k(1-p1k) + p2k(1-p2k)) / 2,
+    S_kl = -(p1k p1l + p2k p2l) / 2. SMD = sqrt(T' S^-1 T), with a
+    generalized inverse as R's tableone uses. For two categories this is
+    |p1 - p2| / sqrt((p1(1-p1) + p2(1-p2)) / 2).
+    """
+    g1 = group1.dropna()
+    g2 = group2.dropna()
+    if len(g1) == 0 or len(g2) == 0:
+        return float('nan')
+    levels = sorted(set(g1.unique()) | set(g2.unique()), key=str)
+    if len(levels) < 2:
+        return float('nan')
+    p1 = np.array([(g1 == lv).mean() for lv in levels])[1:]
+    p2 = np.array([(g2 == lv).mean() for lv in levels])[1:]
+    t = p1 - p2
+    s = -(np.outer(p1, p1) + np.outer(p2, p2)) / 2.0
+    np.fill_diagonal(s, (p1 * (1 - p1) + p2 * (1 - p2)) / 2.0)
+    value = float(t @ np.linalg.pinv(s) @ t)
+    return float(np.sqrt(max(value, 0.0)))
+
+
+#: How Table 1 chooses its categorical test, and what its SMD is. Shown beside
+#: the list of tests used, so the rule is not left for the reader to infer.
+CATEGORICAL_TEST_RULE = (
+    "Categorical variables: Fisher's exact test for any table with an expected "
+    "count below 5, exact for every table size (as R's fisher.test); otherwise "
+    "Pearson's chi-square test, with Yates' continuity correction on a 2×2 "
+    "table (as R's chisq.test)."
+)
+#: Added to the rule only when a table was too large for the exact algorithm.
+MONTE_CARLO_RULE = (
+    f"A Fisher p-value marked Monte Carlo was too costly to compute exactly; it "
+    f"is R's simulated p-value (fisher.test with simulate.p.value = TRUE) from "
+    f"B = {MC_REPLICATES:,} random tables with the same margins, seed {MC_SEED}."
+)
+SMD_RULE = (
+    "SMD: for continuous variables |m1 − m2| / sqrt((s1² + s2²) / 2); for "
+    "categorical variables the multivariate standardized difference of Yang "
+    "and Dalton (2012), on observed values."
+)
 
 
 def _format_pvalue(p: float) -> str:
@@ -347,18 +400,39 @@ def generate_table1(
             row_labels.append(f"  {cat}")
             rows.append(row)
 
+        header_idx = len(rows) - len(categories) - 1
+
+        # SMD on the variable's header row (only for 2 groups)
+        if groups is not None and config.show_smd and len(groups) == 2:
+            smd_val = _smd_categorical(
+                df.loc[df[config.grouping_var] == groups[0], var],
+                df.loc[df[config.grouping_var] == groups[1], var])
+            rows[header_idx][len(col_headers) - 1] = (
+                f"{smd_val:.3f}" if not np.isnan(smd_val) else "—")
+
         # P-value for categorical (chi-square or Fisher's exact)
         if groups is not None and config.show_pvalues and not withhold_p:
             contingency = pd.crosstab(df[var].dropna(), df[config.grouping_var].dropna())
             try:
-                if contingency.shape[0] <= 2 and contingency.shape[1] <= 2 and contingency.min().min() < 5:
-                    _, p = stats.fisher_exact(contingency.values[:2, :2])
-                    test_name = "Fisher's exact"
-                else:
-                    chi2, p, dof, expected = stats.chi2_contingency(contingency)
-                    test_name = "Chi-square"
+                if contingency.shape[0] < 2 or contingency.shape[1] < 2:
+                    raise ValueError("a contingency table needs two rows and two columns")
+                chi2, p, dof, expected = stats.chi2_contingency(contingency)
+                test_name = "Chi-square"
+                # Fisher's exact when any EXPECTED count is below 5 (Cochran's
+                # rule, as R's chisq.test warns), not the observed count, and
+                # for every table size: a 3×4 table with an expected count of
+                # 1 is no better served by the chi-square approximation than a
+                # 2×2 one. SciPy is exact only for 2×2; larger tables use the
+                # network algorithm (`ml/fisher_rxc.py`), as R's fisher.test.
+                if np.min(expected) < 5:
+                    if contingency.shape == (2, 2):
+                        _, p = stats.fisher_exact(contingency.values)
+                        test_name = "Fisher's exact"
+                    else:
+                        _fisher = fisher_exact_rxc(contingency.values)
+                        p = _fisher.p_value
+                        test_name = _fisher.label
                 # Attach p-value to the header row
-                header_idx = len(rows) - len(categories) - 1
                 p_col_idx = len(col_headers) - 1
                 if config.show_smd and len(groups) == 2:
                     p_col_idx -= 1
@@ -406,14 +480,50 @@ def generate_table1(
         for cell in raw_p:
             metadata.setdefault("raw_p_values", {})[cell["var"]] = cell["p"]
 
+    rule_parts = []
+    _tests = list(metadata["tests_used"].values())
+    if any(t == "Chi-square" or t.startswith("Fisher's exact") for t in _tests):
+        rule_parts.append(CATEGORICAL_TEST_RULE)
+    if any("Monte Carlo" in t for t in _tests):
+        rule_parts.append(MONTE_CARLO_RULE)
+    if groups is not None and config.show_smd and len(groups) == 2:
+        rule_parts.append(SMD_RULE)
+    if rule_parts:
+        metadata["test_rule_note"] = " ".join(rule_parts)
+
     table_df = pd.DataFrame(rows, columns=col_headers, index=row_labels)
     table_df.index.name = "Characteristic"
 
     return table_df, metadata
 
 
-def table1_to_latex(table_df: pd.DataFrame, caption: str = "Characteristics of study population") -> str:
-    """Export Table 1 to LaTeX format with width containment."""
+def table1_test_notes(metadata: Optional[Dict[str, Any]]) -> List[str]:
+    """The table's footnotes: the test behind each p-value, then the rules.
+
+    The on-page captions list the tests, but an exported table travels
+    without the page, so the LaTeX carries the same notes. Plain text, with
+    the symbols pdfLaTeX's utf8 input cannot set (−, ×, ²) spelled in ASCII;
+    the caller escapes LaTeX's special characters.
+    """
+    metadata = metadata or {}
+    notes: List[str] = []
+    tests = metadata.get("tests_used") or {}
+    if tests:
+        what = ("q-value (before adjustment)" if metadata.get("pvalue_correction")
+                else "p-value")
+        notes.append(f"Test behind each {what}: "
+                     + "; ".join(f"{var}, {test}" for var, test in tests.items()) + ".")
+    if metadata.get("test_rule_note"):
+        notes.append(str(metadata["test_rule_note"]))
+    return [n.replace("−", "-").replace("×", "x").replace("²", "^2") for n in notes]
+
+
+def table1_to_latex(table_df: pd.DataFrame, caption: str = "Characteristics of study population",
+                    notes: Optional[List[str]] = None) -> str:
+    """Export Table 1 to LaTeX format with width containment.
+
+    `notes` (see `table1_test_notes`) are set under the table.
+    """
     if table_df is None or table_df.empty:
         return ""
     
@@ -459,8 +569,21 @@ def table1_to_latex(table_df: pd.DataFrame, caption: str = "Characteristics of s
     lines.append(r"\bottomrule")
     lines.append(r"\end{tabular}")
     lines.append(r"\end{adjustbox}")
+    clean_notes = [str(n).strip() for n in (notes or []) if str(n).strip()]
+    if clean_notes:
+        lines.append(r"\begin{flushleft}")
+        lines.append(r"\footnotesize")
+        for note in clean_notes:
+            for char, latex in (("\\", r"\textbackslash{}"), ("&", r"\&"), ("%", r"\%"),
+                                ("$", r"\$"), ("#", r"\#"), ("_", r"\_"),
+                                ("{", r"\{"), ("}", r"\}"), ("~", r"\textasciitilde{}"),
+                                ("^", r"\textasciicircum{}"), ("<", r"\textless{}"),
+                                (">", r"\textgreater{}"), ("|", r"\textbar{}")):
+                note = note.replace(char, latex)
+            lines.append(note + r" \\")
+        lines.append(r"\end{flushleft}")
     lines.append(r"\end{table}")
-    
+
     return "\n".join(lines)
 
 
