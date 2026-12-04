@@ -1,127 +1,147 @@
-# Stability-selection screen: ml/feature_selection.py stability_selection, for
-# a numeric outcome (lasso), a two-class outcome (L1-penalized logistic) and a
-# three-class outcome (L1-penalized multinomial logistic).
+# Stability selection: ml/feature_selection.py stability_parameters,
+# stability_selection and the per-subsample path rules (_first_q_on_path,
+# _lars_selected, _logistic_selected).
 #
-# WHAT THE APP COMPUTES. Features standardized once (mean 0, SD with divisor n);
-# 100 subsamples of half the rows drawn without replacement (NumPy
-# RandomState(42)); on each, a fit at one FIXED penalty; a feature's selection
-# frequency is the share of subsamples in which it is selected, and features at
-# 0.6 or above are kept. All three paths draw the same subsamples (each
-# iteration draws the rows, then one integer for the estimator's random_state).
-#   Numeric outcome: scikit-learn's Lasso, (1 / (2 n)) ||y - b0 - X b||^2 +
-#     alpha ||b||_1 with alpha = 0.01; the outcome is not standardized.
-#   Class outcome: scikit-learn's L1 LogisticRegression (saga), which minimizes
-#     C * sum(log loss) + ||B||_1 with the intercepts unpenalized (for three or
-#     more classes the multinomial log loss, one coefficient vector per class,
-#     and the penalty summed over all of them). Divided by n C that is
-#       (1 / n) sum(log loss) + lambda ||B||_1,   lambda = 1 / (n C).
-#     The app sets C = 1 / (alpha n), so lambda = alpha = 0.01: the same weight
-#     on the penalty against the mean loss as the lasso.
-#   A feature is selected on a subsample when its coefficient is non-zero
-#   (|b| > 1e-10); with three or more classes, when any class's coefficient
-#   for it is non-zero.
+# WHAT THE APP COMPUTES (Meinshausen & Buhlmann 2010, with the parameters of
+# the R package stabs 0.7-1, sampling.type = "MB", assumption = "none"):
+#   * two of q, cutoff and PFER are chosen and the third derived:
+#       q = floor(sqrt(PFER * (2 * cutoff - 1) * p)), the achieved bound
+#       q^2 / ((2 * cutoff - 1) * p) (stabs' stabsel_parameters);
+#   * 100 subsamples of floor(n / 2) rows without replacement (NumPy
+#     RandomState(42); the fixture holds them);
+#   * on each, features standardized on its rows (mean 0, SD divisor n, as
+#     glmnet and lars do), and the lasso path followed until q variables have
+#     entered, by stabs' conservative rule (glmnet.lasso, pmax = q): at most q
+#     variables may ever have been non-zero; the selected set is the non-zero
+#     set at the last path point before a (q+1)-th would enter; variables
+#     entering at the same point enter together, and none of them if together
+#     they exceed q;
+#   * numeric outcome: the exact lasso path (LARS with the lasso step);
+#     two classes: the L1-penalized logistic path; three or more: the
+#     L1-penalized multinomial path, a variable entering once any class uses
+#     it. The logistic paths are evaluated on a grid: lambda_max (the penalty
+#     at which the first variable enters, max |mean(x_j (y_k - mean(y_k)))|)
+#     times 10^(-k/50), k = 1..150, stopping once more than q have entered;
+#   * stable set: selection frequency >= cutoff.
 #
-# WHAT IS NOT CHECKED, AND WHY. This is not the procedure stabs::stabsel
-# implements (Meinshausen & Buhlmann 2010; Shah & Samworth 2013): stabsel
-# chooses the penalty on each subsample so that q variables enter, and sets
-# the threshold from a bound on the expected number of false selections
-# (PFER). The app fixes the penalty and the threshold and bounds nothing, so no
-# R package reproduces its output and no error-rate claim can be checked.
+# R DEFINITIONS USED (base R; stabs, glmnet and lars are not installed):
+#   * stabsel_parameters: written out from stabs' source (R/stabsel.R).
+#   * LARS-lasso: Efron, Hastie, Johnstone & Tibshirani (2004), Ann Stat
+#     32:407-499, algorithm LARS with the lasso modification (section 3.1),
+#     written out below; its breakpoints are the exact lasso path.
+#   * L1 logistic and multinomial: a proximal-Newton step per class, each a
+#     weighted lasso by coordinate descent (Friedman, Hastie & Tibshirani 2010,
+#     J Stat Softw 33:1, sections 3-4), warm-started along the grid, solved to
+#     a coefficient change below 1e-13 and certified at every grid point by
+#     its Karush-Kuhn-Tucker conditions (the largest violation is printed).
+#     The app solves the same problems with a different algorithm (active-set
+#     Newton), so agreement is between two independent solvers.
 #
-# WHAT IT CHECKS. Given the app's own subsamples (fixture), that
-#   (a) each subsample is half the rows, without repeats;
-#   (b) independent solvers written in base R select the same features on
-#       every subsample: for the lasso, cyclic coordinate descent (Friedman,
-#       Hastie & Tibshirani 2010, J Stat Softw 33:1) to a change below 1e-13;
-#       for the logistic and multinomial fits, a proximal-Newton step per class
-#       (iteratively reweighted least squares, each step a weighted lasso by
-#       coordinate descent; the same paper, sections 3 and 4), cycled over the
-#       classes to a change below 1e-13. Each logistic solution is certified by
-#       its Karush-Kuhn-Tucker conditions (|gradient| <= lambda where a
-#       coefficient is 0, gradient = -lambda sign(b) otherwise, intercept
-#       gradients 0); the largest violation is printed;
-#   (c) the frequencies are the column means of the selection indicators,
-#       and the kept set is those at 0.6 or above.
-# scikit-learn's saga stops at a looser tolerance than these solvers, so its
-# coefficients differ from the certified optima (two classes: up to 0.0035;
-# three classes: up to 0.026), and on every subsample it selects the same
-# features, with the same zero pattern in every class.
+# DATA. 60 rows, 20 features frac(i * sqrt(prime_k) + 0.1 k), identical in R
+# and Python; tests/r/fixtures/stability_subsamples.csv holds the app's 100
+# subsamples (0-based rows). Cutoff 0.75 and PFER 1 give q = 3 and a bound of
+# 0.9.
 #
-# DATA. 60 rows from a low-discrepancy sequence, identical in R and Python;
-# tests/r/fixtures/stability_subsamples.csv holds the 100 subsamples
-# (0-based row numbers), written by tests/r/fixtures/write_fixtures.py in the
-# app's draw order.
-#
-# PYTHON PIN. tests/test_stability_selection_counts_match_r.py.
+# PYTHON PIN. tests/test_stability_selection_counts_match_r.py: the parameters,
+# every subsample's selected set (printed below as a bitmask, feature j
+# counting 2^(j-1)), the counts and the stable sets.
 #
 # Run: Rscript --vanilla tests/r/stability_selection_reference.R
 
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))))
-show <- function(name, x) cat(sprintf("%-36s %s\n", name, paste(sprintf("%.17g", x), collapse = " ")))
+show <- function(name, x) cat(sprintf("%-38s %s\n", name, paste(sprintf("%.17g", x), collapse = " ")))
 
-frac <- function(v) v - floor(v)
-i <- 0:59
-G <- c(0.6180339887498949, 0.7548776662466927, 0.5698402909980532,
-       0.4142135623730951, 0.3247179572447460)
-X <- sapply(1:5, function(k) frac(i * G[k] + 0.1 * k))
-u <- frac(i * 0.8191725133961645 + 0.6)
-e <- u - 0.5
-y <- 0.2 * (0.4 * X[, 1] - 0.25 * X[, 2] + 0.05 * X[, 3]) + 0.2 * 0.3 * e * 3
+# ── stabs' stabsel_parameters, assumption "none" ─────────────────────────────
+stabsel_parameters <- function(p, cutoff = NULL, q = NULL, PFER = NULL) {
+  if (is.null(cutoff)) cutoff <- min(1, (q^2 / (PFER * p) + 1) / 2)
+  if (is.null(q)) q <- floor(sqrt(PFER * (2 * cutoff - 1) * p))
+  list(q = q, cutoff = cutoff, bound = q^2 / p / (2 * cutoff - 1))
+}
+show("p=20 cutoff .75 PFER 1: q, cutoff, bound", unlist(stabsel_parameters(20, cutoff = 0.75, PFER = 1)))
+show("p=50 cutoff .75 PFER 1: q, cutoff, bound", unlist(stabsel_parameters(50, cutoff = 0.75, PFER = 1)))
+show("p=10 cutoff .9 PFER 2: q, cutoff, bound", unlist(stabsel_parameters(10, cutoff = 0.9, PFER = 2)))
+show("p=20 q 4 PFER 1: q, cutoff, bound", unlist(stabsel_parameters(20, q = 4, PFER = 1)))
+show("p=20 q 3 cutoff .8: q, cutoff, bound", unlist(stabsel_parameters(20, cutoff = 0.8, q = 3)))
 
-Z <- sweep(X, 2, colMeans(X))
-Z <- sweep(Z, 2, sqrt(colMeans(Z^2)), "/")          # StandardScaler: divisor n
-ALPHA <- 0.01
-
-lasso_cd <- function(A, b, alpha, tol = 1e-13, maxit = 1e6) {
-  n <- nrow(A)
-  A <- sweep(A, 2, colMeans(A))                     # the intercept, profiled out
-  r <- b - mean(b)
-  w <- rep(0, ncol(A))
-  cn <- colSums(A^2) / n
-  for (it in seq_len(maxit)) {
-    moved <- 0
-    for (j in seq_len(ncol(A))) {
-      rho <- sum(A[, j] * r) / n + cn[j] * w[j]
-      new <- sign(rho) * max(abs(rho) - alpha, 0) / cn[j]
-      if (new != w[j]) {
-        r <- r - A[, j] * (new - w[j])
-        moved <- max(moved, abs(new - w[j]))
-        w[j] <- new
-      }
-    }
-    if (moved < tol) break
-  }
-  w
+# ── path rules ──────────────────────────────────────────────────────────────
+standardize <- function(X) {
+  Xc <- sweep(X, 2, colMeans(X))
+  sd <- sqrt(colMeans(Xc^2))
+  Z <- matrix(0, nrow(X), ncol(X))
+  ok <- sd > 0
+  Z[, ok] <- sweep(Xc[, ok, drop = FALSE], 2, sd[ok], "/")
+  Z
 }
 
-S <- as.matrix(read.csv(file.path(here, "fixtures", "stability_subsamples.csv"))) + 1
-stopifnot(nrow(S) == 100, ncol(S) == 30, all(apply(S, 1, function(r) !anyDuplicated(r))),
-          all(S >= 1 & S <= 60))
-show("subsamples, rows per subsample", dim(S))
+first_q <- function(sets, q) {
+  ever <- integer(0); selected <- integer(0)
+  for (nz in sets) {
+    if (length(union(ever, nz)) > q) break
+    ever <- union(ever, nz); selected <- nz
+  }
+  sort(selected)
+}
 
-sel <- t(apply(S, 1, function(rows) abs(lasso_cd(Z[rows, ], y[rows], ALPHA)) > 1e-10))
-freq <- colMeans(sel)
-show("selection count per feature", colSums(sel))
-show("selection frequency", freq)
-show("kept at >= 0.6 (feature number)", which(freq >= 0.6))
-write.csv(sel * 1L, stdout(), row.names = FALSE, quote = FALSE)
+# Exact lasso path by LARS with the lasso step; the non-zero set at every
+# breakpoint, until more than q variables have entered.
+lars_sets <- function(Z, y, q) {
+  n <- nrow(Z); p <- ncol(Z)
+  r <- y - mean(y)
+  beta <- rep(0, p)
+  cvec <- drop(crossprod(Z, r))
+  C <- max(abs(cvec))
+  active <- which.max(abs(cvec))
+  sets <- list(integer(0)); ever <- integer(0)
+  repeat {
+    s <- sign(cvec[active])
+    XA <- sweep(Z[, active, drop = FALSE], 2, s, "*")
+    Ginv1 <- solve(crossprod(XA), rep(1, length(active)))
+    AA <- 1 / sqrt(sum(Ginv1))
+    w <- AA * Ginv1
+    u <- drop(XA %*% w)
+    a <- drop(crossprod(Z, u))
+    gam <- C / AA; jnew <- NA
+    for (k in setdiff(which(colSums(Z^2) > 0), active)) {
+      for (cand in c((C - cvec[k]) / (AA - a[k]), (C + cvec[k]) / (AA + a[k]))) {
+        if (is.finite(cand) && cand > 1e-12 && cand < gam) { gam <- cand; jnew <- k }
+      }
+    }
+    d <- s * w
+    gt <- -beta[active] / d
+    jdrop <- NA
+    pos <- which(gt > 1e-12)
+    if (length(pos)) {
+      m <- pos[which.min(gt[pos])]
+      if (gt[m] < gam) { gam <- gt[m]; jdrop <- m; jnew <- NA }
+    }
+    beta[active] <- beta[active] + gam * d
+    r <- r - gam * u
+    C <- C - gam * AA
+    if (!is.na(jdrop)) beta[active[jdrop]] <- 0
+    nz <- which(beta != 0)
+    sets <- c(sets, list(nz))
+    ever <- union(ever, nz)
+    if (length(ever) > q) break
+    if (!is.na(jdrop)) active <- active[-jdrop]
+    else if (!is.na(jnew)) active <- c(active, jnew)
+    else break
+    if (length(active) == 0) break
+    cvec <- drop(crossprod(Z, r))
+  }
+  sets
+}
 
-# ── Class outcomes: L1-penalized logistic and multinomial at lambda = alpha ──
-
-# Weighted lasso on a working residual r, intercept unpenalized.
+# Weighted lasso on a working residual, intercept unpenalized.
 wlasso <- function(A, r, w, b0, b, lambda, n, tol) {
   for (inner in 1:100000) {
     d0 <- sum(w * r) / sum(w); b0 <- b0 + d0; r <- r - d0
     moved <- abs(d0)
     for (j in seq_len(ncol(A))) {
       cj <- sum(w * A[, j]^2) / n
+      if (cj == 0) next
       rho <- sum(w * A[, j] * r) / n + cj * b[j]
       new <- sign(rho) * max(abs(rho) - lambda, 0) / cj
-      if (new != b[j]) {
-        r <- r - A[, j] * (new - b[j])
-        moved <- max(moved, abs(new - b[j]))
-        b[j] <- new
-      }
+      if (new != b[j]) { r <- r - A[, j] * (new - b[j]); moved <- max(moved, abs(new - b[j])); b[j] <- new }
     }
     if (moved < tol) break
   }
@@ -130,17 +150,12 @@ wlasso <- function(A, r, w, b0, b, lambda, n, tol) {
 
 probs <- function(Eta, K) {
   if (K == 2) return(cbind(1 - plogis(Eta[, 2]), plogis(Eta[, 2])))
-  E <- exp(Eta - apply(Eta, 1, max))
-  E / rowSums(E)
+  E <- exp(Eta - apply(Eta, 1, max)); E / rowSums(E)
 }
 
-# Two classes: one coefficient vector (the second class against the first).
-# Three or more: the symmetric multinomial, one vector per class.
-l1_fit <- function(A, y, lambda, tol = 1e-13, maxit = 5000) {
-  n <- nrow(A); p <- ncol(A); cls <- sort(unique(y)); K <- length(cls)
-  Y <- sapply(cls, function(k) as.numeric(y == k))
-  free <- if (K == 2) 2 else seq_len(K)
-  B <- matrix(0, p, K); b0 <- rep(0, K)
+# One penalty, warm-started: binomial (one vector) or symmetric multinomial.
+l1_solve <- function(A, Y, K, lambda, B, b0, tol = 1e-13, maxit = 10000) {
+  n <- nrow(A); free <- if (K == 2) 2 else seq_len(K)
   for (outer in seq_len(maxit)) {
     B_old <- B; b0_old <- b0
     for (k in free) {
@@ -152,26 +167,62 @@ l1_fit <- function(A, y, lambda, tol = 1e-13, maxit = 5000) {
     if (max(abs(c(B - B_old, b0 - b0_old))) < tol) break
   }
   P <- probs(sweep(A %*% B, 2, b0, "+"), K)
-  Gr <- crossprod(A, P - Y) / n
-  kkt <- ifelse(B != 0, abs(Gr + lambda * sign(B)), pmax(abs(Gr) - lambda, 0))[, free, drop = FALSE]
-  list(B = B[, free, drop = FALSE], kkt = max(kkt, abs(colMeans(P - Y))[free]))
+  G <- crossprod(A, P - Y) / n
+  kkt <- ifelse(B != 0, abs(G + lambda * sign(B)), pmax(abs(G) - lambda, 0))[, free, drop = FALSE]
+  list(B = B, b0 = b0, kkt = max(kkt, abs(colMeans(P - Y))[free]))
 }
 
-class_screen <- function(tag, yc) {
-  fits <- lapply(seq_len(nrow(S)), function(k) l1_fit(Z[S[k, ], ], yc[S[k, ]], ALPHA))
-  selc <- t(vapply(fits, function(f) apply(abs(f$B) > 1e-10, 1, any), logical(5)))
-  show(paste(tag, "class counts"), table(yc))
-  show(paste(tag, "largest KKT violation"), max(vapply(fits, function(f) f$kkt, 0)))
-  show(paste(tag, "selection count"), colSums(selc))
-  show(paste(tag, "kept at >= 0.6"), which(colMeans(selc) >= 0.6))
-  zero <- which(!selc, arr.ind = TRUE)
-  zero <- zero[order(zero[, 1], zero[, 2]), , drop = FALSE]
-  show(paste(tag, "unselected (subsample, feature)"), t(zero))
+logistic_sets <- function(Z, y, q) {
+  n <- nrow(Z); cls <- sort(unique(y)); K <- length(cls)
+  Y <- sapply(cls, function(k) as.numeric(y == k))
+  free <- if (K == 2) 2 else seq_len(K)
+  Yf <- Y[, free, drop = FALSE]
+  lam_max <- max(abs(crossprod(Z, sweep(Yf, 2, colMeans(Yf))))) / n
+  B <- matrix(0, ncol(Z), K)
+  b0 <- if (K == 2) c(0, qlogis(mean(Y[, 2]))) else log(colMeans(Y))
+  sets <- list(); ever <- integer(0); worst <- 0
+  for (k in 1:150) {
+    fit <- l1_solve(Z, Y, K, lam_max * 10^(-k / 50), B, b0)
+    B <- fit$B; b0 <- fit$b0; worst <- max(worst, fit$kkt)
+    nz <- which(apply(B[, free, drop = FALSE] != 0, 1, any))
+    sets <- c(sets, list(nz))
+    ever <- union(ever, nz)
+    if (length(ever) > q) break
+  }
+  attr(sets, "kkt") <- worst
+  sets
 }
 
-s <- 3 * (X[, 1] - 0.5) - 2 * (X[, 2] - 0.5) + 0.5 * (X[, 3] - 0.5)
-show("lambda = alpha; C = 1 / (alpha n)", c(ALPHA, 1 / (ALPHA * 30)))
-class_screen("two-class:", as.numeric(u < plogis(s)))
-t3 <- s + 2 * (u - 0.5)
-class_screen("three-class:", ifelse(t3 < -0.4, 0, ifelse(t3 < 0.4, 1, 2)))
+# ── data and the app's subsamples ───────────────────────────────────────────
+frac <- function(v) v - floor(v)
+i <- 0:59
+primes <- c(2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71)
+X <- sapply(seq_along(primes), function(k) frac(i * sqrt(primes[k]) + 0.1 * k))
+u <- frac(i * 0.8191725133961645 + 0.6)
+s <- 3 * (X[, 1] - 0.5) - 2.5 * (X[, 2] - 0.5) + 2 * (X[, 3] - 0.5)
+outcomes <- list(
+  numeric = s + 4 * (u - 0.5),
+  `two-class` = as.numeric(u < plogis(4 * s)),
+  `three-class` = ifelse(s + (u - 0.5) < -0.3, 0, ifelse(s + (u - 0.5) < 0.3, 1, 2))
+)
+S <- as.matrix(read.csv(file.path(here, "fixtures", "stability_subsamples.csv"))) + 1
+par <- stabsel_parameters(ncol(X), cutoff = 0.75, PFER = 1)
+
+for (nm in names(outcomes)) {
+  y <- outcomes[[nm]]
+  worst <- 0
+  sel <- lapply(seq_len(nrow(S)), function(b) {
+    rows <- S[b, ]
+    Z <- standardize(X[rows, ])
+    sets <- if (nm == "numeric") lars_sets(Z, y[rows], par$q) else logistic_sets(Z, y[rows], par$q)
+    if (!is.null(attr(sets, "kkt"))) worst <<- max(worst, attr(sets, "kkt"))
+    first_q(sets, par$q)
+  })
+  mask <- vapply(sel, function(v) sum(2^(v - 1)), 0)
+  counts <- tabulate(unlist(sel), nbins = ncol(X))
+  if (nm != "numeric") show(paste(nm, "largest KKT violation"), worst)
+  show(paste(nm, "selection counts"), counts)
+  show(paste(nm, "stable set (count >= 75)"), which(counts / nrow(S) >= par$cutoff))
+  show(paste(nm, "subsample bitmasks"), mask)
+}
 cat(R.version.string, "\n")

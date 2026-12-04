@@ -1975,53 +1975,63 @@ set — which is why the **Feature Selection** page still offers it, but no long
 ticks it for you. (PROBAST: Wolff et al., *Ann Intern Med* 2019; Harrell,
 *Regression Modeling Strategies*, 2nd ed.)
 """)
-        section("Stability-Selection Screen (Selection Frequency)")
+        section("Stability Selection")
         st.markdown(f"""
-Stability selection asks a fair question: *would the lasso pick this feature again
-in a different sample?* {cite("Meinshausen & Bühlmann, 2010")}
+Stability selection asks: *would the lasso pick this feature again in a different
+sample?* It also limits how many of the features it keeps are expected to be
+unrelated to the outcome. {cite("Meinshausen & Bühlmann, 2010")}
 
-The app answers it with a **selection-frequency screen**:
+The app follows Meinshausen and Bühlmann, with the settings of the R package stabs:
 
-1. Draw a random half of the rows, 100 times (you can change the number).
-2. Fit a lasso to each half, with one fixed penalty. For a categorical outcome the
-   fit is an L1-penalized logistic regression; with three or more classes, a
-   feature counts as chosen if any class uses it.
-3. For each feature, count the share of halves in which the lasso chose it.
-4. Keep the features chosen in at least 60% of the halves (you can change this).
+1. Draw a random half of the rows, 100 times.
+2. In each half, standardize the features and follow the lasso path: start with a
+   penalty so large that no feature is in the model, and lower it until **q**
+   features have entered. For a categorical outcome the lasso is an L1-penalized
+   logistic regression (multinomial for three or more classes, where a feature has
+   entered once any class uses it).
+3. For each feature, count the share of halves in which it was among the first q.
+4. Keep the features at or above the **cutoff** (75% by default). These are the
+   stable features.
 """, unsafe_allow_html=True)
         st.latex(r"""
-        \hat{\Pi}_j = \frac{1}{B} \sum_{b=1}^{B} \mathbf{1}\left[|\hat{\beta}_j^{(b)}| > 0\right]
+        \hat{\Pi}_j = \frac{1}{B} \sum_{b=1}^{B} \mathbf{1}\left[\, j \in \hat{S}_q^{(b)} \right],
+        \qquad
+        \mathbb{E}(V) \le \frac{q^2}{(2\pi_{\mathrm{thr}} - 1)\, p}
         """)
         st.markdown("""
-Here *Π̂_j* is the share for feature *j*, *B* is the number of random halves, and
-*β̂_j^(b)* is the lasso coefficient for feature *j* in half *b*.
+Here *Π̂_j* is the share for feature *j*, *B* = 100 is the number of halves, and
+*Ŝ_q^(b)* is the set of the first q features to enter in half *b*. *V* is the number
+of stable features unrelated to the outcome, *π_thr* is the cutoff and *p* is the
+number of candidate features.
 
-**What the screen does not do.** Meinshausen and Bühlmann's stability selection
-tunes the penalty in each half and sets the threshold so that the expected number
-of false selections stays below a bound. The app's screen does neither. Its penalty
-is fixed and its 60% threshold is a convention, so it does not control false
-selections. A feature unrelated to the outcome can pass it, and often does.
+**The error bound.** You choose the cutoff and the bound: the expected number of
+stable features that are unrelated to the outcome (1 by default). The app then
+sets q as large as the bound allows: q = floor(√(bound × (2 × cutoff − 1) × p)).
+With 20 features, a cutoff of 0.75 and a bound of 1, q is 3, and the bound the run
+actually achieves is 3² / (0.5 × 20) = 0.9. You can set q yourself instead; the
+bound then follows from q and the cutoff.
 
-**How often.** We simulated data sets with 100 or 400 rows and 10 or 50 features,
-three of them related to the outcome. For a numeric outcome with a standard
-deviation near 1, every unrelated feature passed the 60% threshold. For a
-two-class or three-class outcome, 28% to 100% of the unrelated features passed,
-depending on the number of rows and features. At least one unrelated feature
-passed in every simulated data set. For a numeric
-outcome the result also depends on the outcome's units: the same data recorded in
-units ten times smaller let far fewer unrelated features through.
+**What the bound assumes.** Two things: the features unrelated to the outcome are
+equally likely to be picked by the lasso, and the lasso does no worse than random
+guessing. It assumes nothing about the distribution of the data or the number of
+features, and it does not depend on the units of the outcome.
 
-**How to read it.** A feature chosen in few halves is fragile: the lasso picks it in
-some samples and not in others. A feature chosen in most halves is not thereby shown
-to be related to the outcome. Read the shares as a check on how stable the lasso is
-on your data, not as a test.
+**Two details.** Features that enter the path at the same point enter together;
+if together they would take a half past q features, none of them counts for that
+half. A feature that enters and later leaves the path still counts toward q. Both
+rules follow stabs' default lasso fit, which keeps the number of selected features
+per half at or below q, so the bound holds.
+
+**Tradeoff.** The bound makes stability selection cautious. With few rows or weak
+effects it may keep no feature at all, which is a statement about what the data
+can support.
 """)
         section("Consensus Approach")
         st.markdown("""
 Because each selection method has different blind spots, the app runs multiple
 methods and reports the **consensus** — features selected across methods. A feature
 that survives LASSO's geometric sparsity, RFE's greedy importance ranking,
-univariate statistical testing, *and* the stability-selection screen's random halves
+univariate statistical testing, *and* stability selection's random halves
 has passed four fundamentally different filters. This provides much stronger
 evidence of genuine signal than any single method alone.
 

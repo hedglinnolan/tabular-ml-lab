@@ -444,26 +444,43 @@ def _feature_selection_method_label(method: str) -> str:
         'univariate': 'univariate screening',
         'f_regression': 'univariate screening',
         'mutual_info': 'mutual information screening',
-        'stability': 'a stability-selection screen',
-        'stability_selection': 'a stability-selection screen',
+        'stability': 'stability selection',
+        'stability_selection': 'stability selection',
     }
     key = str(method or '').strip().lower()
     return labels.get(key, str(method or '').strip())
 
 
-# What the app's stability-selection screen is, for a Methods section that
-# names it (ml/feature_selection.py `stability_selection`). It is not
-# Meinshausen & Bühlmann's error-controlled stability selection.
-STABILITY_SCREEN_METHODS_SENTENCE = (
-    " The stability-selection screen fitted a lasso (an L1-penalized logistic "
-    "regression for a categorical outcome) with one fixed penalty to random halves "
-    "of the training rows, and kept the features the fit chose in at least a set "
-    "share of the halves; it does not control the number of false selections, so "
-    "features unrelated to the outcome can pass it."
-)
+def stability_methods_sentence(params: Optional[Dict[str, Any]] = None) -> str:
+    """What stability selection did, for a Methods section that names it.
+
+    `params` is what pages/04 logs under the Feature Selection step's
+    'stability' key (q, cutoff, pfer_bound, n_subsamples). Without them the
+    sentence names the procedure and the bound without numbers.
+    """
+    p = params or {}
+    q, cutoff, bound = p.get('q'), p.get('cutoff'), p.get('pfer_bound')
+    n_sub = p.get('n_subsamples') or 100
+    if q and cutoff and bound is not None:
+        return (
+            f" Stability selection (Meinshausen and Bühlmann, 2010) fitted the lasso (an "
+            f"L1-penalized logistic or multinomial regression for a categorical outcome) to "
+            f"{n_sub} random halves of the training rows, each time until {q} features had "
+            f"entered, and kept the features selected in at least {cutoff:.0%} of the "
+            f"halves; by the Meinshausen-Bühlmann bound, the expected number of kept "
+            f"features unrelated to the outcome is at most {float(f'{bound:.3g}'):g}."
+        )
+    return (
+        " Stability selection (Meinshausen and Bühlmann, 2010) fitted the lasso (an "
+        "L1-penalized logistic or multinomial regression for a categorical outcome) to "
+        "random halves of the training rows, each time until a fixed number of features "
+        "had entered, and kept the features selected in at least a set share of the "
+        "halves, which bounds the expected number of kept features unrelated to the "
+        "outcome."
+    )
 
 
-def _names_stability_screen(methods) -> bool:
+def _names_stability(methods) -> bool:
     return any(str(m or '').strip().lower() in ('stability', 'stability_selection')
                for m in (methods or []))
 
@@ -907,7 +924,12 @@ def generate_methods_section(
     # 1. Check what was actually applied (may be consensus or manual override)
     applied_entries = logged_steps.get('Feature Selection Applied', [])
     analysis_entries = logged_steps.get('Feature Selection', [])
-    
+    # The parameters of the last stability selection run, for its sentence.
+    stability_params = None
+    for _ae in analysis_entries:
+        if (_ae.get('details') or {}).get('stability'):
+            stability_params = _ae['details']['stability']
+
     if applied_entries:
         # Use the LAST applied entry (manual override supersedes consensus)
         applied = applied_entries[-1]
@@ -1039,9 +1061,10 @@ def generate_methods_section(
                 feature_selection_logged = True
                 break
     
-    # A Methods section that names the stability-selection screen says what it is.
-    if feature_selection_logged and _names_stability_screen(fs_methods_named):
-        sections.append(STABILITY_SCREEN_METHODS_SENTENCE)
+    # A Methods section that names stability selection states q, the cutoff
+    # and the error bound.
+    if feature_selection_logged and _names_stability(fs_methods_named):
+        sections.append(stability_methods_sentence(stability_params))
 
     # Only fall back to parameter if no log entries exist
     if not feature_selection_logged and feature_selection_method:

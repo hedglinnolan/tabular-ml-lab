@@ -1,12 +1,11 @@
-"""The stability-selection screen is described as what it is, everywhere it appears.
+"""Stability selection is described as what it is, everywhere it appears.
 
-It is a selection-frequency screen in the spirit of stability selection
-(Meinshausen & Bühlmann, 2010): one fixed penalty, a 0.6 frequency threshold,
-and no control of false selections, so a feature unrelated to the outcome can
-pass. The Theory Reference used to credit it with that method's "error control
-guarantees" and call it "conservative"; the Feature Selection page called it
-"very reliable". scripts/stability_screen_noise_simulation.py measures how
-often unrelated features pass, and the Theory Reference reports those rates.
+It is Meinshausen & Bühlmann's (2010) stability selection with the parameters
+of the R package stabs: q features per half, a cutoff, and the bound
+q^2 / ((2 * cutoff - 1) * p) on the expected number of stable features
+unrelated to the outcome. The Feature Selection page asks for the cutoff and
+the bound and shows q; the result, the Theory Reference and the Methods text
+state the bound and its two assumptions.
 """
 import sys
 from pathlib import Path
@@ -21,56 +20,63 @@ def _src(*parts):
     return ROOT.joinpath(*parts).read_text(encoding="utf-8")
 
 
-def test_the_note_says_what_the_screen_does_and_does_not_do():
-    from ml.feature_selection import STABILITY_SCREEN_NOTE as note
-    assert "selection-frequency screen in the spirit of stability selection" in note
-    assert "one fixed penalty" in note
-    assert "60% by default" in note
-    assert "does not control false selections" in note
-    assert "a feature unrelated to the outcome can pass" in note
+def test_the_note_names_the_method_and_its_bound():
+    from ml.feature_selection import STABILITY_NOTE as note
+    assert "Meinshausen and Bühlmann, 2010" in note
+    assert "100 random halves" in note
+    assert "(q)" in note and "(the cutoff)" in note
+    assert "upper bound on the expected number of kept features that are unrelated" in note
 
 
-def test_the_feature_selection_page_shows_the_note_and_drops_the_old_claim():
+def test_the_feature_selection_page_asks_for_the_cutoff_and_the_bound():
     page = _src("pages", "04_Feature_Selection.py")
-    assert "help=STABILITY_SCREEN_NOTE" in page
-    assert "st.caption(STABILITY_SCREEN_NOTE)" in page
-    assert "very reliable" not in page
-    assert "bootstraps" not in page
+    assert "Cutoff: share of the halves a feature must be selected in" in page
+    assert "Error bound: expected number of selected features unrelated to the outcome" in page
+    assert "Set q (features selected per half) directly" in page
+    assert "stability_parameters(len(numeric_features), **stability_kwargs)" in page
+    assert "**q = {_sp['q']}**" in page
+    assert "does no worse than chance" in page
+    # the fixed-penalty screen and its controls are gone
+    assert "frequency screen" not in page
+    assert "fs_stability_thresh" not in page
+    assert "fs_n_bootstrap" not in page
 
 
-def test_the_theory_reference_no_longer_claims_error_control():
+def test_the_theory_reference_states_the_bound_and_its_assumptions():
     theory = _src("pages", "11_Theory_Reference.py")
-    assert "error control guarantees" not in theory
-    assert "can be conservative" not in theory
-    assert "Stability-Selection Screen (Selection Frequency)" in theory
-    assert "it does not control false" in theory
-    assert "A feature unrelated to the outcome can pass it" in theory
-    assert "At least one unrelated feature" in theory
-    assert "any class uses it" in theory
+    assert 'section("Stability Selection")' in theory
+    assert r"\mathbb{E}(V) \le \frac{q^2}{(2\pi_{\mathrm{thr}} - 1)\, p}" in theory
+    assert "q = floor(√(bound × (2 × cutoff − 1) × p))" in theory
+    assert "equally likely to be picked by the lasso" in theory
+    assert "no worse than random" in theory
+    assert "selection-frequency screen" not in theory
 
 
-def test_the_methods_section_says_what_the_screen_is():
-    from ml.publication import STABILITY_SCREEN_METHODS_SENTENCE, generate_methods_section
+def test_the_methods_section_states_q_the_cutoff_and_the_bound():
+    from ml.publication import generate_methods_section
 
     st.session_state["methodology_log"] = [
         {"step": "Feature Selection", "action": "ran",
          "details": {"methods": ["lasso", "stability"],
                      "methods_completed": ["lasso", "stability"],
-                     "n_features_before": 10, "n_features_after": 4,
-                     "consensus_threshold": 2}},
+                     "n_features_before": 20, "n_features_after": 4,
+                     "consensus_threshold": 2,
+                     "stability": {"q": 3, "cutoff": 0.75, "pfer_bound": 0.9,
+                                   "n_subsamples": 100}}},
         {"step": "Feature Selection Applied", "action": "applied",
          "details": {"method": "consensus", "n_features_selected": 4,
                      "consensus_threshold": 2}},
     ]
     try:
         text = generate_methods_section(
-            data_config={"feature_cols": ["a"] * 10, "target_col": "y"},
+            data_config={"feature_cols": ["a"] * 20, "target_col": "y"},
             preprocessing_config={}, model_configs={}, split_config={},
             n_total=100, n_train=70, n_val=15, n_test=15,
-            feature_names=[f"f{i}" for i in range(10)], target_name="y",
+            feature_names=[f"f{i}" for i in range(20)], target_name="y",
             task_type="regression", metrics_used=["RMSE"])
     finally:
         del st.session_state["methodology_log"]
-    assert "LASSO and a stability-selection screen" in text
-    assert STABILITY_SCREEN_METHODS_SENTENCE.strip() in text
-    assert "does not control the number of false selections" in text
+    assert "LASSO and stability selection" in text
+    assert "100 random halves of the training rows, each time until 3 features had entered" in text
+    assert "at least 75% of the halves" in text
+    assert "is at most 0.9" in text

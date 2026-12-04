@@ -19,7 +19,10 @@ from utils.storyline import render_breadcrumb, render_page_navigation
 from utils.theme import inject_custom_css, render_guidance, render_reviewer_concern, render_step_indicator, render_sidebar_workflow
 from utils.table_export import table
 from data_processor import get_numeric_columns
-from ml.feature_selection import STABILITY_SCREEN_NOTE
+from ml.feature_selection import (
+    STABILITY_DEFAULT_CUTOFF, STABILITY_DEFAULT_PFER, STABILITY_N_SUBSAMPLES, STABILITY_NOTE,
+    stability_bound_sentence, stability_parameters,
+)
 
 init_session_state()
 
@@ -79,9 +82,10 @@ invalidates the p-values of the model you fit on the survivors. Stepwise selecti
 objection — unstable variable sets, biased coefficients, and confidence intervals with wrong
 coverage. The preferred routes are pre-specifying predictors on clinical grounds, or a penalized
 fit (LASSO, ridge, elastic net) that shrinks rather than testing and dropping — and LASSO is
-itself unstable in small samples, which is what the stability-selection screen is here to show you.
-That screen counts how often a lasso picks each feature across random halves of your rows. It
-does not control false selections, so a feature unrelated to the outcome can pass it.
+itself unstable in small samples, which is what Stability Selection is here to deal with.
+It fits the lasso to 100 random halves of your rows and keeps the features chosen in most of
+them, with a stated limit on how many of the kept features are expected to be unrelated to the
+outcome (Meinshausen and Bühlmann, 2010).
 (PROBAST: Wolff et al., *Ann Intern Med* 2019. Harrell, *Regression Modeling Strategies*, 2nd ed.)
 
 Nothing here is taken away by that: these methods are the right tool for high-dimensional
@@ -270,17 +274,49 @@ with col2:
         "high-dimensional discovery, where the survivors are hypotheses rather than a predictor set — "
         "so tick it if that is what you are doing (Wolff et al., *Ann Intern Med* 2019)."
     )
-    run_stability = st.checkbox("Stability Selection (frequency screen)", value=False,
-                                help=STABILITY_SCREEN_NOTE)
+    run_stability = st.checkbox("Stability Selection", value=False, help=STABILITY_NOTE)
+
+# Stability selection's two choices (stabs' cutoff and PFER); q follows from them
+# and the number of candidate features (`ml.feature_selection.stability_parameters`).
+stability_kwargs: Dict = {}
+stability_params_error = None
+if run_stability:
+    with st.container(border=True):
+        st.markdown("**Stability Selection settings**")
+        s_col1, s_col2 = st.columns(2)
+        with s_col1:
+            stability_cutoff = st.slider(
+                "Cutoff: share of the halves a feature must be selected in",
+                0.6, 0.9, float(STABILITY_DEFAULT_CUTOFF), 0.05, key="fs_stability_cutoff",
+                help="Meinshausen and Bühlmann suggest a value between 0.6 and 0.9. "
+                     "A higher cutoff keeps fewer features.")
+        with s_col2:
+            set_q = st.checkbox("Set q (features selected per half) directly",
+                                value=False, key="fs_stability_set_q")
+            if set_q:
+                stability_q = st.number_input(
+                    "q: features the lasso selects in each half", 1,
+                    max(1, len(numeric_features)), min(3, max(1, len(numeric_features))), 1,
+                    key="fs_stability_q")
+                stability_kwargs = {"cutoff": stability_cutoff, "q": int(stability_q)}
+            else:
+                stability_pfer = st.number_input(
+                    "Error bound: expected number of selected features unrelated to the outcome, at most",
+                    0.1, 10.0, float(STABILITY_DEFAULT_PFER), 0.1, key="fs_stability_pfer")
+                stability_kwargs = {"cutoff": stability_cutoff, "pfer": float(stability_pfer)}
+        try:
+            _sp = stability_parameters(len(numeric_features), **stability_kwargs)
+            st.caption(
+                f"With {len(numeric_features)} candidate features, each half selects up to "
+                f"**q = {_sp['q']}** features. {stability_bound_sentence(_sp['pfer_bound'])}")
+        except ValueError as e:
+            stability_params_error = str(e)
+            st.warning(f"⚠️ {stability_params_error}")
 
 # Advanced settings
 with st.expander("⚙️ Advanced Settings", expanded=False):
     cv_folds = st.slider("Cross-validation folds", 3, 10, 5, key="fs_cv_folds")
     fdr_alpha = st.number_input("FDR significance level (α)", 0.01, 0.20, 0.05, 0.01, key="fs_alpha")
-    stability_threshold = st.slider("Stability screen: share of random halves a feature must be chosen in",
-                                    0.3, 0.9, 0.6, 0.05, key="fs_stability_thresh")
-    n_stability_bootstrap = st.slider("Stability screen: number of random halves", 50, 200, 100,
-                                      key="fs_n_bootstrap")
     random_seed = st.session_state.get("random_seed", 42)
 
 # ============================================================================
@@ -385,13 +421,15 @@ if st.button("🔍 Run Feature Selection", type="primary"):
                 st.warning(f"⚠️ Univariate screening could not run: {_explain_method_failure(e)}")
 
         elif method == "stability":
-            status.text(f"Running the stability-selection screen ({n_stability_bootstrap} random halves × {n_features} features)...")
+            status.text(f"Running stability selection ({STABILITY_N_SUBSAMPLES} random halves × {n_features} features)...")
             try:
+                if stability_params_error:
+                    raise ValueError(stability_params_error)
                 result = stability_selection(
                     X, y, numeric_features, task_type,
-                    n_bootstrap=n_stability_bootstrap,
-                    threshold=stability_threshold,
+                    n_bootstrap=STABILITY_N_SUBSAMPLES,
                     random_state=random_seed,
+                    **stability_kwargs,
                 )
                 results.append(result)
             except Exception as e:
@@ -443,6 +481,11 @@ if st.button("🔍 Run Feature Selection", type="primary"):
             'n_features_after': len(consensus),
             'selected': list(consensus),
             'consensus_threshold': consensus_threshold,
+            # What the Methods sentence for stability selection states.
+            'stability': next(({'q': r.details.get('q'), 'cutoff': r.details.get('cutoff'),
+                                'pfer_bound': r.details.get('pfer_bound'),
+                                'n_subsamples': r.details.get('n_fits_succeeded')}
+                               for r in results if r.method == "Stability Selection"), None),
         }
     )
     # `DRIVE-063`. Provenance is what the Methods draft is written from, and it
@@ -569,23 +612,33 @@ if results:
                 try:
                     import plotly.express as px
                     probs = result.details["selection_probabilities"]
+                    d = result.details
                     prob_df = pd.DataFrame([
-                        {"Feature": f, "Share of random halves": p}
+                        {"Feature": f, "Share of halves selecting it": p}
                         for f, p in sorted(probs.items(), key=lambda x: -x[1])
                     ])
                     fig = px.bar(
-                        prob_df, x="Feature", y="Share of random halves",
-                        title="How often the lasso chose each feature",
+                        prob_df, x="Feature", y="Share of halves selecting it",
+                        title=f"Selection frequency over {d.get('n_fits_succeeded')} random halves "
+                              f"(q = {d.get('q')} features per half)",
                     )
+                    fig.update_yaxes(range=[0, 1])
                     fig.add_hline(
-                        y=stability_threshold, line_dash="dash", line_color="red",
-                        annotation_text=f"Threshold ({stability_threshold})",
+                        y=d.get("cutoff"), line_dash="dash", line_color="red",
+                        annotation_text=f"Cutoff ({d.get('cutoff'):.2f})",
                     )
                     fig.update_layout(height=400)
                     st.plotly_chart(fig)
                 except Exception:
                     pass
-                st.caption(STABILITY_SCREEN_NOTE)
+                _d = result.details
+                st.info(
+                    f"**{len(result.selected_features)} stable feature(s)** "
+                    f"(selected in at least {_d.get('cutoff', 0):.0%} of the halves). "
+                    f"{_d.get('bound_sentence', '')}")
+                st.caption(
+                    STABILITY_NOTE + " The bound holds if the features unrelated to the outcome "
+                    "are equally likely to be selected and the lasso does no worse than chance.")
 
     # Consensus features
     st.header("Consensus Features")

@@ -1,19 +1,14 @@
-"""The stability-selection screen runs for every outcome type, at one penalty scale.
+"""Stability selection with error control, for every outcome type.
 
-Three or more classes: scikit-learn's multinomial fit returns one coefficient
-row per class, and the screen used to flatten that K x p matrix onto p counts,
-which raised on every subsample, so the screen always refused. A feature now
-counts as selected on a subsample when any class's coefficient for it is
-non-zero.
+Meinshausen & Bühlmann (2010) with the parameters of the R package stabs
+(stabsel_parameters, sampling.type = "MB"): two of q, the cutoff and the PFER
+are chosen and the third derived; each half-subsample selects the first q
+variables on its lasso path; the stable set is every variable selected in at
+least the cutoff share of the halves; the expected number of stable variables
+unrelated to the outcome is at most q^2 / ((2 * cutoff - 1) * p).
 
-Two classes: the L1 logistic fit used C = 100, a penalty 30 times lighter than
-the lasso's on a 30-row subsample. scikit-learn's L1 logistic minimizes
-C * sum(log loss) + ||b||_1; divided by C * n that is the mean log loss plus
-(1 / (C n)) ||b||_1, so C = 1 / (alpha * n) puts the lasso's alpha = 0.01 on the
-same mean-loss scale (ml/feature_selection.py, `stability_selection`).
-
-The numbers the screen produces are pinned against base R in
-tests/test_stability_selection_counts_match_r.py.
+The per-subsample numbers are pinned against base R in
+tests/test_stability_selection_counts_match_r.py; these tests cover the rules.
 """
 import os
 import sys
@@ -26,81 +21,105 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import ml.feature_selection as fs  # noqa: E402
 from ml.feature_selection import stability_selection  # noqa: E402
 
-# Spelled out, so the tests fail rather than error where the constant is missing.
-ALPHA = 0.01
 
+# ── parameters ─────────────────────────────────────────────────────────────
 
-class _ThreeClassStub:
-    """A LogisticRegression stand-in with one coefficient row per class.
-
-    Feature a is non-zero only in the third class's row, feature b in none,
-    feature c in every row.
-    """
-
-    def __init__(self, *args, **kwargs):
-        self.C = kwargs.get("C")
-
-    def fit(self, X, y):
-        self.coef_ = np.array([[0.0, 0.0, 0.4],
-                               [0.0, 0.0, -0.2],
-                               [0.7, 0.0, 0.1]])
-        self.intercept_ = np.zeros(3)
-        return self
-
-
-def test_three_classes_run_and_a_feature_counts_if_any_class_uses_it(monkeypatch):
-    import sklearn.linear_model as sklm
-
-    monkeypatch.setattr(sklm, "LogisticRegression", _ThreeClassStub)
+def test_defaults_are_cutoff_three_quarters_and_one_expected_false_selection():
     rng = np.random.RandomState(0)
-    X = rng.normal(size=(60, 3))
-    y = np.repeat([0, 1, 2], 20)
-    res = stability_selection(X, y, ["a", "b", "c"], "classification", n_bootstrap=10)
-    assert res.details["n_fits_succeeded"] == 10
-    assert res.scores == {"a": 1.0, "b": 0.0, "c": 1.0}
-    assert res.selected_features == ["a", "c"]
-    assert res.details["selected_if"] == "any class's coefficient is non-zero"
+    X = rng.normal(size=(80, 20))
+    y = X[:, 0] + rng.normal(size=80)
+    res = stability_selection(X, y, [f"f{j}" for j in range(20)], "regression")
+    assert res.details["cutoff"] == 0.75
+    assert res.details["pfer_requested"] == 1.0
+    assert res.details["q"] == 3                      # floor(sqrt(1 * 0.5 * 20))
+    assert res.details["pfer_bound"] == pytest.approx(0.9)
+    assert res.details["false_selection_control"] is True
 
 
-def test_three_classes_run_with_the_real_estimator():
-    rng = np.random.RandomState(1)
-    X = rng.normal(size=(90, 4))
-    y = np.repeat([0, 1, 2], 30)
-    X[:, 0] += y
-    res = stability_selection(X, y, list("abcd"), "classification", n_bootstrap=10)
-    assert res.details["n_fits_succeeded"] == 10
-    assert res.scores["a"] == 1.0
+def test_two_of_three_are_required_and_checked():
+    with pytest.raises(ValueError, match="exactly two"):
+        fs.stability_parameters(20, cutoff=0.75, q=3, pfer=1.0)
+    with pytest.raises(ValueError, match="between 0.5 and 1"):
+        fs.stability_parameters(20, cutoff=0.4, pfer=1.0)
+    with pytest.raises(ValueError, match="cannot exceed"):
+        fs.stability_parameters(20, q=21, pfer=1.0)
+    with pytest.raises(ValueError, match="greater than 0"):
+        fs.stability_parameters(20, cutoff=0.75, pfer=0)
 
 
-@pytest.mark.parametrize("n_rows", [60, 200])
-def test_the_logistic_penalty_is_the_lasso_penalty_on_the_mean_loss_scale(monkeypatch, n_rows):
-    import sklearn.linear_model as sklm
-
-    seen = []
-
-    class Recording(sklm.LogisticRegression):
-        def fit(self, X, y, *a, **k):
-            seen.append((self.C, len(y)))
-            return super().fit(X, y, *a, **k)
-
-    monkeypatch.setattr(sklm, "LogisticRegression", Recording)
-    rng = np.random.RandomState(2)
-    X = rng.normal(size=(n_rows, 3))
-    y = (X[:, 0] + rng.normal(size=n_rows) > 0).astype(int)
-    stability_selection(X, y, list("abc"), "classification", n_bootstrap=5)
-    assert getattr(fs, "STABILITY_ALPHA", None) == ALPHA
-    assert len(seen) == 5
-    for C, n_sub in seen:
-        assert n_sub == n_rows // 2
-        assert C == pytest.approx(1.0 / (ALPHA * n_sub), rel=1e-12)
+def test_too_few_features_for_the_bound_is_explained_not_run():
+    # floor(sqrt(1 * 0.5 * 1)) = 0: no feature could be selected in a half.
+    with pytest.raises(ValueError, match="q would be 0"):
+        fs.stability_parameters(1, cutoff=0.75, pfer=1.0)
 
 
-def test_the_result_says_it_does_not_control_false_selections():
-    rng = np.random.RandomState(3)
-    X = rng.normal(size=(60, 3))
-    y = X[:, 0] + rng.normal(size=60)
-    res = stability_selection(X, y, list("abc"), "regression", n_bootstrap=10)
-    assert "does not control false selections" in res.description
-    assert "a feature unrelated to the outcome can pass" in res.description
-    assert res.details.get("false_selection_control") is False
-    assert res.details.get("penalty_alpha") == ALPHA
+def test_the_bound_is_stated_in_words():
+    assert fs.stability_bound_sentence(0.9) == (
+        "On average, at most 0.9 of the selected features is expected to be unrelated "
+        "to the outcome (Meinshausen-Bühlmann error bound).")
+    assert "at most 2 of the selected features are expected" in fs.stability_bound_sentence(2.0)
+
+
+# ── the path rule ──────────────────────────────────────────────────────────
+
+def test_variables_entering_together_beyond_q_are_all_left_out():
+    path = [frozenset(), frozenset({1}), frozenset({1, 2}), frozenset({1, 2, 3, 4})]
+    assert fs._first_q_on_path(path, 3) == frozenset({1, 2})
+    assert fs._first_q_on_path(path, 4) == frozenset({1, 2, 3, 4})
+
+
+def test_a_variable_that_left_the_path_still_counts_toward_q():
+    path = [frozenset({1}), frozenset({1, 2}), frozenset({2}), frozenset({2, 3})]
+    assert fs._first_q_on_path(path, 2) == frozenset({2})
+    assert fs._first_q_on_path(path, 3) == frozenset({2, 3})
+
+
+# ── every outcome runs, and the result says what it controls ───────────────
+
+@pytest.mark.parametrize("n_classes", [2, 3, 4])
+def test_class_outcomes_run_and_find_the_related_feature(n_classes):
+    rng = np.random.RandomState(n_classes)
+    n = 240
+    X = rng.normal(size=(n, 10))
+    y = np.digitize(X[:, 0] + 0.5 * rng.normal(size=n),
+                    np.quantile(X[:, 0], np.linspace(0, 1, n_classes + 1)[1:-1]))
+    res = stability_selection(X, y, [f"f{j}" for j in range(10)], "classification",
+                              n_bootstrap=20)
+    assert res.details["n_fits_succeeded"] == 20
+    assert "f0" in res.selected_features
+
+
+def test_the_numeric_path_does_not_depend_on_the_outcome_units():
+    rng = np.random.RandomState(5)
+    X = rng.normal(size=(100, 12))
+    y = X[:, 0] - 0.5 * X[:, 1] + rng.normal(size=100)
+    names = [f"f{j}" for j in range(12)]
+    a = stability_selection(X, y, names, "regression", n_bootstrap=30)
+    b = stability_selection(X, y * 1000.0, names, "regression", n_bootstrap=30)
+    assert a.scores == b.scores
+
+
+def test_the_logistic_solver_reaches_its_optimum():
+    rng = np.random.RandomState(6)
+    Z = fs._standardize_subsample(rng.normal(size=(50, 6)))
+    for K in (2, 3):
+        y = rng.randint(0, K, size=50)
+        Y = (y[:, None] == np.arange(K)[None, :]).astype(float)
+        Yf = Y[:, [1]] if K == 2 else Y
+        lam = 0.3 * float(np.max(np.abs(Z.T @ (Yf - Yf.mean(axis=0))) / 50))
+        b0 = (np.log(Yf.mean(axis=0) / (1 - Yf.mean(axis=0))) if K == 2
+              else np.log(Yf.mean(axis=0)) - np.log(Yf.mean(axis=0)[0]))
+        B, b0, worst = fs._l1_logistic_solve(Z, Yf, K == 2, lam, np.zeros((6, Yf.shape[1])), b0)
+        assert worst < 1e-10
+        assert np.any(B != 0)
+
+
+def test_the_result_states_q_the_cutoff_and_the_bound():
+    rng = np.random.RandomState(7)
+    X = rng.normal(size=(80, 20))
+    y = X[:, 0] + rng.normal(size=80)
+    res = stability_selection(X, y, [f"f{j}" for j in range(20)], "regression",
+                              n_bootstrap=20)
+    assert "the first 3 to enter the lasso path" in res.description
+    assert "at least 75%" in res.description
+    assert "at most 0.9 of the selected features is expected to be unrelated" in res.description
