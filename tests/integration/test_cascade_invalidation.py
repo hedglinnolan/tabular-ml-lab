@@ -491,4 +491,14 @@ class TestFullRoundTrip:
         results = _ss_get(at, 'model_results', {})
         assert 'ridge' in results, "Round-trip: training must produce results"
         assert 'metrics' in results['ridge']
+        # K7 (decision D14): the test metrics exist only after the model is
+        # marked for the paper and the test set opened for it.
+        assert results['ridge']['metrics'] == {}
+        assert results['ridge']['val_metrics']['RMSE'] > 0
+        at.multiselect(key="paper_marks_widget").set_value(["ridge"])
+        at.run()
+        at.button(key="open_test_set_btn").click()
+        at.run()
+        assert_no_exception(at, "Round-trip: open the test set")
+        results = _ss_get(at, 'model_results', {})
         assert results['ridge']['metrics']['RMSE'] > 0
