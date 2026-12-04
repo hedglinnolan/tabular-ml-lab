@@ -5,6 +5,11 @@ reports, in the order a package help page uses: what is computed, by which
 function with which arguments, what it means, how it was checked, where
 conventions differ, and a worked example small enough to do by hand.
 
+Everything a reader checks is structured rather than written into prose:
+formulas are LaTeX (`Formula`), example data are tables (`Table`), and the
+hand calculation is a list of one-line steps, each with its formula and the
+number it gives (`Step`). The page renders the LaTeX with KaTeX.
+
 The worked example is code, not a picture of code: `Example.code` is the
 snippet shown on the page, and the page runs that same string to print the
 live output. `Value` holds, for each number the example produces, the hand
@@ -14,7 +19,7 @@ snippet and holds the live output to both.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
 #: What computes the number. "library" is a call to a published package whose
@@ -29,6 +34,33 @@ KINDS = {
 
 
 @dataclass(frozen=True)
+class Formula:
+    """One display formula (LaTeX, rendered by KaTeX) and an optional note (Markdown)."""
+    latex: str
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Table:
+    """A small table. Column labels and cells are Markdown, so `$...$` math works.
+
+    `align` gives one character per column, `l`, `c` or `r`; by default the first
+    column is left-aligned and the rest right-aligned, which suits numbers.
+    """
+    columns: Tuple[str, ...]
+    rows: Tuple[Tuple[Any, ...], ...]
+    caption: str = ""
+    align: str = ""
+
+
+@dataclass(frozen=True)
+class Step:
+    """One line of a hand calculation: a few words, then the formula and its number."""
+    text: str
+    math: str = ""
+
+
+@dataclass(frozen=True)
 class Value:
     """One number of a worked example.
 
@@ -38,7 +70,7 @@ class Value:
     example a published example too large to enumerate by hand), and then the
     value is still held to R. `tol` is the relative tolerance for both
     comparisons; `r_tol` overrides it for R where R's own algorithm stops
-    early (it is stated beside the value).
+    early (it is stated beside the value). `label` is Markdown.
     """
     name: str
     label: str
@@ -50,12 +82,14 @@ class Value:
 @dataclass(frozen=True)
 class Example:
     """A worked example: tiny data, the app's code, the hand steps, and R."""
-    data: str
+    data: Tuple[Table, ...]
     code: str
-    hand: str
+    steps: Tuple[Step, ...]
     r_code: str
     values: Tuple[Value, ...]
-    #: Shown under the live output when the example simplifies something
+    #: One sentence under the data tables (what the data are, what is assumed).
+    data_note: str = ""
+    #: Shown under the comparison when the example simplifies something
     #: (a gate lowered so the data fit on screen, a step shown on its own).
     note: str = ""
 
@@ -65,6 +99,7 @@ class Convention:
     """An honest-broker note: another valid convention, and where they part."""
     title: str
     text: str
+    table: Optional[Table] = None
 
 
 @dataclass(frozen=True)
@@ -83,7 +118,7 @@ class Entry:
     summary: str
     surfaces: Tuple[str, ...]
     kind: str
-    formula: str
+    formula: Tuple[Formula, ...]
     implementation: str
     meaning: str
     verification: str
@@ -109,6 +144,24 @@ class Group:
     blurb: str
 
 
+def T(columns, *rows, caption: str = "", align: str = "") -> Table:
+    """A `Table` from a column tuple and rows."""
+    return Table(tuple(columns), tuple(tuple(r) for r in rows), caption, align)
+
+
+def S(text: str, math: str = "") -> Step:
+    return Step(text, math)
+
+
+def F(latex: str, note: str = "") -> Formula:
+    return Formula(latex, note)
+
+
+def column(name: str, values, label: str = "$i$") -> Table:
+    """A one-variable data table: observation number and value."""
+    return T((label, name), *((i, v) for i, v in enumerate(values, start=1)))
+
+
 def run_example(example: Example) -> Dict[str, Any]:
     """Run an example's snippet and return its `result` dict.
 
@@ -126,7 +179,3 @@ def run_example(example: Example) -> Dict[str, Any]:
 def as_float(value: Any) -> float:
     """A result value as a float (numpy scalars and bools included)."""
     return float(value)
-
-
-def _field_names() -> Tuple[str, ...]:
-    return tuple(f for f in Entry.__dataclass_fields__)  # pragma: no cover

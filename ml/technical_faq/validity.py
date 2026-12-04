@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from ml.technical_faq.model import Convention, Entry, Example, TableRow, Value
+from ml.technical_faq.model import F, S, T, Convention, Entry, Example, TableRow, Value
 
 # Twenty residuals ±0.25, ±0.5, …, ±2.5 (exact in binary, so ties survive
 # y − ŷ), alternating in sign along the prediction 1…20.
@@ -12,6 +12,7 @@ _M2 = 2 * 0.0625 * 385 / _N
 _M4 = 2 * 0.25 ** 4 * 25333 / _N
 _G2_SMALL = _M4 / _M2 ** 2 - 3
 _G2 = ((_N + 1) * _G2_SMALL + 6) * (_N - 1) / ((_N - 2) * (_N - 3))
+_RES = tuple((-1) ** i * 0.25 * math.ceil(i / 2) for i in range(1, 21))
 
 VALIDITY_RESIDUALS = Entry(
     anchor="validity-residual-checks",
@@ -21,13 +22,14 @@ VALIDITY_RESIDUALS = Entry(
     surfaces=("Train & Compare: Validity (continuous outcome)",),
     kind="custom",
     formula=(
-        "Out-of-fold (or validation) residuals r_i = y_i − ŷ_i;  needs n ≥ 20\n"
-        "Pattern:  z = (ŷ − mean ŷ)/SD₀(ŷ); regress r on (1, z, z², z³); share = R² of that fit;\n"
-        "          F = (share/3) / ((1 − share)/(n − 4)) on (3, n − 4) df.\n"
-        "          Warn when share ≥ 0.05 and p < 0.01 (a straight-line part is named separately)\n"
-        "Spread:   ρ = Spearman correlation of |r_i| with ŷ_i;  warn when |ρ| ≥ 0.30\n"
-        "Q–Q:      G₁ = adjusted skewness, G₂ = adjusted excess kurtosis (bias-corrected, SAS/SPSS 'type 2');\n"
-        "          warn when |G₁| > 1 or G₂ > 3; the plot shows standardized residuals against Φ⁻¹((i − 0.5)/n)"),
+        F(r"r_i = y_i - \hat y_i,\qquad z_i = \frac{\hat y_i - \bar{\hat y}}{\mathrm{SD}(\hat y)}",
+          "out-of-fold (or validation) residuals; every check needs $n \\ge 20$"),
+        F(r"\text{pattern share} = R^2\!\left(r \sim 1 + z + z^2 + z^3\right),\qquad F = \frac{\text{share}/3}{(1 - \text{share})/(n - 4)}",
+          "warns when the share is at least 0.05 and $p < 0.01$ on $(3,\\ n-4)$ df; a straight-line part is named separately"),
+        F(r"\rho = \operatorname{Spearman}\big(\lvert r_i\rvert,\ \hat y_i\big)", "spread: warns when $\\lvert\\rho\\rvert \\ge 0.30$"),
+        F(r"G_1 = g_1\,\frac{\sqrt{n(n-1)}}{n-2},\qquad G_2 = \frac{(n+1)\,g_2 + 6}{(n-2)(n-3)}\,(n-1),\qquad g_2 = \frac{m_4}{m_2^2} - 3",
+          "Q–Q: adjusted skewness and excess kurtosis; warns when $\\lvert G_1\\rvert > 1$ or $G_2 > 3$"),
+    ),
     implementation=(
         "The application's own code: `ml/model_validity.py` `residual_pattern` (`numpy.linalg."
         "lstsq`, `scipy.stats.f.sf`), `spread_vs_fitted` (`scipy.stats.spearmanr`) and "
@@ -45,7 +47,7 @@ VALIDITY_RESIDUALS = Entry(
         "beside the check."),
     verification=(
         "`tests/r/model_validity_reference.R` refits the cubic with `lm` and its F test, the "
-        "Spearman correlation, and G₁/G₂ as e1071's type 2 in base R; "
+        "Spearman correlation, and $G_1$/$G_2$ as e1071's type 2 in base R; "
         "`tests/test_model_validity_matches_r.py` pins them (largest difference 5e-16)."),
     rows=(TableRow("residual_pattern, spread_vs_fitted, residual_qq", "custom (application code, ml/model_validity.py) using NumPy and SciPy 1.18.0",
                    "R 4.6.0 lm() + F test, cor(method = 'spearman'), e1071 type-2 skewness and kurtosis in base R (tests/r/model_validity_reference.R), pinned in tests/test_model_validity_matches_r.py; worked example hand = live = R"),),
@@ -53,19 +55,22 @@ VALIDITY_RESIDUALS = Entry(
     pytests=("tests/test_model_validity_matches_r.py", "tests/test_validity_checks_from_known_truth.py"),
     conventions=(
         Convention("Cut points are the app's",
-                   "The 5% share with p < 0.01, |ρ| ≥ 0.30, |G₁| > 1 and G₂ > 3 are reading "
-                   "rules stated in every sentence that uses them, not published standards. "
-                   "The spread rule is the coach's existing one; the Q–Q cut points pass Laplace "
-                   "errors (excess kurtosis 3) and warn on t with 5 df (6)."),
+                   "The 5% share with $p < 0.01$, $\\lvert\\rho\\rvert \\ge 0.30$, $\\lvert G_1\\rvert > 1$ and "
+                   "$G_2 > 3$ are reading rules stated in every sentence that uses them, not published "
+                   "standards. The spread rule is the coach's existing one; the Q–Q cut points pass "
+                   "Laplace errors (excess kurtosis 3) and warn on $t$ with 5 df (6)."),
         Convention("No formal heteroscedasticity test",
-                   "Breusch–Pagan or White tests give a p-value that grows significant with n for "
-                   "any small departure; the app reports an effect size (ρ) instead."),
+                   "Breusch–Pagan or White tests give a p-value that grows significant with $n$ for "
+                   "any small departure; the app reports an effect size ($\\rho$) instead."),
     ),
-    references=("Joanes DN, Gill CA. The Statistician 1998;47:183-189 (G₁, G₂).",
+    references=("Joanes DN, Gill CA. The Statistician 1998;47:183-189 (adjusted skewness and kurtosis).",
                 "Cook RD, Weisberg S. Residuals and Influence in Regression. 1982."),
     example=Example(
-        data=("Twenty rows. Predictions ŷ = 1, 2, …, 20. Residuals alternate in sign and grow in "
-              "steps of 0.25: −0.25, +0.25, −0.5, +0.5, …, −2.5, +2.5, so y = ŷ + r."),
+        data=(T(("$i$", *(str(i) for i in range(1, 11))),
+                (r"$\hat y_i$", *range(1, 11)), ("$r_i$", *_RES[:10]), align="l" + "r" * 10),
+              T(("$i$", *(str(i) for i in range(11, 21))),
+                (r"$\hat y_i$", *range(11, 21)), ("$r_i$", *_RES[10:]), align="l" + "r" * 10)),
+        data_note=r"Twenty rows; $y = \hat y + r$. The residuals alternate in sign and grow in steps of 0.25.",
         code=(
             "import numpy as np\n"
             "from ml.model_validity import residual_pattern, residual_qq, spread_vs_fitted\n"
@@ -77,26 +82,26 @@ VALIDITY_RESIDUALS = Entry(
             "          'G1': qq.plot['skew'], 'G2': qq.plot['excess_kurtosis'],\n"
             "          'qq_warns': float(qq.status == 'warn'),\n"
             "          'pattern (not repeated by hand)': f\"{pattern.cell}: {pattern.reason}\"}"),
-        hand=(
-            "**Spread.** |r| = 0.25, 0.25, 0.5, 0.5, …, 2.5, 2.5 rises with ŷ in tied pairs. Pair k "
-            "shares ranks 2k − 1 and 2k, so both get 2k − 0.5; ŷ has ranks 1…20. Pearson on the "
-            "ranks: Σ(rank|r| · rank ŷ) = Σₖ (2k − 0.5)(4k − 1) = 2865; Σ rank|r|² = 2865; "
-            "Σ rank ŷ² = 2870; 20 · 10.5² = 2205. ρ = 660/√(660 · 665) = √(660/665) = **0.996234** "
-            "≥ 0.30, so the check warns (**1**).\n\n"
-            "**Q–Q.** The residuals are symmetric about 0, so G₁ = **0**. With n = 20: "
-            "m₂ = 2 · 0.25² · (1² + … + 10²)/20 = 2.40625; m₄ = 2 · 0.25⁴ · (1⁴ + … + 10⁴)/20 = "
-            "2 · 0.00390625 · 25333/20 = 9.895703. g₂ = m₄/m₂² − 3 = −1.290909. "
-            "G₂ = ((n + 1)g₂ + 6)(n − 1)/((n − 2)(n − 3)) = (21 · −1.290909 + 6) · 19/306 = "
-            "**−1.310695**. Both inside the cut points: the check passes (**0**)."),
+        steps=(
+            S(r"$\lvert r\rvert$ rises with $\hat y$ in tied pairs; pair $k$ gets the mean rank of $2k-1$ and $2k$", r"\operatorname{rank}\lvert r\rvert = (1.5,\ 1.5,\ 3.5,\ 3.5,\ \dots,\ 19.5,\ 19.5)"),
+            S(r"Pearson on the ranks: $\sum \operatorname{rank}\lvert r\rvert\cdot\operatorname{rank}\hat y = 2865$, $\sum \operatorname{rank}\lvert r\rvert^2 = 2865$, $\sum\operatorname{rank}\hat y^2 = 2870$, $n\bar R^2 = 2205$",
+              r"\rho = \frac{660}{\sqrt{660\cdot 665}} = 0.996234"),
+            S(r"$\lvert\rho\rvert \ge 0.30$, so the spread check warns", r"1"),
+            S("The residuals are symmetric about 0", r"G_1 = 0"),
+            S("Moments", r"m_2 = \tfrac{2\cdot 0.25^2\cdot 385}{20} = 2.40625,\quad m_4 = \tfrac{2\cdot 0.25^4\cdot 25333}{20} = 9.895703"),
+            S("Excess kurtosis", r"g_2 = 9.895703 / 2.40625^2 - 3 = -1.290909"),
+            S("Adjusted", r"G_2 = \frac{21\cdot(-1.290909) + 6}{18\cdot 17}\cdot 19 = -1.310695"),
+            S("Both inside the cut points, so the Q–Q check passes", r"0"),
+        ),
         r_code=(
             "i <- 1:20; p <- i; r <- (-1)^i * 0.25 * ceiling(i / 2); n <- 20; d <- r - mean(r)\n"
             "g1 <- mean(d^3) / mean(d^2)^1.5; g2 <- mean(d^4) / mean(d^2)^2 - 3\n"
             "c(spread_rho = cor(abs(r), p, method = 'spearman'), spread_warns = 1, G1 = g1 * sqrt(n * (n - 1)) / (n - 2), G2 = ((n + 1) * g2 + 6) * (n - 1) / ((n - 2) * (n - 3)), qq_warns = 0)"),
         values=(
-            Value("spread_rho", "Spearman ρ of |residual| with prediction", math.sqrt(660 / 665)),
+            Value("spread_rho", r"Spearman $\rho$ of $\lvert r\rvert$ with $\hat y$", math.sqrt(660 / 665)),
             Value("spread_warns", "Spread check warns (1 = yes)", 1),
-            Value("G1", "Adjusted skewness G₁", 0.0),
-            Value("G2", "Adjusted excess kurtosis G₂", _G2),
+            Value("G1", "Adjusted skewness $G_1$", 0.0),
+            Value("G2", "Adjusted excess kurtosis $G_2$", _G2),
             Value("qq_warns", "Q–Q check warns (1 = yes)", 0),
         ),
         note=("The pattern check's cubic fit is shown live but not repeated by hand; "
@@ -112,15 +117,16 @@ VALIDITY_FIT = Entry(
     surfaces=("Train & Compare: Validity",),
     kind="custom",
     formula=(
-        "Overfitting gap = score on training rows − score on unseen rows; warn above 0.10 (R²) or 0.05 (AUC, accuracy);\n"
-        "  not applicable to random forests and extra trees, which fit their training rows by design\n"
-        "Fold stability = SD of fold scores / SD of the score over 200 random subsets of the pooled\n"
-        "  out-of-fold rows the size of a fold (seed 0); warn above 2\n"
-        "Cook's distance D_i = e_i² h_i / (p s² (1 − h_i)²),  s² = SSE/(n − p),  h_i = leverage, p = coefficients;\n"
-        "  read on the training rows; warn when any D_i > median of F(p, n − p)\n"
-        "Events per parameter = rarer-class count / predictor columns after preprocessing; warn below 10\n"
-        "Separation: linear program max Σ s_i x_iᵀb subject to s_i x_iᵀb ≥ 0, −1 ≤ b ≤ 1 (s_i = ±1);\n"
-        "  a positive optimum means some direction splits the classes"),
+        F(r"\text{gap} = s_{\text{train}} - s_{\text{unseen}}",
+          "warns above 0.10 ($R^2$) or 0.05 (AUC, accuracy); not applicable to random forests and extra trees, which fit their training rows by design"),
+        F(r"\text{fold stability} = \frac{\mathrm{SD}(\text{fold scores})}{\mathrm{SD}(\text{score on 200 random subsets of fold size})}",
+          "subsets of the pooled out-of-fold rows, seed 0; warns above 2"),
+        F(r"D_i = \frac{e_i^2\, h_i}{p\, s^2\,(1 - h_i)^2},\qquad s^2 = \frac{\mathrm{SSE}}{n - p}",
+          "Cook's distance on the training rows; $h_i$ is the leverage, $p$ the number of coefficients; warns when any $D_i$ exceeds the median of $F(p,\\ n-p)$"),
+        F(r"\mathrm{EPP} = \frac{\text{rarer-class count}}{\text{predictor columns after preprocessing}}", "warns below 10"),
+        F(r"\max_{b\,\in\,[-1,1]^{p}} \sum_i s_i\, x_i^{\top} b \quad\text{subject to}\quad s_i\, x_i^{\top} b \ge 0",
+          "separation: $s_i = \\pm 1$ by class; a positive optimum means some direction splits the classes"),
+    ),
     implementation=(
         "The application's own code: `ml/model_validity.py` `overfitting_gap`, `fold_stability`, "
         "`cooks_distance` (pseudo-inverse fit, `scipy.stats.f.ppf(0.5, p, n − p)`), "
@@ -148,10 +154,10 @@ VALIDITY_FIT = Entry(
     r_scripts=("tests/r/model_validity_reference.R",),
     pytests=("tests/test_model_validity_matches_r.py", "tests/test_validity_checks_from_known_truth.py"),
     conventions=(
-        Convention("Cook's cut: median of F versus 4/n or 1",
-                   "Common rules flag D > 1 or D > 4/n. The app uses Cook's own reference, the "
-                   "median of F(p, n − p), which is about 1 for large n and lower for small n. "
-                   "The EDA influence screen counts D > 1 (see *Leverage and Cook's distance*)."),
+        Convention("Cook's cut: median of $F$ versus $4/n$ or 1",
+                   "Common rules flag $D > 1$ or $D > 4/n$. The app uses Cook's own reference, the "
+                   "median of $F(p,\\ n-p)$, which is about 1 for large $n$ and lower for small $n$. "
+                   "The EDA influence screen counts $D > 1$ (see *Leverage and Cook's distance*)."),
         Convention("Ten events per parameter",
                    "Ten is Peduzzi's rule of thumb; Riley et al. (2019) give sample-size criteria "
                    "that depend on the outcome rate and expected fit, and often ask for more."),
@@ -160,9 +166,12 @@ VALIDITY_FIT = Entry(
                 "Peduzzi P, et al. J Clin Epidemiol 1996;49:1373-1379.",
                 "Konis K. Linear programming algorithms for detecting separated data in binary logistic regression models. DPhil thesis, Oxford, 2007."),
     example=Example(
-        data=("Gap: R² 0.92 on the training rows, 0.78 out of fold (a ridge model). Events: 30 events "
-              "and 170 non-events over 4 predictor columns. Influence: x = (0, 1, 2, 3, 4, 8), "
-              "y = (1, 2, 2, 4, 5, 4)."),
+        data=(
+            T(("Check", "Input"), ("Overfitting gap", "R² 0.92 on training rows, 0.78 out of fold (a ridge model)"),
+              ("Events per parameter", "30 events, 170 non-events, 4 predictor columns"), align="ll"),
+            T(("$i$", "$x_i$", "$y_i$"), (1, 0, 1), (2, 1, 2), (3, 2, 2), (4, 3, 4), (5, 4, 5), (6, 8, 4),
+              caption="Influence: one predictor, six training rows"),
+        ),
         code=(
             "import numpy as np\n"
             "from ml.model_validity import cooks_distance, events_per_parameter, overfitting_gap\n"
@@ -173,26 +182,26 @@ VALIDITY_FIT = Entry(
             "          'epp': epp.value, 'epp_warns': float(epp.status == 'warn'),\n"
             "          'cook_max': cook.value, 'cook_cut': cook.plot['cut'],\n"
             "          'rows_above_cut': int((cook.plot['cook'] > cook.plot['cut']).sum())}"),
-        hand=(
-            "**Gap.** 0.92 − 0.78 = **0.14**, above the 0.10 allowed for R²: warns (**1**).\n\n"
-            "**Events per parameter.** 30 events in the rarer class / 4 columns = **7.5**, below 10: "
-            "warns (**1**).\n\n"
-            "**Cook's distance.** x̄ = 3, ȳ = 3, Σ(x − x̄)² = 40, Σ(x − x̄)(y − ȳ) = 16, so the line is "
-            "ŷ = 1.8 + 0.4x and the residuals are (−0.8, −0.2, −0.6, 1.0, 1.6, −1.0). SSE = 5.6 and "
-            "s² = 5.6/(6 − 2) = 1.4. The last row (x = 8) has leverage h = 1/6 + 25/40 = 19/24, so "
-            "D = 1² · (19/24)/(2 · 1.4 · (5/24)²) = 456/70 = **6.514286**, the largest. The cut is "
-            "the median of F(2, 4); for 2 numerator df the median is ν(2^{2/ν} − 1)/2 = "
-            "2(√2 − 1) = **0.828427**. **1** row is above it."),
+        steps=(
+            S("Gap, above the 0.10 allowed for $R^2$, so it warns (1)", r"0.92 - 0.78 = 0.14"),
+            S("Events per parameter, below 10, so it warns (1)", r"30 / 4 = 7.5"),
+            S(r"Least squares: $\bar x = \bar y = 3$, $\sum(x-\bar x)^2 = 40$, $\sum(x-\bar x)(y-\bar y) = 16$", r"\hat y = 1.8 + 0.4\,x"),
+            S("Residuals and error variance", r"e = (-0.8,\ -0.2,\ -0.6,\ 1.0,\ 1.6,\ -1.0),\quad s^2 = 5.6/4 = 1.4"),
+            S("Leverage of row 6 ($x = 8$)", r"h_6 = \tfrac{1}{6} + \tfrac{25}{40} = \tfrac{19}{24}"),
+            S("Its Cook's distance, the largest", r"D_6 = \frac{1^2\cdot 19/24}{2\cdot 1.4\cdot (5/24)^2} = \frac{456}{70} = 6.514286"),
+            S(r"Cut: the median of $F(2,\,4)$; for 2 numerator df it is $\tfrac{\nu}{2}(2^{2/\nu} - 1)$", r"2(\sqrt{2} - 1) = 0.828427"),
+            S("Rows above the cut", r"1"),
+        ),
         r_code=(
             "x <- c(0, 1, 2, 3, 4, 8); y <- c(1, 2, 2, 4, 5, 4); D <- cooks.distance(lm(y ~ x))\n"
             "c(gap = 0.92 - 0.78, gap_warns = 1, epp = 30 / 4, epp_warns = 1, cook_max = max(D), cook_cut = qf(0.5, 2, 4), rows_above_cut = sum(D > qf(0.5, 2, 4)))"),
         values=(
-            Value("gap", "Overfitting gap (R²)", 0.92 - 0.78),
+            Value("gap", "Overfitting gap ($R^2$)", 0.92 - 0.78),
             Value("gap_warns", "Gap check warns (1 = yes)", 1),
             Value("epp", "Events per parameter", 30 / 4),
             Value("epp_warns", "Events check warns (1 = yes)", 1),
             Value("cook_max", "Largest Cook's distance", 456 / 70, tol=1e-9),
-            Value("cook_cut", "Cut: median of F(2, 4)", 2 * (math.sqrt(2) - 1)),
+            Value("cook_cut", "Cut: median of $F(2, 4)$", 2 * (math.sqrt(2) - 1)),
             Value("rows_above_cut", "Rows above the cut", 1),
         ),
         note=("Fold stability draws random subsets and is not shown here. Separation is a linear "

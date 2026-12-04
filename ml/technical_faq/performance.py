@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from ml.technical_faq.model import Convention, Entry, Example, TableRow, Value
+from ml.technical_faq.model import F, S, T, Convention, Entry, Example, TableRow, Value
 
 SKL = "scikit-learn 1.9.0"
 
@@ -11,15 +11,17 @@ REGRESSION_METRICS = Entry(
     anchor="regression-metrics",
     title="Regression metrics: RMSE, MAE, R² and median absolute error",
     group="performance",
-    summary="How far the predictions fall from the observed outcome, in the outcome's own unit (RMSE, MAE, median absolute error) and as a share of its variance (R²).",
+    summary="How far the predictions fall from the observed outcome, in the outcome's own unit (RMSE, MAE, median absolute error) and as a share of its variance ($R^2$).",
     surfaces=("Train & Compare", "Report Export", "Sensitivity Analysis"),
     kind="library",
     formula=(
-        "e_i  = y_i − ŷ_i                      (observed minus predicted)\n"
-        "MAE  = (1/n) Σ |e_i|\n"
-        "RMSE = sqrt( (1/n) Σ e_i² )\n"
-        "MedianAE = median |e_i|\n"
-        "R²   = 1 − Σ e_i² / Σ (y_i − ȳ)²        (ȳ = mean of the rows scored)"),
+        F(r"e_i = y_i - \hat y_i", "observed minus predicted"),
+        F(r"\mathrm{MAE} = \frac{1}{n}\sum_{i=1}^{n} \lvert e_i\rvert \qquad "
+          r"\mathrm{RMSE} = \sqrt{\frac{1}{n}\sum_{i=1}^{n} e_i^2} \qquad "
+          r"\mathrm{MedAE} = \operatorname{median}_i \lvert e_i\rvert"),
+        F(r"R^2 = 1 - \frac{\sum_i e_i^2}{\sum_i (y_i - \bar y)^2}",
+          r"$\bar y$ is the mean of the rows being scored"),
+    ),
     implementation=(
         "`ml/eval.py` `calculate_regression_metrics(y_true, y_pred)` calls "
         "`sklearn.metrics.mean_absolute_error`, `numpy.sqrt(mean_squared_error(...))` and "
@@ -31,11 +33,11 @@ REGRESSION_METRICS = Entry(
         "table shows the mean over folds (see *Cross-validation summaries*)."),
     meaning=(
         "RMSE and MAE are in the outcome's unit: an RMSE of 12 mg/dL means a typical miss "
-        "of about 12 mg/dL. RMSE weighs large misses more than MAE does, so RMSE ≥ MAE, and "
-        "a big gap between them says a few rows are missed badly. R² is the share of the "
+        "of about 12 mg/dL. RMSE weighs large misses more than MAE does, so RMSE $\\ge$ MAE, and"
+        "a big gap between them says a few rows are missed badly. $R^2$ is the share of the "
         "outcome's variance in these rows that the predictions account for. It can be "
         "negative: then the model does worse than predicting the mean of these rows. "
-        "R² uses the mean of the rows being scored, not the training mean."),
+        "$R^2$ uses the mean of the rows being scored, not the training mean."),
     verification=(
         "`tests/r/library_metrics_reference.R` computes the four numbers in base R and "
         "`tests/test_library_metrics_match_r.py` pins them (largest difference 0). The "
@@ -46,10 +48,10 @@ REGRESSION_METRICS = Entry(
     r_scripts=("tests/r/library_metrics_reference.R",),
     pytests=("tests/test_library_metrics_match_r.py",),
     conventions=(
-        Convention("R² reference mean",
-                   "R² here is 1 − SSE/SST with SST about the mean of the scored rows, as "
+        Convention("$R^2$ reference mean",
+                   "$R^2$ here is $1 - \\mathrm{SSE}/\\mathrm{SST}$ with SST about the mean of the scored rows, as "
                    "`r2_score` and R's `1 - sum(e^2)/sum((y - mean(y))^2)`. Some papers report "
-                   "the squared correlation between y and ŷ instead; that is never negative "
+                   "the squared correlation between $y$ and $\\hat y$ instead; that is never negative "
                    "and ignores bias, so it is a different number."),
         Convention("Mean of fold RMSEs",
                    "The cross-validated RMSE is the mean of the per-fold RMSEs, not the square "
@@ -58,27 +60,28 @@ REGRESSION_METRICS = Entry(
     ),
     references=("scikit-learn User Guide, section 3.4 'Metrics and scoring: regression metrics'.",),
     example=Example(
-        data="Observed y = (3, 5, 2, 7); predicted ŷ = (2.5, 5, 3, 8).",
+        data=(T(("$i$", "$y_i$", r"$\hat y_i$"), (1, 3, 2.5), (2, 5, 5), (3, 2, 3), (4, 7, 8)),),
         code=(
             "import numpy as np\n"
             "from ml.eval import calculate_regression_metrics\n"
             "y = np.array([3, 5, 2, 7.0])\n"
             "yhat = np.array([2.5, 5, 3, 8.0])\n"
             "result = calculate_regression_metrics(y, yhat)"),
-        hand=(
-            "1. Errors e = y − ŷ = (0.5, 0, −1, −1); |e| = (0.5, 0, 1, 1).\n"
-            "2. MAE = (0.5 + 0 + 1 + 1) / 4 = **0.625**.\n"
-            "3. Σ e² = 0.25 + 0 + 1 + 1 = 2.25, so RMSE = √(2.25 / 4) = **0.75**.\n"
-            "4. Sorted |e| = (0, 0.5, 1, 1); the median is (0.5 + 1) / 2 = **0.75**.\n"
-            "5. ȳ = 17/4 = 4.25; Σ (y − ȳ)² = 1.5625 + 0.5625 + 5.0625 + 7.5625 = 14.75; "
-            "R² = 1 − 2.25 / 14.75 = **0.847458**."),
+        steps=(
+            S("Errors", r"e = y - \hat y = (0.5,\ 0,\ -1,\ -1)"),
+            S("MAE", r"\tfrac{1}{4}(0.5 + 0 + 1 + 1) = 0.625"),
+            S("RMSE", r"\sqrt{\tfrac{1}{4}(0.25 + 0 + 1 + 1)} = \sqrt{0.5625} = 0.75"),
+            S("Median absolute error: the middle of $(0,\\ 0.5,\\ 1,\\ 1)$", r"\tfrac{1}{2}(0.5 + 1) = 0.75"),
+            S("Total sum of squares, with $\\bar y = 4.25$", r"1.5625 + 0.5625 + 5.0625 + 7.5625 = 14.75"),
+            S("$R^2$", r"1 - \tfrac{2.25}{14.75} = 0.847458"),
+        ),
         r_code=(
             "y <- c(3, 5, 2, 7); p <- c(2.5, 5, 3, 8); e <- y - p\n"
             "c(MAE = mean(abs(e)), RMSE = sqrt(mean(e^2)), R2 = 1 - sum(e^2) / sum((y - mean(y))^2), MedianAE = median(abs(e)))"),
         values=(
             Value("MAE", "MAE", 2.5 / 4),
             Value("RMSE", "RMSE", math.sqrt(2.25 / 4)),
-            Value("R2", "R²", 1 - 2.25 / 14.75),
+            Value("R2", "$R^2$", 1 - 2.25 / 14.75),
             Value("MedianAE", "Median absolute error", (0.5 + 1) / 2),
         ),
     ),
@@ -92,9 +95,12 @@ ACCURACY_LOG_LOSS = Entry(
     surfaces=("Train & Compare", "Report Export", "Sensitivity Analysis"),
     kind="library",
     formula=(
-        "Accuracy = (1/n) Σ 1[ŷ_i = y_i]\n"
-        "Log loss = −(1/n) Σ log p_i(y_i)        (p_i(y_i) = predicted probability of the observed class)\n"
-        "In cross-validation, ŷ_i = positive when p_i ≥ 0.5 (two classes), else the most probable class."),
+        F(r"\text{Accuracy} = \frac{1}{n}\sum_{i=1}^{n} \mathbf{1}[\hat y_i = y_i]"),
+        F(r"\text{Log loss} = -\frac{1}{n}\sum_{i=1}^{n} \log p_i(y_i)",
+          "$p_i(y_i)$ is the predicted probability of the class observed in row $i$"),
+        F(r"\hat y_i = \text{event} \iff p_i \ge 0.5",
+          "how out-of-fold labels are read for two classes; otherwise the most probable class"),
+    ),
     implementation=(
         "`ml/eval.py` `calculate_classification_metrics` calls `sklearn.metrics.accuracy_score"
         "(y_true, y_pred)` (defaults) and `log_loss(y_true, y_proba, labels=...)`, with `labels` "
@@ -106,8 +112,8 @@ ACCURACY_LOG_LOSS = Entry(
         "Accuracy depends on the class balance: with 90% non-events, predicting 'no event' "
         "for everyone scores 0.90. Read it beside the share of the largest class. Log loss "
         "is 0 for perfect, certain predictions; predicting 50% for every row of a two-class "
-        "outcome gives log 2 = 0.693. Lower is better. A single row predicted at 1% that "
-        "turns out to be an event adds −log(0.01)/n = 4.6/n to it."),
+        "outcome gives $\\log 2 = 0.693$. Lower is better. A single row predicted at 1% that "
+        "turns out to be an event adds $-\\log(0.01)/n = 4.6/n$ to it."),
     verification=(
         "`tests/r/library_metrics_reference.R` (accuracy, log loss, and log loss with a class "
         "absent from the test rows), pinned by `tests/test_library_metrics_match_r.py` and "
@@ -119,12 +125,12 @@ ACCURACY_LOG_LOSS = Entry(
     conventions=(
         Convention("Natural logarithm",
                    "Log loss uses the natural log, as scikit-learn and most R packages do. "
-                   "Some texts use log base 2 (bits); divide by log 2 = 0.693 to convert."),
+                   "Some texts use log base 2 (bits); divide by $\\ln 2 = 0.693$ to convert."),
     ),
     references=("scikit-learn User Guide, section 3.4 'Classification metrics: accuracy score, log loss'.",),
     example=Example(
-        data=("Five rows, outcome y = (0, 0, 1, 1, 1); predicted class (0, 1, 1, 0, 1); predicted "
-              "probability of class 1 = (0.1, 0.6, 0.7, 0.4, 0.9)."),
+        data=(T(("$i$", "$y_i$", r"$\hat y_i$", r"$p_i = \Pr(y = 1)$"),
+                (1, 0, 0, 0.1), (2, 0, 1, 0.6), (3, 1, 1, 0.7), (4, 1, 0, 0.4), (5, 1, 1, 0.9)),),
         code=(
             "import numpy as np\n"
             "from ml.eval import calculate_classification_metrics\n"
@@ -133,12 +139,11 @@ ACCURACY_LOG_LOSS = Entry(
             "p1 = np.array([0.1, 0.6, 0.7, 0.4, 0.9])\n"
             "m = calculate_classification_metrics(y, pred, np.column_stack([1 - p1, p1]))\n"
             "result = {'Accuracy': m['Accuracy'], 'LogLoss': m['LogLoss']}"),
-        hand=(
-            "1. The predicted class matches y in rows 1, 3 and 5: accuracy = 3/5 = **0.6**.\n"
-            "2. Probability given to the observed class: row 1 (y = 0) 0.9; row 2 (y = 0) 0.4; "
-            "row 3 0.7; row 4 0.4; row 5 0.9.\n"
-            "3. Log loss = −(ln 0.9 + ln 0.4 + ln 0.7 + ln 0.4 + ln 0.9) / 5 = "
-            "−(−0.10536 − 0.91629 − 0.35667 − 0.91629 − 0.10536) / 5 = **0.479995**."),
+        steps=(
+            S("Rows 1, 3 and 5 are right", r"\text{Accuracy} = \tfrac{3}{5} = 0.6"),
+            S("Probability given to the observed class", r"(0.9,\ 0.4,\ 0.7,\ 0.4,\ 0.9)"),
+            S("Log loss", r"-\tfrac{1}{5}\,(\ln 0.9 + \ln 0.4 + \ln 0.7 + \ln 0.4 + \ln 0.9) = 0.479995"),
+        ),
         r_code=(
             "y <- c(0, 0, 1, 1, 1); pred <- c(0, 1, 1, 0, 1); p1 <- c(0.1, 0.6, 0.7, 0.4, 0.9)\n"
             "c(Accuracy = mean(pred == y), LogLoss = -mean(log(ifelse(y == 1, p1, 1 - p1))))"),
@@ -158,9 +163,12 @@ F1_SCORE = Entry(
     surfaces=("Train & Compare", "Report Export", "Sensitivity Analysis"),
     kind="library",
     formula=(
-        "Two classes, event class c:  precision = TP/(TP+FP), recall = TP/(TP+FN)\n"
-        "  F1 = 2 · precision · recall / (precision + recall) = 2TP / (2TP + FP + FN)\n"
-        "Three or more classes:  macro F1 = (1/K) Σ_k F1_k   (each class in turn as 'positive')"),
+        F(r"\text{precision} = \frac{TP}{TP + FP} \qquad \text{recall} = \frac{TP}{TP + FN}",
+          "for the event class"),
+        F(r"F_1 = \frac{2\,\text{precision}\cdot\text{recall}}{\text{precision} + \text{recall}} = \frac{2\,TP}{2\,TP + FP + FN}"),
+        F(r"F_1^{\text{macro}} = \frac{1}{K}\sum_{k=1}^{K} F_{1,k}",
+          "three or more classes: each class in turn as the positive one"),
+    ),
     implementation=(
         "`ml/eval.py` `f1_metric(y_true, y_pred, classes)` calls `sklearn.metrics.f1_score` "
         "with `average='binary'`, `pos_label` = the event class and `zero_division=0` for two "
@@ -177,7 +185,7 @@ F1_SCORE = Entry(
         "classes (0.5 on out-of-fold rows, stated in the caption). It is not symmetric: the "
         "F1 of the other class is a different number."),
     verification=(
-        "`tests/r/library_metrics_reference.R` computes 2TP/(2TP+FP+FN) and the macro mean "
+        "`tests/r/library_metrics_reference.R` computes $2TP/(2TP+FP+FN)$ and the macro mean "
         "in base R; `tests/test_library_metrics_match_r.py` and "
         "`tests/test_f1_means_the_positive_class.py` pin them."),
     rows=(TableRow("f1_metric (f1_score, average='binary' with pos_label, or 'macro')", SKL,
@@ -197,8 +205,8 @@ F1_SCORE = Entry(
     references=("Van Rijsbergen CJ. Information Retrieval, 2nd ed. 1979 (the F measure).",
                 "scikit-learn User Guide, section 3.4 'Precision, recall and F-measures'."),
     example=Example(
-        data=("Ten rows. Observed y = (1, 1, 1, 1, 0, 0, 0, 0, 0, 0); predicted "
-              "(1, 1, 1, 0, 1, 0, 0, 0, 0, 0). The event class is 1."),
+        data=(T(("", "predicted 1", "predicted 0"), ("observed 1 (4 rows)", 3, 1), ("observed 0 (6 rows)", 1, 5),
+                caption="Ten rows; the event class is 1."),),
         code=(
             "import numpy as np\n"
             "from sklearn.metrics import f1_score\n"
@@ -208,11 +216,12 @@ F1_SCORE = Entry(
             "result = {'F1': f1_metric(y, pred, classes=[0, 1]),\n"
             "          # for contrast only; the app does not report this one\n"
             "          'F1_weighted': f1_score(y, pred, average='weighted')}"),
-        hand=(
-            "1. Event class 1: TP = 3 (rows 1–3), FN = 1 (row 4), FP = 1 (row 5).\n"
-            "2. F1 = 2·3 / (2·3 + 1 + 1) = 6/8 = **0.75** (precision 3/4, recall 3/4).\n"
-            "3. For contrast, class 0: TP = 5, FP = 1, FN = 1, so F1₀ = 10/12 = 0.8333. "
-            "Weighted by the class shares (4 and 6 of 10): 0.4·0.75 + 0.6·0.8333 = **0.8**."),
+        steps=(
+            S("Event class 1", r"TP = 3,\quad FN = 1,\quad FP = 1"),
+            S("Its F1", r"F_1 = \frac{2\cdot 3}{2\cdot 3 + 1 + 1} = 0.75"),
+            S("For contrast, class 0", r"F_{1,0} = \frac{2\cdot 5}{2\cdot 5 + 1 + 1} = 0.833333"),
+            S("Weighted by the class shares 0.4 and 0.6", r"0.4\cdot 0.75 + 0.6\cdot 0.833333 = 0.8"),
+        ),
         r_code=(
             "y <- c(1, 1, 1, 1, 0, 0, 0, 0, 0, 0); p <- c(1, 1, 1, 0, 1, 0, 0, 0, 0, 0)\n"
             "f1 <- function(k) 2 * sum(p == k & y == k) / (2 * sum(p == k & y == k) + sum(p == k & y != k) + sum(p != k & y == k))\n"
@@ -232,8 +241,12 @@ ROC_AUC = Entry(
     surfaces=("Train & Compare (ranks the models)", "Report Export", "Sensitivity Analysis"),
     kind="library",
     formula=(
-        "Two classes:  AUC = (1/(n₁ n₀)) Σ_{i: event} Σ_{j: non-event} [ 1(p_i > p_j) + ½·1(p_i = p_j) ]\n"
-        "K classes:    AUC_macro = (1/K) Σ_k AUC(class k against the rest, scored on column k)"),
+        F(r"\mathrm{AUC} = \frac{1}{n_1 n_0}\sum_{i:\,y_i = 1}\ \sum_{j:\,y_j = 0}"
+          r"\Big(\mathbf{1}[p_i > p_j] + \tfrac{1}{2}\,\mathbf{1}[p_i = p_j]\Big)",
+          "two classes: the share of event / non-event pairs ranked correctly"),
+        F(r"\mathrm{AUC}_{\text{macro}} = \frac{1}{K}\sum_{k=1}^{K}\mathrm{AUC}\big(\text{class }k\text{ vs the rest, on column }k\big)",
+          "three or more classes"),
+    ),
     implementation=(
         "`ml/eval.py` `calculate_classification_metrics` calls `sklearn.metrics.roc_auc_score"
         "(y_true, y_proba[:, 1])` for two classes (column 1 is the larger label, scikit-learn's "
@@ -265,10 +278,14 @@ ROC_AUC = Entry(
     references=("Hanley JA, McNeil BJ. Radiology 1982;143:29-36.",
                 "scikit-learn User Guide, section 3.4 'Receiver operating characteristic (ROC)'."),
     example=Example(
-        data=("Two classes: y = (0, 0, 1, 1), predicted risk (0.1, 0.4, 0.35, 0.8).\n\n"
-              "Three classes: y = (0, 0, 0, 1, 1, 2), predicted probabilities per row "
-              "(class 0, 1, 2): (0.7, 0.2, 0.1), (0.5, 0.3, 0.2), (0.2, 0.5, 0.3), "
-              "(0.3, 0.6, 0.1), (0.4, 0.4, 0.2), (0.1, 0.3, 0.6)."),
+        data=(
+            T(("$i$", "$y_i$", "$p_i$"), (1, 0, 0.1), (2, 0, 0.4), (3, 1, 0.35), (4, 1, 0.8),
+              caption="Two classes"),
+            T(("$i$", "$y_i$", r"$p_{i0}$", r"$p_{i1}$", r"$p_{i2}$"),
+              (1, 0, 0.7, 0.2, 0.1), (2, 0, 0.5, 0.3, 0.2), (3, 0, 0.2, 0.5, 0.3),
+              (4, 1, 0.3, 0.6, 0.1), (5, 1, 0.4, 0.4, 0.2), (6, 2, 0.1, 0.3, 0.6),
+              caption="Three classes: one probability column per class"),
+        ),
         code=(
             "import numpy as np\n"
             "from sklearn.metrics import roc_auc_score\n"
@@ -281,26 +298,24 @@ ROC_AUC = Entry(
             "result = {'AUC_binary': m2['ROC-AUC'], 'AUC_macro': m3['ROC-AUC'],\n"
             "          # for contrast only; the app does not report this one\n"
             "          'AUC_weighted': roc_auc_score(y3, P3, multi_class='ovr', average='weighted')}"),
-        hand=(
-            "**Two classes.** Event risks {0.35, 0.8}, non-event risks {0.1, 0.4}. Of the four "
-            "pairs, 0.35 > 0.1, 0.35 < 0.4, 0.8 > 0.1, 0.8 > 0.4: AUC = 3/4 = **0.75**.\n\n"
-            "**Three classes, one class against the rest.**\n"
-            "- Class 0 (column 0): events {0.7, 0.5, 0.2} vs others {0.3, 0.4, 0.1}: 3 + 3 + 1 = 7 "
-            "of 9 pairs, AUC₀ = 7/9.\n"
-            "- Class 1 (column 1): events {0.6, 0.4} vs others {0.2, 0.3, 0.5, 0.3}: 4 + 3 = 7 of "
-            "8, AUC₁ = 7/8.\n"
-            "- Class 2 (column 2): event {0.6} vs others {0.1, 0.2, 0.3, 0.1, 0.2}: 5 of 5, AUC₂ = 1.\n"
-            "- Macro: (7/9 + 7/8 + 1)/3 = **0.884259**. Weighted by shares 3, 2, 1 of 6: "
-            "(3·7/9 + 2·7/8 + 1)/6 = **0.847222**."),
+        steps=(
+            S("Two classes: of the four event / non-event pairs, three are ranked correctly "
+              "($0.35 > 0.1$, $0.8 > 0.1$, $0.8 > 0.4$; not $0.35 < 0.4$)", r"\mathrm{AUC} = \tfrac{3}{4} = 0.75"),
+            S("Class 0 vs the rest, on $p_{i0}$: $3 + 3 + 1$ of $3 \\times 3$ pairs", r"\mathrm{AUC}_0 = \tfrac{7}{9}"),
+            S("Class 1 vs the rest, on $p_{i1}$: $4 + 3$ of $2 \\times 4$ pairs", r"\mathrm{AUC}_1 = \tfrac{7}{8}"),
+            S("Class 2 vs the rest, on $p_{i2}$: $5$ of $1 \\times 5$ pairs", r"\mathrm{AUC}_2 = 1"),
+            S("Macro: the plain mean", r"\tfrac{1}{3}\left(\tfrac{7}{9} + \tfrac{7}{8} + 1\right) = 0.884259"),
+            S("Weighted, by class shares $3, 2, 1$ of $6$", r"\tfrac{1}{6}\left(3\cdot\tfrac{7}{9} + 2\cdot\tfrac{7}{8} + 1\right) = 0.847222"),
+        ),
         r_code=(
             "auc <- function(s, e) mean(outer(s[e], s[!e], function(a, b) (a > b) + 0.5 * (a == b)))\n"
             "y3 <- c(0, 0, 0, 1, 1, 2); P <- rbind(c(.7, .2, .1), c(.5, .3, .2), c(.2, .5, .3), c(.3, .6, .1), c(.4, .4, .2), c(.1, .3, .6))\n"
             "a <- sapply(0:2, function(k) auc(P[, k + 1], y3 == k))\n"
             "c(AUC_binary = auc(c(0.1, 0.4, 0.35, 0.8), c(0, 0, 1, 1) == 1), AUC_macro = mean(a), AUC_weighted = sum(a * table(y3)) / length(y3))"),
         values=(
-            Value("AUC_binary", "ROC-AUC, two classes", 3 / 4),
-            Value("AUC_macro", "ROC-AUC, macro one-vs-rest", (7 / 9 + 7 / 8 + 1) / 3),
-            Value("AUC_weighted", "Weighted one-vs-rest (contrast, not reported)", (3 * 7 / 9 + 2 * 7 / 8 + 1) / 6),
+            Value("AUC_binary", "AUC, two classes", 3 / 4),
+            Value("AUC_macro", "AUC, macro one-vs-rest", (7 / 9 + 7 / 8 + 1) / 3),
+            Value("AUC_weighted", "Weighted one-vs-rest (contrast)", (3 * 7 / 9 + 2 * 7 / 8 + 1) / 6),
         ),
     ),
 )
@@ -313,9 +328,11 @@ AVERAGE_PRECISION = Entry(
     surfaces=("Train & Compare", "Report Export"),
     kind="library",
     formula=(
-        "Sort rows by predicted risk, highest first. At each distinct threshold t_k:\n"
-        "  P_k = events at or above t_k / rows at or above t_k,   R_k = events at or above t_k / all events\n"
-        "AP = Σ_k (R_k − R_{k−1}) · P_k        (a step sum, no interpolation)"),
+        F(r"P_k = \frac{\#\{\text{events with } p \ge t_k\}}{\#\{\text{rows with } p \ge t_k\}} \qquad "
+          r"R_k = \frac{\#\{\text{events with } p \ge t_k\}}{\#\{\text{events}\}}",
+          "at each distinct threshold $t_k$, highest risk first"),
+        F(r"\mathrm{AP} = \sum_k (R_k - R_{k-1})\,P_k", "a step sum, no interpolation"),
+    ),
     implementation=(
         "`ml/eval.py` `calculate_classification_metrics` calls `sklearn.metrics."
         "average_precision_score(y_true, y_proba[:, 1])` (defaults: `pos_label=1`, no "
@@ -348,7 +365,7 @@ AVERAGE_PRECISION = Entry(
     references=("Davis J, Goadrich M. The relationship between precision-recall and ROC curves. ICML 2006.",
                 "scikit-learn User Guide, section 3.4 'Precision, recall and F-measures'."),
     example=Example(
-        data="y = (0, 0, 1, 1), predicted risk (0.1, 0.4, 0.35, 0.8).",
+        data=(T(("$i$", "$y_i$", "$p_i$"), (1, 0, 0.1), (2, 0, 0.4), (3, 1, 0.35), (4, 1, 0.8)),),
         code=(
             "import numpy as np\n"
             "from sklearn.metrics import auc, precision_recall_curve\n"
@@ -359,20 +376,21 @@ AVERAGE_PRECISION = Entry(
             "result = {'AP': m['PR-AUC'],\n"
             "          # for contrast only; the app does not report this one\n"
             "          'trapezoid': auc(rec, prec)}"),
-        hand=(
-            "1. Order by risk: 0.8 (event), 0.4 (non-event), 0.35 (event), 0.1 (non-event).\n"
-            "2. Threshold 0.8: P = 1/1, R = 1/2. Threshold 0.4: P = 1/2, R = 1/2. Threshold 0.35: "
-            "P = 2/3, R = 2/2.\n"
-            "3. AP = (1/2 − 0)·1 + (1/2 − 1/2)·(1/2) + (1 − 1/2)·(2/3) = 1/2 + 1/3 = **0.833333**.\n"
-            "4. Trapezoid through (R, P) = (0, 1), (0.5, 1), (0.5, 0.5), (1, 2/3): "
-            "0.5·(1 + 1)/2 + 0 + 0.5·(0.5 + 2/3)/2 = **0.791667**."),
+        steps=(
+            S("Threshold $0.8$ (an event)", r"P = \tfrac{1}{1},\quad R = \tfrac{1}{2}"),
+            S("Threshold $0.4$ (a non-event)", r"P = \tfrac{1}{2},\quad R = \tfrac{1}{2}"),
+            S("Threshold $0.35$ (an event)", r"P = \tfrac{2}{3},\quad R = 1"),
+            S("Average precision", r"\tfrac{1}{2}\cdot 1 + 0\cdot\tfrac{1}{2} + \tfrac{1}{2}\cdot\tfrac{2}{3} = 0.833333"),
+            S("For contrast, the trapezoid through $(R, P) = (0, 1), (0.5, 1), (0.5, 0.5), (1, \\tfrac{2}{3})$",
+              r"0.5\cdot\tfrac{1 + 1}{2} + 0.5\cdot\tfrac{0.5 + 2/3}{2} = 0.791667"),
+        ),
         r_code=(
             "y <- c(0, 0, 1, 1); p <- c(0.1, 0.4, 0.35, 0.8); o <- order(-p)\n"
             "tp <- cumsum(y[o]); P <- tp / seq_along(o); R <- tp / sum(y)\n"
             "c(AP = sum(diff(c(0, R)) * P), trapezoid = sum(diff(c(0, R)) * (c(1, P[-length(P)]) + P) / 2))"),
         values=(
             Value("AP", "Average precision", 0.5 * 1 + 0 * 0.5 + 0.5 * (2 / 3)),
-            Value("trapezoid", "Trapezoid area (contrast, not reported)", 0.5 * (1 + 1) / 2 + 0.5 * (0.5 + 2 / 3) / 2),
+            Value("trapezoid", "Trapezoid area (contrast)", 0.5 * (1 + 1) / 2 + 0.5 * (0.5 + 2 / 3) / 2),
         ),
     ),
 )
@@ -385,10 +403,13 @@ CV_SUMMARIES = Entry(
     surfaces=("Train & Compare: Performance on unseen data", "Report Export"),
     kind="custom",
     formula=(
-        "Fold k: s_k = metric on fold k's held-out rows (RMSE for a continuous outcome, AUC for a binary one)\n"
-        "Mean = (1/K) Σ s_k;   SD = sqrt( Σ (s_k − mean)² / (K − 1) );   range = min s_k – max s_k\n"
-        "Δ_k = s_k(model) − s_k(best);   mean Δ, range of Δ, count of folds where the best did better\n"
-        "Report Export: Δ_k = s_k(A) − s_k(B), with mean, SD (K − 1) and range"),
+        F(r"\bar s = \frac{1}{K}\sum_{k=1}^{K} s_k \qquad "
+          r"\mathrm{SD} = \sqrt{\frac{1}{K-1}\sum_{k=1}^{K}(s_k - \bar s)^2}",
+          "$s_k$ is the metric on fold $k$'s held-out rows: RMSE for a continuous outcome, AUC for a binary one"),
+        F(r"\Delta_k = s_k(\text{model}) - s_k(\text{best})",
+          "Train & Compare: mean, range, and the number of folds where the best did better; "
+          r"Report Export: $\Delta = A - B$ with mean, SD and range"),
+    ),
     implementation=(
         "The application's own code. `ml/eval.py` `perform_cross_validation(..., "
         "return_predictions=True)` fits each fold with the preprocessing refitted inside the "
@@ -429,10 +450,11 @@ CV_SUMMARIES = Entry(
     pytests=("tests/test_fold_scores_get_no_p_values.py", "tests/test_performance_is_decided_on_unseen_rows.py",
              "tests/test_cv_keeps_out_of_fold_predictions.py"),
     conventions=(
-        Convention("Sample SD (n − 1) everywhere",
+        Convention("Sample SD ($n - 1$) everywhere",
                    "Every SD the app prints (folds, seeds, residuals, Bland–Altman, Table 1) "
-                   "divides by n − 1, as R's `sd()`. NumPy's default `np.std` divides by n; "
-                   "the app passes `ddof=1`."),
+                   "divides by $n - 1$, as R's `sd()`. NumPy's default `np.std` divides by $n$; "
+                   "the app passes `ddof=1`. The one exception is permutation importance's *Std*, "
+                   "which is scikit-learn's (see that entry)."),
         Convention("No test on fold scores",
                    "Some tools print a paired t-test across folds. Its p-value assumes the "
                    "folds are independent samples, which they are not. Corrected resampled "
@@ -443,8 +465,9 @@ CV_SUMMARIES = Entry(
     references=("Nadeau C, Bengio Y. Inference for the generalization error. Machine Learning 2003;52:239-281.",
                 "Hastie T, Tibshirani R, Friedman J. The Elements of Statistical Learning, 2nd ed., section 7.10."),
     example=Example(
-        data=("Five folds, RMSE per fold. Model A: (2.0, 2.4, 2.2, 1.8, 2.6). "
-              "Model B: (2.3, 2.5, 2.1, 2.2, 2.9). Lower RMSE is better."),
+        data=(T(("Fold $k$", "Model A: $s_k$", "Model B: $s_k$"),
+                (1, 2.0, 2.3), (2, 2.4, 2.5), (3, 2.2, 2.1), (4, 1.8, 2.2), (5, 2.6, 2.9),
+                caption="RMSE in each of five folds (lower is better)"),),
         code=(
             "from ml.eval import cv_fold_differences\n"
             "from ml.unseen_performance import (CV, Basis, best_models, differences_from_best,\n"
@@ -461,28 +484,29 @@ CV_SUMMARIES = Entry(
             "          'mean_delta': d['mean'], 'min_delta': d['min'], 'max_delta': d['max'],\n"
             "          'best_better': d['best_better'], 'sd_delta_export': export['sd_delta'],\n"
             "          'best_is_A': float(best == 'A')}"),
-        hand=(
-            "1. Model A: mean = (2.0 + 2.4 + 2.2 + 1.8 + 2.6)/5 = 11/5 = **2.2**. Deviations "
-            "(−0.2, 0.2, 0, −0.4, 0.4), squares sum to 0.4, SD = √(0.4/4) = **0.316228**. Range "
-            "**1.8** to **2.6**.\n"
-            "2. Model B's mean is 12/5 = 2.4, so A is best (lower RMSE): **1** (yes).\n"
-            "3. Δ = B − A per fold = (0.3, 0.1, −0.1, 0.4, 0.3): mean **0.2**, range **−0.1** to "
-            "**0.4**; A did better (Δ > 0) in **4** of 5 folds.\n"
-            "4. Report Export's SD of Δ: deviations (0.1, −0.1, −0.3, 0.2, 0.1), squares sum to "
-            "0.16, SD = √(0.16/4) = **0.2**."),
+        steps=(
+            S("Model A's mean", r"\bar s_A = \tfrac{1}{5}(2.0 + 2.4 + 2.2 + 1.8 + 2.6) = 2.2"),
+            S("Its SD, from deviations $(-0.2,\\ 0.2,\\ 0,\\ -0.4,\\ 0.4)$", r"\sqrt{0.4/4} = 0.316228"),
+            S("Its range", r"1.8 \text{ to } 2.6"),
+            S("Model B's mean is $2.4$, so A is best", r"\text{best} = A \;(1)"),
+            S("Differences $\\Delta = B - A$", r"(0.3,\ 0.1,\ -0.1,\ 0.4,\ 0.3)"),
+            S("Mean and range of $\\Delta$", r"\bar\Delta = 0.2,\quad -0.1 \text{ to } 0.4"),
+            S("Folds where A did better ($\\Delta > 0$)", r"4 \text{ of } 5"),
+            S("SD of $\\Delta$ (Report Export), deviations $(0.1,\\ -0.1,\\ -0.3,\\ 0.2,\\ 0.1)$", r"\sqrt{0.16/4} = 0.2"),
+        ),
         r_code=(
             "a <- c(2.0, 2.4, 2.2, 1.8, 2.6); b <- c(2.3, 2.5, 2.1, 2.2, 2.9); d <- b - a\n"
             "c(mean_A = mean(a), sd_A = sd(a), min_A = min(a), max_A = max(a), mean_delta = mean(d), min_delta = min(d), max_delta = max(d), best_better = sum(d > 0), sd_delta_export = sd(d), best_is_A = as.numeric(mean(a) < mean(b)))"),
         values=(
-            Value("mean_A", "Model A mean RMSE", 11 / 5),
-            Value("sd_A", "Model A SD across folds", math.sqrt(0.4 / 4)),
-            Value("min_A", "Model A lowest fold", 1.8),
-            Value("max_A", "Model A highest fold", 2.6),
-            Value("mean_delta", "Mean Δ (B − A)", 0.2),
-            Value("min_delta", "Smallest Δ", -0.1),
-            Value("max_delta", "Largest Δ", 0.4),
+            Value("mean_A", "Model A: mean RMSE", 11 / 5),
+            Value("sd_A", "Model A: SD across folds", math.sqrt(0.4 / 4)),
+            Value("min_A", "Model A: lowest fold", 1.8),
+            Value("max_A", "Model A: highest fold", 2.6),
+            Value("mean_delta", r"Mean $\Delta$ (B − A)", 0.2),
+            Value("min_delta", r"Smallest $\Delta$", -0.1),
+            Value("max_delta", r"Largest $\Delta$", 0.4),
             Value("best_better", "Folds where A did better", 4),
-            Value("sd_delta_export", "SD of Δ (Report Export)", math.sqrt(0.16 / 4)),
+            Value("sd_delta_export", r"SD of $\Delta$ (Report Export)", math.sqrt(0.16 / 4)),
             Value("best_is_A", "A is the best model (1 = yes)", 1),
         ),
     ),

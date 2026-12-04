@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import math
 
-from ml.technical_faq.model import Convention, Entry, Example, TableRow, Value
+from ml.technical_faq.model import F, S, T, Convention, Entry, Example, TableRow, Value
 
 SKL = "scikit-learn 1.9.0"
 
 # x1 = 1..6 and y = 1 + 2·x1 exactly, so the fitted line is exact and the R²
-# after shuffling x1 is 1 − Σ(x − x_shuffled)² / Σ(x − x̄)².
+# after shuffling x1 is 1 − Σ(x − x_shuffled)² / Σ(x − mean x)².
 _SS = 17.5
 _PI = (40 / _SS, 14 / _SS, 16 / _SS)
 _PI_MEAN = sum(_PI) / 3
@@ -18,13 +18,15 @@ PERMUTATION_IMPORTANCE = Entry(
     anchor="permutation-importance",
     title="Permutation importance",
     group="explain",
-    summary="How much a model's score on the test rows drops when one predictor's values are shuffled, averaged over repeated shuffles: R² for a continuous outcome, accuracy for a class outcome.",
+    summary="How much a model's score on the test rows drops when one predictor's values are shuffled, averaged over repeated shuffles: $R^2$ for a continuous outcome, accuracy for a class outcome.",
     surfaces=("Explainability: Permutation Importance", "Report Export (Methods, figures)"),
     kind="library",
     formula=(
-        "s₀ = score of the fitted model on the test rows (R² or accuracy)\n"
-        "For predictor j and repeat k: shuffle column j's values among the rows, score again → s_{jk}\n"
-        "importance_j = mean_k (s₀ − s_{jk});  Std = SD over the repeats (divisor = number of repeats)"),
+        F(r"I_j = \frac{1}{K}\sum_{k=1}^{K}\big(s_0 - s_{jk}\big)",
+          "$s_0$ is the score on the test rows ($R^2$ or accuracy); $s_{jk}$ the score after shuffling predictor $j$ in repeat $k$"),
+        F(r"\mathrm{Std}_j = \sqrt{\frac{1}{K}\sum_{k=1}^{K}\big(s_0 - s_{jk} - I_j\big)^2}",
+          "scikit-learn's spread over repeats, dividing by $K$"),
+    ),
     implementation=(
         "`sklearn.inspection.permutation_importance(estimator, X, y, n_repeats=<slider, default "
         "10>, scoring='r2' or 'accuracy', random_state=42, n_jobs=-1)` in "
@@ -34,7 +36,7 @@ PERMUTATION_IMPORTANCE = Entry(
         "names the metric used. The table's *Importance* is `importances_mean`, *Std* is "
         "`importances_std`."),
     meaning=(
-        "An importance of 0.15 for HbA1c means the model's R² on the test rows falls by 0.15, "
+        "An importance of 0.15 for HbA1c means the model's $R^2$ on the test rows falls by 0.15, "
         "on average, when HbA1c is scrambled. It measures how much this model relies on the "
         "predictor, not whether the predictor causes the outcome. Two correlated predictors "
         "share credit: shuffling one leaves the other to carry the information, so both can "
@@ -53,7 +55,7 @@ PERMUTATION_IMPORTANCE = Entry(
                    "The *Std* column is scikit-learn's `importances_std`, NumPy's default "
                    "standard deviation, which divides by the number of repeats rather than "
                    "repeats − 1. It is the one SD on the page that does; with the default 10 "
-                   "repeats the sample SD would be √(10/9) = 1.054 times larger."),
+                   "repeats the sample SD would be $\\sqrt{10/9} = 1.054$ times larger."),
         Convention("Test rows versus training rows",
                    "Computed on training rows, permutation importance reflects what the model "
                    "memorized as well as what generalizes. The app uses the test rows."),
@@ -62,8 +64,15 @@ PERMUTATION_IMPORTANCE = Entry(
                 "Fisher A, Rudin C, Dominici F. All models are wrong, but many are useful. JMLR 2019;20:1-81.",
                 "scikit-learn User Guide, section 4.2 'Permutation feature importance'."),
     example=Example(
-        data=("Six rows: x1 = (1, 2, 3, 4, 5, 6), x2 = (5, 3, 6, 2, 4, 1), y = 1 + 2·x1 = "
-              "(3, 5, 7, 9, 11, 13). A linear regression fits these exactly (R² = 1). Three repeats."),
+        data=(
+            T(("$i$", "$x_{1}$", "$x_{2}$", "$y = 1 + 2x_1$"), (1, 1, 5, 3), (2, 2, 3, 5), (3, 3, 6, 7),
+              (4, 4, 2, 9), (5, 5, 4, 11), (6, 6, 1, 13)),
+            T(("$i$", "1", "2", "3", "4", "5", "6"), ("Repeat 1", 5, 1, 6, 3, 2, 4), ("Repeat 2", 3, 1, 2, 6, 5, 4),
+              ("Repeat 3", 3, 1, 4, 5, 2, 6),
+              caption="The shuffled x1 column in each of three repeats, as scikit-learn drew them from random_state = 42",
+              align="lrrrrrr"),
+        ),
+        data_note="A linear regression fits these rows exactly, so the score before shuffling is 1.",
         code=(
             "import numpy as np\n"
             "from sklearn.inspection import permutation_importance\n"
@@ -75,30 +84,27 @@ PERMUTATION_IMPORTANCE = Entry(
             "result = {'x1_repeat_1': pi.importances[0, 0], 'x1_repeat_2': pi.importances[0, 1],\n"
             "          'x1_repeat_3': pi.importances[0, 2], 'x1_importance': pi.importances_mean[0],\n"
             "          'x1_std': pi.importances_std[0], 'x2_importance': pi.importances_mean[1]}"),
-        hand=(
-            "1. The fit is exact (ŷ = 1 + 2·x1), so s₀ = R² = 1. After shuffling x1 the prediction is "
-            "1 + 2·x1_shuffled, and R² = 1 − 4Σ(x1 − x1_shuffled)²/(4Σ(x1 − 3.5)²); the drop is "
-            "Σ(x1 − x1_shuffled)²/17.5.\n"
-            "2. scikit-learn shuffles with NumPy's `RandomState`, seeded from `random_state = 42`. For "
-            "six rows its three shuffled x1 columns are (5, 1, 6, 3, 2, 4), (3, 1, 2, 6, 5, 4) and "
-            "(3, 1, 4, 5, 2, 6).\n"
-            "3. Repeat 1: differences (−4, 1, −3, 1, 3, 2), squares sum to 40, drop 40/17.5 = **2.285714**. "
-            "Repeat 2: (−2, 1, 1, −2, 0, 2), 14, drop **0.8**. Repeat 3: (−2, 1, −1, −1, 3, 0), 16, "
-            "drop **0.914286**.\n"
-            "4. Importance = (2.285714 + 0.8 + 0.914286)/3 = **1.333333**. Std over the three repeats, "
-            "dividing by 3: **0.675049**.\n"
-            "5. x2's coefficient is 0, so shuffling it changes nothing: importance **0**."),
+        steps=(
+            S(r"The fit is exact ($\hat y = 1 + 2x_1$), so after shuffling, the drop in $R^2$ is",
+              r"s_0 - s_k = \frac{\sum_i (x_{1i} - x^{\text{shuf}}_{1i})^2}{\sum_i (x_{1i} - 3.5)^2} = \frac{\sum_i (x_{1i} - x^{\text{shuf}}_{1i})^2}{17.5}"),
+            S("Repeat 1: differences $(-4, 1, -3, 1, 3, 2)$", r"40 / 17.5 = 2.285714"),
+            S("Repeat 2: differences $(-2, 1, 1, -2, 0, 2)$", r"14 / 17.5 = 0.8"),
+            S("Repeat 3: differences $(-2, 1, -1, -1, 3, 0)$", r"16 / 17.5 = 0.914286"),
+            S("Importance of $x_1$", r"I_1 = \tfrac{1}{3}(2.285714 + 0.8 + 0.914286) = 1.333333"),
+            S("Std over the three repeats, dividing by 3", r"\mathrm{Std}_1 = 0.675049"),
+            S("$x_2$ has coefficient 0, so shuffling it changes nothing", r"I_2 = 0"),
+        ),
         r_code=(
             "x <- 1:6; s <- rbind(c(5, 1, 6, 3, 2, 4), c(3, 1, 2, 6, 5, 4), c(3, 1, 4, 5, 2, 6))\n"
             "d <- apply(s, 1, function(z) sum((x - z)^2)) / sum((x - mean(x))^2)\n"
             "c(x1_repeat_1 = d[1], x1_repeat_2 = d[2], x1_repeat_3 = d[3], x1_importance = mean(d), x1_std = sqrt(mean((d - mean(d))^2)), x2_importance = 0)"),
         values=(
-            Value("x1_repeat_1", "x1, repeat 1", _PI[0]),
-            Value("x1_repeat_2", "x1, repeat 2", _PI[1]),
-            Value("x1_repeat_3", "x1, repeat 3", _PI[2]),
-            Value("x1_importance", "x1 importance (mean)", _PI_MEAN),
-            Value("x1_std", "x1 Std (divisor 3)", _PI_SD0),
-            Value("x2_importance", "x2 importance", 0.0),
+            Value("x1_repeat_1", "$x_1$, repeat 1", _PI[0]),
+            Value("x1_repeat_2", "$x_1$, repeat 2", _PI[1]),
+            Value("x1_repeat_3", "$x_1$, repeat 3", _PI[2]),
+            Value("x1_importance", "$x_1$ importance (mean)", _PI_MEAN),
+            Value("x1_std", "$x_1$ Std (divisor 3)", _PI_SD0),
+            Value("x2_importance", "$x_2$ importance", 0.0),
         ),
         note=("The shuffles are the ones scikit-learn drew from its seed; R is given them rather "
               "than asked to draw its own."),
@@ -107,6 +113,8 @@ PERMUTATION_IMPORTANCE = Entry(
 
 _X1 = (1, 2, 3, 4, 5)
 _X2 = (3, 1, 4, 2, 5)
+_PD_DATA = T(("$i$", "$x_{1}$", "$x_{2}$", "$y = 1 + 2x_1 + x_2$"),
+             *((i, a, b, 1 + 2 * a + b) for i, (a, b) in enumerate(zip(_X1, _X2), start=1)))
 
 PARTIAL_DEPENDENCE = Entry(
     anchor="partial-dependence",
@@ -116,9 +124,10 @@ PARTIAL_DEPENDENCE = Entry(
     surfaces=("Explainability: Partial Dependence", "Report Export (figures)"),
     kind="library",
     formula=(
-        "PD_j(v) = (1/n) Σ_i f(x_i with x_ij replaced by v)\n"
-        "Grid: 100 evenly spaced values from the 5th to the 95th percentile of x_j\n"
-        "  (all distinct values when there are fewer than 100); 2-D plots: 15 × 15"),
+        F(r"\mathrm{PD}_j(v) = \frac{1}{n}\sum_{i=1}^{n} f\big(x_i \text{ with } x_{ij} := v\big)"),
+        F(r"v \in \{\,100 \text{ evenly spaced values from } Q_{0.05}(x_j) \text{ to } Q_{0.95}(x_j)\,\}",
+          "all distinct values when there are fewer than 100; two-way plots use a 15 × 15 grid"),
+    ),
     implementation=(
         "`sklearn.inspection.partial_dependence(model, X, features=[j], kind='average', "
         "percentiles=(0.05, 0.95), grid_resolution=100)` in `pages/07_Explainability.py`, on the "
@@ -149,8 +158,8 @@ PARTIAL_DEPENDENCE = Entry(
     references=("Friedman JH. Greedy function approximation: a gradient boosting machine. Ann Stat 2001;29:1189-1232.",
                 "scikit-learn User Guide, section 4.1 'Partial dependence and individual conditional expectation plots'."),
     example=Example(
-        data=("Five rows: x1 = (1, 2, 3, 4, 5), x2 = (3, 1, 4, 2, 5), y = 1 + 2·x1 + x2 = "
-              "(6, 6, 11, 11, 16). A linear regression fits these exactly."),
+        data=(_PD_DATA,),
+        data_note="A linear regression fits these rows exactly.",
         code=(
             "import numpy as np\n"
             "from sklearn.inspection import partial_dependence\n"
@@ -159,16 +168,16 @@ PARTIAL_DEPENDENCE = Entry(
             "model = LinearRegression().fit(X, 1 + 2 * X[:, 0] + X[:, 1])\n"
             "pd_ = partial_dependence(model, X, features=[0], kind='average', percentiles=(0.05, 0.95), grid_resolution=100)\n"
             "result = {f'PD(x1 = {v:g})': a for v, a in zip(pd_['grid_values'][0], pd_['average'][0])}"),
-        hand=(
-            "1. x1 has 5 distinct values, fewer than 100, so the grid is (1, 2, 3, 4, 5).\n"
-            "2. With every row's x1 set to v, each prediction is 1 + 2v + x2, and the mean of x2 is "
-            "(3 + 1 + 4 + 2 + 5)/5 = 3. So PD(v) = 4 + 2v.\n"
-            "3. PD = **6**, **8**, **10**, **12**, **14** at v = 1…5: a line whose slope is the "
-            "coefficient, as it should be for a linear model."),
+        steps=(
+            S("$x_1$ has 5 distinct values, fewer than 100, so they are the grid", r"v \in \{1, 2, 3, 4, 5\}"),
+            S("With every row's $x_1$ set to $v$", r"f = 1 + 2v + x_2,\quad \bar x_2 = 3"),
+            S("So the curve is a line with the coefficient as slope", r"\mathrm{PD}(v) = 4 + 2v"),
+            S("At $v = 1, \\dots, 5$", r"6,\ 8,\ 10,\ 12,\ 14"),
+        ),
         r_code=(
             "d <- data.frame(x1 = 1:5, x2 = c(3, 1, 4, 2, 5)); d$y <- 1 + 2 * d$x1 + d$x2; f <- lm(y ~ x1 + x2, d)\n"
             "v <- sapply(1:5, function(g) mean(predict(f, transform(d, x1 = g)))); names(v) <- paste0('PD(x1 = ', 1:5, ')'); v"),
-        values=tuple(Value(f"PD(x1 = {v})", f"Partial dependence at x1 = {v}", 4 + 2 * v) for v in _X1),
+        values=tuple(Value(f"PD(x1 = {v})", f"$\\mathrm{{PD}}(x_1 = {v})$", 4 + 2 * v) for v in _X1),
     ),
 )
 
@@ -184,11 +193,12 @@ SHAP_VALUES = Entry(
     surfaces=("Explainability: SHAP Values", "Report Export (figures, Methods)"),
     kind="library",
     formula=(
-        "f(x) = E[f] + Σ_j φ_j(x)   (contributions add up to the prediction)\n"
-        "Linear model (LinearExplainer, independent background):  φ_j = b_j · (x_j − mean_background(x_j))\n"
-        "Tree model (TreeExplainer, 'tree_path_dependent'): exact Shapley values of the tree, with E[f] and\n"
-        "  the conditional expectations taken over the training rows that reached each node\n"
-        "Other models: KernelExplainer, a weighted-regression approximation over a background sample"),
+        F(r"f(x) = \mathbb{E}[f] + \sum_{j} \phi_j(x)", "the contributions add up to the prediction"),
+        F(r"\phi_j = b_j\,\big(x_j - \bar x_j^{\text{background}}\big)",
+          "linear model, LinearExplainer with an independent background"),
+        F(r"\phi_j = \sum_{S \subseteq N\setminus\{j\}} \frac{\lvert S\rvert!\,(\lvert N\rvert - \lvert S\rvert - 1)!}{\lvert N\rvert!}\,\big(f_{S\cup\{j\}} - f_S\big)",
+          "tree model, TreeExplainer ('tree_path_dependent'): exact Shapley values, with the expectations taken over the training rows that reached each node; other models use KernelExplainer's weighted-regression approximation"),
+    ),
     implementation=(
         "SHAP 0.52 in `pages/07_Explainability.py`: `shap.TreeExplainer(model)` for tree models; "
         "`shap.LinearExplainer(model, X_background)` for linear models; otherwise "
@@ -221,15 +231,15 @@ SHAP_VALUES = Entry(
                    "uses the default."),
         Convention("Log-odds versus probability",
                    "For gradient-boosted classifiers the SHAP values add up to the log-odds, not "
-                   "the probability. A contribution of +0.5 is an odds ratio of e^0.5 = 1.65 for "
+                   "the probability. A contribution of +0.5 is an odds ratio of $e^{0.5} = 1.65$ for "
                    "that person, not 0.5 on the risk scale."),
     ),
     references=("Lundberg SM, Lee S-I. A unified approach to interpreting model predictions. NeurIPS 2017.",
                 "Lundberg SM, et al. From local explanations to global understanding with explainable AI for trees. Nat Mach Intell 2020;2:56-67."),
     example=Example(
-        data=("The five rows of the partial dependence example: x1 = (1, 2, 3, 4, 5), "
-              "x2 = (3, 1, 4, 2, 5), y = (6, 6, 11, 11, 16). Two models: the exact linear fit, and "
-              "a regression tree of depth 1. All five rows are the background."),
+        data=(_PD_DATA,),
+        data_note=("Two models: the exact linear fit, and a regression tree of depth 1. All five rows "
+                   "are the background."),
         code=(
             "import numpy as np\n"
             "import shap\n"
@@ -246,27 +256,28 @@ SHAP_VALUES = Entry(
             "          'tree E[f]': float(np.ravel(tree.expected_value)[0]),\n"
             "          'tree phi x1, row 1': phi_tree[0, 0], 'tree phi x1, row 5': phi_tree[4, 0],\n"
             "          'tree phi x2, row 5': phi_tree[4, 1]}"),
-        hand=(
-            "**Linear model** ŷ = 1 + 2·x1 + x2. Background means: x1 = 3, x2 = 3, so "
-            "E[f] = 1 + 6 + 3 = **10**. Row 1 (x1 = 1): φ_x1 = 2·(1 − 3) = **−4**. Row 5 (x2 = 5): "
-            "φ_x2 = 1·(5 − 3) = **2**.\n\n"
-            "**Depth-1 tree.** The best single split is x1 ≤ 2.5: the sum of squares within the two "
-            "leaves is 16.67, against 25 for the next best (x1 ≤ 4.5 or x2 ≤ 4.5). Left leaf: rows "
-            "1–2, mean 6. Right leaf: rows 3–5, mean 38/3 = 12.667. E[f] over the training rows = "
-            "(2·6 + 3·38/3)/5 = **10**, the mean of y. Only x1 is used, so for row 1 "
-            "φ_x1 = 6 − 10 = **−4**; for row 5 φ_x1 = 12.667 − 10 = **2.666667** and φ_x2 = **0**."),
+        steps=(
+            S(r"Linear model $\hat y = 1 + 2x_1 + x_2$; background means $\bar x_1 = \bar x_2 = 3$", r"\mathbb{E}[f] = 1 + 6 + 3 = 10"),
+            S("Row 1 ($x_1 = 1$)", r"\phi_{x_1} = 2\,(1 - 3) = -4"),
+            S("Row 5 ($x_2 = 5$)", r"\phi_{x_2} = 1\,(5 - 3) = 2"),
+            S("Depth-1 tree: the best split is $x_1 \\le 2.5$ (within-leaf sum of squares 16.67, against 25 for the next best)",
+              r"\text{leaves: } \{6, 6\} \to 6,\quad \{11, 11, 16\} \to 38/3"),
+            S("Expected value over the training rows", r"\mathbb{E}[f] = \tfrac{1}{5}(2\cdot 6 + 3\cdot 38/3) = 10"),
+            S("Only $x_1$ is used. Row 1", r"\phi_{x_1} = 6 - 10 = -4"),
+            S("Row 5", r"\phi_{x_1} = 38/3 - 10 = 2.666667,\quad \phi_{x_2} = 0"),
+        ),
         r_code=(
             "x1 <- 1:5; x2 <- c(3, 1, 4, 2, 5); y <- 1 + 2 * x1 + x2; b <- coef(lm(y ~ x1 + x2))\n"
             "L <- mean(y[x1 <= 2.5]); R <- mean(y[x1 > 2.5]); E <- mean(ifelse(x1 <= 2.5, L, R))\n"
             "c(`linear E[f]` = mean(fitted(lm(y ~ x1 + x2))), `linear phi x1, row 1` = b[[2]] * (x1[1] - mean(x1)), `linear phi x2, row 5` = b[[3]] * (x2[5] - mean(x2)), `tree E[f]` = E, `tree phi x1, row 1` = L - E, `tree phi x1, row 5` = R - E, `tree phi x2, row 5` = 0)"),
         values=(
-            Value("linear E[f]", "Linear: expected value", 10.0),
-            Value("linear phi x1, row 1", "Linear: φ for x1, row 1", -4.0),
-            Value("linear phi x2, row 5", "Linear: φ for x2, row 5", 2.0),
-            Value("tree E[f]", "Tree: expected value", _TREE_E),
-            Value("tree phi x1, row 1", "Tree: φ for x1, row 1", _LEFT - _TREE_E),
-            Value("tree phi x1, row 5", "Tree: φ for x1, row 5", _RIGHT - _TREE_E),
-            Value("tree phi x2, row 5", "Tree: φ for x2, row 5", 0.0),
+            Value("linear E[f]", r"Linear: $\mathbb{E}[f]$", 10.0),
+            Value("linear phi x1, row 1", r"Linear: $\phi_{x_1}$, row 1", -4.0),
+            Value("linear phi x2, row 5", r"Linear: $\phi_{x_2}$, row 5", 2.0),
+            Value("tree E[f]", r"Tree: $\mathbb{E}[f]$", _TREE_E),
+            Value("tree phi x1, row 1", r"Tree: $\phi_{x_1}$, row 1", _LEFT - _TREE_E),
+            Value("tree phi x1, row 5", r"Tree: $\phi_{x_1}$, row 5", _RIGHT - _TREE_E),
+            Value("tree phi x2, row 5", r"Tree: $\phi_{x_2}$, row 5", 0.0),
         ),
     ),
 )

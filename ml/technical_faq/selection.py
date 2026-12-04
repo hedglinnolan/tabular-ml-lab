@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from ml.technical_faq.model import Convention, Entry, Example, TableRow, Value
+from ml.technical_faq.model import F, S, T, Convention, Entry, Example, TableRow, Value
 
 # n = 4, so the Pearson test has 2 df and its two-sided p is exactly 1 − |r|.
 _R1 = 8 / math.sqrt(10 * 8.75)
@@ -14,14 +14,16 @@ UNIVARIATE_SCREENING = Entry(
     anchor="univariate-screening",
     title="Univariate screening with a false discovery rate",
     group="selection",
-    summary="Each predictor tested against the outcome on its own, with Benjamini–Hochberg q-values; predictors with q below 0.05 are kept.",
+    summary="Each predictor tested against the outcome on its own, with Benjamini–Hochberg q-values; predictors with $q$ below 0.05 are kept.",
     surfaces=("Feature Selection: univariate screening",),
     kind="library",
     formula=(
-        "Continuous outcome: Pearson r with its t test, t = r √((n − 2)/(1 − r²)) on n − 2 df\n"
-        "Two classes: Spearman ρ against the 0/1 outcome (a multiple of the rank-biserial correlation)\n"
-        "Three or more classes: Kruskal–Wallis, scored by ε² = H/(n − 1)\n"
-        "q = Benjamini–Hochberg adjusted p over all predictors; keep when q < α = 0.05"),
+        F(r"t = r\,\sqrt{\frac{n-2}{1 - r^2}} \ \text{ on } n - 2 \text{ df}",
+          "continuous outcome: Pearson $r$; two classes: Spearman $\\rho$ against the 0/1 outcome; "
+          "three or more classes: Kruskal–Wallis, scored by $\\varepsilon^2 = H/(n-1)$"),
+        F(r"q_{(i)} = \min_{j \ge i}\ \min\!\left(1,\ \frac{m\, p_{(j)}}{j}\right)",
+          "Benjamini–Hochberg over the $m$ predictors; keep when $q < 0.05$"),
+    ),
     implementation=(
         "`ml/feature_selection.py` `univariate_screening` calls `scipy.stats.pearsonr`, "
         "`spearmanr` or `kruskal` per predictor, then `statsmodels.stats.multitest."
@@ -40,7 +42,7 @@ UNIVARIATE_SCREENING = Entry(
     pytests=("tests/test_screening_does_not_rank_class_codes.py", "tests/test_feature_selection.py"),
     references=("Benjamini Y, Hochberg Y. J R Stat Soc B 1995;57:289-300.",),
     example=Example(
-        data="Four rows: y = (1, 2, 3, 5); x1 = (2, 1, 4, 5); x2 = (3, 1, 2, 1).",
+        data=(T(("$i$", "$y_i$", "$x_{1}$", "$x_{2}$"), (1, 1, 2, 3), (2, 2, 1, 1), (3, 3, 4, 2), (4, 5, 5, 1)),),
         code=(
             "import numpy as np\n"
             "from ml.feature_selection import univariate_screening\n"
@@ -50,20 +52,19 @@ UNIVARIATE_SCREENING = Entry(
             "result = {'|r| x1': d['test_statistics']['x1'], 'p x1': d['raw_p_values']['x1'],\n"
             "          'p x2': d['raw_p_values']['x2'], 'q x1': d['corrected_p_values']['x1'],\n"
             "          'q x2': d['corrected_p_values']['x2'], 'kept': len(r.selected_features)}"),
-        hand=(
-            "1. y − 2.75 = (−1.75, −0.75, 0.25, 2.25), Σ² = 8.75. x1 − 3 = (−1, −2, 1, 2), Σ² = 10, "
-            "Σ products = 8: r₁ = 8/√87.5 = **0.855236**. x2 − 1.75 = (1.25, −0.75, 0.25, −0.75), "
-            "Σ² = 2.75, Σ products = −3.25: r₂ = −0.662541.\n"
-            "2. With n = 4 the t test has 2 df, and its two-sided p simplifies to 1 − |r|: "
-            "p₁ = **0.144764**, p₂ = **0.337459**.\n"
-            "3. Benjamini–Hochberg, m = 2: q₂ = 0.337459 · 2/2 = **0.337459**; "
-            "q₁ = min(0.144764 · 2, 0.337459) = **0.289528**. Neither is below 0.05: **0** kept."),
+        steps=(
+            S(r"Deviations: $y - 2.75$, $x_1 - 3$, $x_2 - 1.75$; sums of squares $8.75$, $10$, $2.75$", r"\textstyle\sum (x_1 - 3)(y - 2.75) = 8,\quad \sum (x_2 - 1.75)(y - 2.75) = -3.25"),
+            S("Correlations", r"r_1 = \frac{8}{\sqrt{10\cdot 8.75}} = 0.855236,\quad r_2 = \frac{-3.25}{\sqrt{2.75\cdot 8.75}} = -0.662541"),
+            S(r"With $n = 4$ (2 df) the two-sided p is exactly $1 - \lvert r\rvert$", r"p_1 = 0.144764,\quad p_2 = 0.337459"),
+            S("Benjamini–Hochberg, $m = 2$", r"q_2 = 0.337459,\quad q_1 = \min(2\cdot 0.144764,\ 0.337459) = 0.289528"),
+            S("Neither $q$ is below 0.05", r"\text{kept} = 0"),
+        ),
         r_code=(
             "y <- c(1, 2, 3, 5); x1 <- c(2, 1, 4, 5); x2 <- c(3, 1, 2, 1); p <- c(cor.test(x1, y)$p.value, cor.test(x2, y)$p.value); q <- p.adjust(p, 'BH')\n"
             "c(`|r| x1` = abs(cor(x1, y)), `p x1` = p[1], `p x2` = p[2], `q x1` = q[1], `q x2` = q[2], kept = sum(q < 0.05))"),
         values=(
-            Value("|r| x1", "|r| for x1", abs(_R1)), Value("p x1", "p for x1", _P1), Value("p x2", "p for x2", _P2),
-            Value("q x1", "q for x1", min(_P1 * 2, _P2)), Value("q x2", "q for x2", _P2), Value("kept", "Predictors kept", 0),
+            Value("|r| x1", r"$\lvert r\rvert$ for $x_1$", abs(_R1)), Value("p x1", "$p$ for $x_1$", _P1), Value("p x2", "$p$ for $x_2$", _P2),
+            Value("q x1", "$q$ for $x_1$", min(_P1 * 2, _P2)), Value("q x2", "$q$ for $x_2$", _P2), Value("kept", "Predictors kept", 0),
         ),
     ),
 )
@@ -75,22 +76,22 @@ STABILITY_SELECTION = Entry(
     anchor="stability-selection",
     title="Stability selection (Meinshausen–Bühlmann) with a cutoff and an error bound",
     group="selection",
-    summary="The lasso is fitted on many half-samples, each stopped after q predictors enter; a predictor is kept when it is selected in at least the cutoff share of half-samples, and q is chosen so the expected number of falsely kept predictors stays below a stated bound (PFER).",
+    summary="The lasso is fitted on many half-samples, each stopped after $q$ predictors enter; a predictor is kept when it is selected in at least the cutoff share of half-samples, and $q$ is chosen so the expected number of falsely kept predictors stays below a stated bound (PFER).",
     surfaces=("Feature Selection: stability selection",),
     kind="custom",
     formula=(
-        "B half-samples (size ⌊n/2⌋, drawn without replacement). In each, the lasso path is followed until q\n"
-        "predictors have entered; Ŝ_b = those q predictors.\n"
-        "Selection frequency π̂_j = (1/B) Σ_b 1[j ∈ Ŝ_b];  keep j when π̂_j ≥ π_thr (the cutoff)\n"
-        "Error control (Meinshausen & Bühlmann 2010, Theorem 1), for π_thr in (0.5, 1]:\n"
-        "  E[V] ≤ q² / ((2π_thr − 1) p),   V = number of unrelated predictors kept\n"
-        "Given a PFER bound and π_thr:  q = ⌊ √(PFER · (2π_thr − 1) · p) ⌋"),
+        F(r"\hat\pi_j = \frac{1}{B}\sum_{b=1}^{B}\mathbf{1}\big[j \in \hat S_b\big] \qquad \text{keep } j \iff \hat\pi_j \ge \pi_{\text{thr}}",
+          "$\\hat S_b$: the first $q$ predictors to enter the lasso path on half-sample $b$ (size $\\lfloor n/2\\rfloor$, without replacement)"),
+        F(r"\mathbb{E}[V] \le \frac{q^2}{(2\pi_{\text{thr}} - 1)\,p},\qquad \tfrac{1}{2} < \pi_{\text{thr}} \le 1",
+          "Meinshausen & Bühlmann (2010), Theorem 1; $V$ is the number of unrelated predictors kept"),
+        F(r"q = \Big\lfloor \sqrt{\mathrm{PFER}\cdot(2\pi_{\text{thr}} - 1)\cdot p}\Big\rfloor", "the $q$ that holds the bound at a chosen PFER"),
+    ),
     implementation=(
         "The application's own code: `ml/feature_selection.py` `stability_selection`, with the "
-        "cutoff, PFER and the resulting q reported beside the selection frequencies, following "
+        "cutoff, PFER and the resulting $q$ reported beside the selection frequencies, following "
         "the design of R's `stabs::stabsel(sampling.type = 'MB')` and `stabsel_parameters`."),
     meaning=(
-        "A predictor kept by stability selection was among the first q to enter the lasso in most "
+        "A predictor kept by stability selection was among the first $q$ to enter the lasso in most "
         "half-samples, so its selection does not hinge on a few rows. The PFER is the number of "
         "unrelated predictors you are prepared to keep by mistake, on average: with PFER 1, "
         "expect at most one. The bound assumes the selection of unrelated predictors is no "
@@ -118,8 +119,9 @@ STABILITY_SELECTION = Entry(
     references=("Meinshausen N, Bühlmann P. Stability selection. J R Stat Soc B 2010;72:417-473.",
                 "Hofner B, Boccuto L, Göker M. Controlling false discoveries in high-dimensional situations: boosting with stability selection. BMC Bioinformatics 2015;16:144 (the stabs package)."),
     example=Example(
-        data=("p = 50 predictors, cutoff π_thr = 0.75, PFER bound 1. Four predictors' selection "
-              "frequencies: 0.80, 0.75, 0.74, 0.30."),
+        data=(T(("Setting", "Value"), ("Predictors $p$", 50), (r"Cutoff $\pi_{\text{thr}}$", 0.75), ("PFER bound", 1), align="lr"),
+              T(("Predictor", "A", "B", "C", "D"), (r"$\hat\pi_j$", 0.80, 0.75, 0.74, 0.30),
+                caption="Four predictors' selection frequencies", align="lrrrr")),
         code=(
             "import math\n"
             "p, cutoff, pfer = 50, 0.75, 1.0\n"
@@ -127,15 +129,16 @@ STABILITY_SELECTION = Entry(
             "freq = [0.80, 0.75, 0.74, 0.30]\n"
             "result = {'q': q, 'bound on E[V]': q ** 2 / ((2 * cutoff - 1) * p),\n"
             "          'kept': sum(f >= cutoff for f in freq)}"),
-        hand=(
-            "1. q = ⌊√(1 · (2 · 0.75 − 1) · 50)⌋ = ⌊√25⌋ = **5** predictors per half-sample.\n"
-            "2. The bound: q²/((2π_thr − 1)p) = 25/(0.5 · 50) = **1** falsely kept predictor, on average, at most.\n"
-            "3. Kept at or above 0.75: 0.80 and 0.75, so **2**."),
+        steps=(
+            S("Predictors per half-sample", r"q = \big\lfloor\sqrt{1\cdot(2\cdot 0.75 - 1)\cdot 50}\big\rfloor = \lfloor\sqrt{25}\rfloor = 5"),
+            S("The bound it gives", r"\frac{5^2}{0.5\cdot 50} = 1"),
+            S("Kept at or above 0.75: A and B", r"2"),
+        ),
         r_code=(
             "p <- 50; cutoff <- 0.75; PFER <- 1; q <- floor(sqrt(PFER * (2 * cutoff - 1) * p))\n"
             "c(q = q, `bound on E[V]` = q^2 / ((2 * cutoff - 1) * p), kept = sum(c(0.80, 0.75, 0.74, 0.30) >= cutoff))"),
-        values=(Value("q", "Predictors per half-sample (q)", _Q),
-                Value("bound on E[V]", "Bound on falsely kept predictors", _Q ** 2 / ((2 * _CUTOFF - 1) * _P)),
+        values=(Value("q", "Predictors per half-sample $q$", _Q),
+                Value("bound on E[V]", r"Bound on $\mathbb{E}[V]$", _Q ** 2 / ((2 * _CUTOFF - 1) * _P)),
                 Value("kept", "Predictors kept", 2)),
         note=("This example computes the error-control arithmetic directly. It is to call the "
               "application's stability-selection function once the Meinshausen–Bühlmann version "

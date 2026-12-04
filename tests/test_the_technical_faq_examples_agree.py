@@ -80,21 +80,50 @@ def test_the_pins_and_the_values_name_the_same_numbers():
     assert faq.r_version() == "4.6.0"
 
 
-_BOLD = re.compile(r"\*\*([−\-]?[0-9][0-9.,]*)%?\*\*")
+_NUMBER = re.compile(r"(?<![A-Za-z_])-?\d+(?:\.\d+)?")
 
 
 @pytest.mark.parametrize("e", EXAMPLES, ids=lambda e: e.anchor)
 def test_the_hand_steps_print_the_numbers_they_claim(e):
-    """Each hand-checked value appears, rounded as printed, in bold in the steps."""
-    bolds = []
-    for s in _BOLD.findall(e.example.hand):
-        s = s.replace("−", "-").replace(",", "")
-        bolds.append((float(s), len(s.split(".")[1]) if "." in s else 0))
+    """Each hand-checked value appears, rounded as printed, in some step of the hand calculation."""
+    shown = []
+    for step in e.example.steps:
+        for s in _NUMBER.findall(step.text + " " + step.math):
+            shown.append((float(s), len(s.split(".")[1]) if "." in s else 0))
     for v in e.example.values:
         if v.hand is None:
             continue
-        assert any(abs(b - v.hand) <= 0.5 * 10 ** (-d) + 1e-9 for b, d in bolds), (
-            f"{e.anchor}: no bold number in the hand steps shows {v.name} = {v.hand}")
+        assert any(abs(b - v.hand) <= 0.5 * 10 ** (-d) + 1e-9 for b, d in shown), (
+            f"{e.anchor}: no step of the hand calculation shows {v.name} = {v.hand}")
+
+
+def _strings(obj):
+    import dataclasses
+    if isinstance(obj, str):
+        yield obj
+    elif dataclasses.is_dataclass(obj):
+        for f in dataclasses.fields(obj):
+            yield from _strings(getattr(obj, f.name))
+    elif isinstance(obj, (tuple, list)):
+        for x in obj:
+            yield from _strings(x)
+
+
+@pytest.mark.parametrize("e", faq.ENTRIES, ids=lambda e: e.anchor)
+def test_no_text_carries_a_stray_escape(e):
+    """A LaTeX command in a non-raw string ('\\alpha', '\\bar') turns into a control character."""
+    for s in _strings(e):
+        assert not any(ord(c) < 32 and c != "\n" for c in s), (e.anchor, s[:80])
+
+
+def test_the_hand_calculation_is_steps_and_the_data_are_tables():
+    for e in EXAMPLES:
+        assert e.example.steps and all(isinstance(s.text, str) for s in e.example.steps), e.anchor
+        assert e.example.data, e.anchor
+        for t in e.example.data:
+            assert t.rows and all(len(r) == len(t.columns) for r in t.rows), (e.anchor, t.columns)
+            assert not any("|" in str(c) for r in t.rows for c in r), (e.anchor, "a | breaks the table")
+        assert e.formula, e.anchor
 
 
 def test_anchors_are_unique_slugs_and_groups_exist():

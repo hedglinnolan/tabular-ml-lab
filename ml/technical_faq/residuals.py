@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from ml.technical_faq.model import Convention, Entry, Example, TableRow, Value
+from ml.technical_faq.model import F, S, T, Convention, Entry, Example, TableRow, Value
 
 _R = (-1.0, 1.0, -1.0, 3.0, 1.0)
 _M2 = sum((r - 0.6) ** 2 for r in _R) / 5
@@ -17,16 +17,18 @@ RESIDUAL_SUMMARIES = Entry(
     surfaces=("Train & Compare: Per-model details", "Explore (EDA): OLS residual analysis", "Report Export (narrative)"),
     kind="custom",
     formula=(
-        "r_i = y_i − ŷ_i\n"
-        "mean, median; SD = sqrt( Σ (r_i − r̄)² / (n − 1) )\n"
-        "quantiles q₅, q₂₅, q₇₅, q₉₅ by linear interpolation (R type 7); IQR = q₇₅ − q₂₅\n"
-        "skewness g₁ = m₃ / m₂^{3/2},  m_k = (1/n) Σ (r_i − r̄)^k\n"
-        "correlation of r with ŷ (Pearson)"),
+        F(r"r_i = y_i - \hat y_i \qquad \mathrm{SD} = \sqrt{\frac{1}{n-1}\sum_{i=1}^{n}(r_i - \bar r)^2}"),
+        F(r"Q_q = r_{(\lfloor h \rfloor)} + (h - \lfloor h \rfloor)\big(r_{(\lfloor h \rfloor + 1)} - r_{(\lfloor h \rfloor)}\big),\quad h = 1 + (n-1)q",
+          "type-7 quantiles $Q_{0.05}, Q_{0.25}, Q_{0.75}, Q_{0.95}$; $\\mathrm{IQR} = Q_{0.75} - Q_{0.25}$"),
+        F(r"g_1 = \frac{m_3}{m_2^{3/2}},\qquad m_k = \frac{1}{n}\sum_{i=1}^{n}(r_i - \bar r)^k",
+          "skewness"),
+        F(r"\operatorname{cor}(r, \hat y)", "Pearson correlation of residual with prediction"),
+    ),
     implementation=(
         "The application's own code: `ml/eval.py` `analyze_residuals_extended` (and "
         "`analyze_residuals` for the basic set): `numpy.mean`, `numpy.std(ddof=1)`, "
         "`numpy.median`, `numpy.percentile` (linear), `scipy.stats.skew` (default "
-        "`bias=True`, so g₁) and `numpy.corrcoef`. Pairs with a non-finite value are dropped."),
+        "`bias=True`, so $g_1$) and `numpy.corrcoef`. Pairs with a non-finite value are dropped."),
     meaning=(
         "A mean far from 0 says the model is biased overall. A skewness above about 1 in "
         "absolute value says the errors have a long tail on one side (often a sign that the "
@@ -42,10 +44,11 @@ RESIDUAL_SUMMARIES = Entry(
     r_scripts=("tests/r/residual_statistics_reference.R", "tests/r/sample_sd_reference.R"),
     pytests=("tests/test_residual_statistics_match_r.py", "tests/test_standard_deviations_use_n_minus_1.py"),
     conventions=(
-        Convention("Skewness g₁ versus G₁",
-                   "The residual summary uses g₁ = m₃/m₂^{3/2} (`e1071::skewness(type = 1)`, "
-                   "SciPy's default). The validity Q–Q check uses the adjusted G₁ = g₁·√(n(n−1))/(n−2) "
-                   "(type 2, SAS and SPSS). They converge for large n; at n = 5 G₁ is 1.49 times g₁."),
+        Convention("Skewness $g_1$ versus $G_1$",
+                   "The residual summary uses $g_1 = m_3/m_2^{3/2}$ (`e1071::skewness(type = 1)`, "
+                   "SciPy's default). The validity Q–Q check uses the adjusted "
+                   "$G_1 = g_1\\sqrt{n(n-1)}/(n-2)$ (type 2, SAS and SPSS). They converge for large $n$; "
+                   "at $n = 5$, $G_1$ is 1.49 times $g_1$."),
         Convention("Quantile type",
                    "R offers nine quantile definitions; the app uses type 7, R's and NumPy's "
                    "default. SAS's default (type 3 style) can differ in small samples."),
@@ -53,38 +56,36 @@ RESIDUAL_SUMMARIES = Entry(
     references=("Hyndman RJ, Fan Y. Sample quantiles in statistical packages. Am Stat 1996;50:361-365.",
                 "Joanes DN, Gill CA. Comparing measures of sample skewness and kurtosis. The Statistician 1998;47:183-189."),
     example=Example(
-        data="Observed y = (10, 12, 9, 15, 14); predicted ŷ = (11, 11, 10, 12, 13).",
+        data=(T(("$i$", "$y_i$", r"$\hat y_i$"), (1, 10, 11), (2, 12, 11), (3, 9, 10), (4, 15, 12), (5, 14, 13)),),
         code=(
             "import numpy as np\n"
             "from ml.eval import analyze_residuals_extended\n"
             "s = analyze_residuals_extended(np.array([10, 12, 9, 15, 14.0]), np.array([11, 11, 10, 12, 13.0]))\n"
             "result = {k: s[k] for k in ('mean_residual', 'std_residual', 'median_residual', 'q25', 'q75',\n"
             "                            'iqr', 'q95', 'skew', 'residual_vs_predicted_corr')}"),
-        hand=(
-            "1. r = y − ŷ = (−1, 1, −1, 3, 1); sorted (−1, −1, 1, 1, 3). Mean = 3/5 = **0.6**; "
-            "median = **1**.\n"
-            "2. Deviations from 0.6: (−1.6, 0.4, −1.6, 2.4, 0.4); squares sum to 11.2. "
-            "SD = √(11.2/4) = **1.673320**.\n"
-            "3. Type-7 quantiles sit at position 1 + 4q in the sorted list: q₂₅ at 2 → **−1**; "
-            "q₇₅ at 4 → **1**; IQR = **2**; q₉₅ at 4.8 → 1 + 0.8 · (3 − 1) = **2.6**.\n"
-            "4. m₂ = 11.2/5 = 2.24; cubes of the deviations sum to 5.76, so m₃ = 1.152. "
-            "g₁ = 1.152/2.24^1.5 = 1.152/3.352525 = **0.343622**.\n"
-            "5. ŷ has mean 11.4 and deviations (−0.4, −0.4, −1.4, 0.6, 1.6), squares summing to "
-            "5.2. Σ (r − r̄)(ŷ − mean ŷ) = 0.64 − 0.16 + 2.24 + 1.44 + 0.64 = 4.8. "
-            "Correlation = 4.8/√(11.2 · 5.2) = **0.628971**."),
+        steps=(
+            S("Residuals, and sorted", r"r = (-1,\ 1,\ -1,\ 3,\ 1),\quad r_{(\cdot)} = (-1,\ -1,\ 1,\ 1,\ 3)"),
+            S("Mean and median", r"\bar r = 3/5 = 0.6,\quad \operatorname{median} = 1"),
+            S("SD, from deviations $(-1.6,\\ 0.4,\\ -1.6,\\ 2.4,\\ 0.4)$", r"\sqrt{11.2 / 4} = 1.673320"),
+            S("Quartiles at positions $h = 2$ and $4$", r"Q_{0.25} = -1,\quad Q_{0.75} = 1,\quad \mathrm{IQR} = 2"),
+            S("95th percentile at $h = 4.8$", r"1 + 0.8\cdot(3 - 1) = 2.6"),
+            S("Moments", r"m_2 = 11.2/5 = 2.24,\quad m_3 = 5.76/5 = 1.152"),
+            S("Skewness", r"g_1 = 1.152 / 2.24^{3/2} = 0.343622"),
+            S("Correlation with $\\hat y$ (mean 11.4)", r"\frac{4.8}{\sqrt{11.2\cdot 5.2}} = 0.628971"),
+        ),
         r_code=(
             "y <- c(10, 12, 9, 15, 14); p <- c(11, 11, 10, 12, 13); r <- y - p; d <- r - mean(r)\n"
             "c(mean_residual = mean(r), std_residual = sd(r), median_residual = median(r), q25 = quantile(r, 0.25, names = FALSE), q75 = quantile(r, 0.75, names = FALSE), iqr = IQR(r), q95 = quantile(r, 0.95, names = FALSE), skew = mean(d^3) / mean(d^2)^1.5, residual_vs_predicted_corr = cor(r, p))"),
         values=(
             Value("mean_residual", "Mean residual", 3 / 5),
-            Value("std_residual", "SD (n − 1)", math.sqrt(11.2 / 4)),
+            Value("std_residual", "SD ($n - 1$)", math.sqrt(11.2 / 4)),
             Value("median_residual", "Median", 1.0),
             Value("q25", "25th percentile", -1.0),
             Value("q75", "75th percentile", 1.0),
             Value("iqr", "IQR", 2.0),
             Value("q95", "95th percentile", 1 + 0.8 * 2),
-            Value("skew", "Skewness g₁", _M3 / _M2 ** 1.5),
-            Value("residual_vs_predicted_corr", "Correlation of residual with prediction", 4.8 / math.sqrt(11.2 * 5.2)),
+            Value("skew", "Skewness $g_1$", _M3 / _M2 ** 1.5),
+            Value("residual_vs_predicted_corr", r"Correlation of residual with $\hat y$", 4.8 / math.sqrt(11.2 * 5.2)),
         ),
     ),
 )
@@ -97,12 +98,14 @@ RESIDUALS_BY_BIN = Entry(
     surfaces=("Train & Compare: Per-model details (stratified residuals)", "Report Export (narrative)"),
     kind="custom",
     formula=(
-        "Edges = quantiles of ŷ at 0, 1/B, …, 1 (linear; duplicates merged; the outer edges widened by 1e−9)\n"
-        "Bin b holds rows with edge_b ≤ ŷ_i < edge_{b+1}.  Error e_i = ŷ_i − y_i (predicted minus observed)\n"
-        "MAE_b = mean |e_i|,  RMSE_b = sqrt(mean e_i²),  bias_b = mean e_i\n"
-        "Label: 'over' if bias_b > 0.1 · MAE_b, 'under' if bias_b < −0.1 · MAE_b, else 'balanced'\n"
-        "Overall label = the label of the bin with the largest |bias|\n"
-        "Quintile bias (narrative): the same bias in five equal-count bins of ŷ"),
+        F(r"\text{edges} = Q_{0},\ Q_{1/B},\ \dots,\ Q_{1} \text{ of } \hat y",
+          "type-7 quantiles; duplicates merged; the outer edges widened by $10^{-9}$"),
+        F(r"\text{bin } b = \{\, i : \text{edge}_b \le \hat y_i < \text{edge}_{b+1} \,\},\qquad \varepsilon_i = \hat y_i - y_i",
+          "note the sign: predicted minus observed"),
+        F(r"\mathrm{MAE}_b = \overline{\lvert\varepsilon\rvert},\quad \mathrm{RMSE}_b = \sqrt{\overline{\varepsilon^2}},\quad \mathrm{bias}_b = \bar\varepsilon"),
+        F(r"\text{label} = \begin{cases}\text{over} & \mathrm{bias}_b > 0.1\,\mathrm{MAE}_b\\ \text{under} & \mathrm{bias}_b < -0.1\,\mathrm{MAE}_b\\ \text{balanced} & \text{otherwise}\end{cases}",
+          "the overall label is that of the bin with the largest |bias|; the narrative's quintile bias is the same bias in five equal-count bins"),
+    ),
     implementation=(
         "The application's own code: `ml/eval.py` `analyze_residuals_stratified(y_true, y_pred, "
         "n_bins=5, custom_edges=None, by='predicted')` and `analyze_pred_vs_actual` (quintile "
@@ -131,7 +134,8 @@ RESIDUALS_BY_BIN = Entry(
                    "label can flip by chance."),
     ),
     example=Example(
-        data="Observed y = (10, 12, 9, 15, 14, 20); predicted ŷ = (11, 11, 10, 12, 13, 17); two bins.",
+        data=(T(("$i$", "$y_i$", r"$\hat y_i$"), (1, 10, 11), (2, 12, 11), (3, 9, 10), (4, 15, 12), (5, 14, 13), (6, 20, 17)),),
+        data_note="Two bins.",
         code=(
             "import numpy as np\n"
             "from ml.eval import analyze_residuals_stratified\n"
@@ -141,15 +145,14 @@ RESIDUALS_BY_BIN = Entry(
             "result = {'low_n': b1['n'], 'low_mae': b1['mae'], 'low_rmse': b1['rmse'], 'low_bias': b1['mean_bias'],\n"
             "          'high_n': b2['n'], 'high_mae': b2['mae'], 'high_rmse': b2['rmse'], 'high_bias': b2['mean_bias'],\n"
             "          'labels': f\"{b1['bias_direction']}, {b2['bias_direction']}; overall {s['overall_bias_direction']}\"}"),
-        hand=(
-            "1. Sorted predictions (10, 11, 11, 12, 13, 17); the median edge is (11 + 12)/2 = 11.5.\n"
-            "2. Low bin (ŷ < 11.5): rows 1–3 with ŷ = (11, 11, 10) and y = (10, 12, 9). Errors "
-            "ŷ − y = (1, −1, 1): n = **3**, MAE = **1**, RMSE = **1**, bias = 1/3 = **0.333333** "
-            "(> 0.1 · 1, so 'over').\n"
-            "3. High bin: rows 4–6 with ŷ = (12, 13, 17) and y = (15, 14, 20). Errors (−3, −1, −3): "
-            "n = **3**, MAE = 7/3 = **2.333333**, RMSE = √(19/3) = **2.516611**, bias = −7/3 = "
-            "**−2.333333** ('under').\n"
-            "4. The larger |bias| is the high bin's, so the overall label is 'under'."),
+        steps=(
+            S("The median of the predictions is the edge", r"Q_{0.5}(10,\ 11,\ 11,\ 12,\ 13,\ 17) = 11.5"),
+            S("Low bin, rows 1–3 ($\\hat y < 11.5$)", r"\varepsilon = \hat y - y = (1,\ -1,\ 1)"),
+            S("Its summaries ($n = 3$)", r"\mathrm{MAE} = 1,\quad \mathrm{RMSE} = 1,\quad \mathrm{bias} = 1/3 = 0.333333 \ (\text{over})"),
+            S("High bin, rows 4–6", r"\varepsilon = (-3,\ -1,\ -3)"),
+            S("Its summaries ($n = 3$)", r"\mathrm{MAE} = 7/3 = 2.333333,\quad \mathrm{RMSE} = \sqrt{19/3} = 2.516611,\quad \mathrm{bias} = -2.333333 \ (\text{under})"),
+            S("The larger |bias| is the high bin's", r"\text{overall: under}"),
+        ),
         r_code=(
             "y <- c(10, 12, 9, 15, 14, 20); p <- c(11, 11, 10, 12, 13, 17); e <- p - y\n"
             "b <- cut(p, c(min(p) - 1e-9, quantile(p, 0.5, type = 7), max(p) + 1e-9), right = FALSE)\n"
@@ -179,9 +182,10 @@ BLAND_ALTMAN = Entry(
     surfaces=("Explainability: model agreement", "Report Export"),
     kind="custom",
     formula=(
-        "d_i = a_i − b_i   (model A's prediction minus model B's, same row)\n"
-        "bias = d̄;  SD = sqrt( Σ (d_i − d̄)² / (n − 1) )\n"
-        "limits of agreement = d̄ ± 1.96 · SD;   share of rows outside the limits"),
+        F(r"d_i = a_i - b_i", "model A's prediction minus model B's, for the same row"),
+        F(r"\bar d \pm 1.96\,s_d,\qquad s_d = \sqrt{\frac{1}{n-1}\sum_{i=1}^{n}(d_i - \bar d)^2}",
+          "the limits of agreement; also the share of rows outside them"),
+    ),
     implementation=(
         "The application's own code: `ml/eval.py` `analyze_bland_altman(a, b)` (numbers) and "
         "`visualizations.py` `plot_bland_altman` (plot), both with `numpy.std(ddof=1)`."),
@@ -200,22 +204,24 @@ BLAND_ALTMAN = Entry(
     conventions=(
         Convention("1.96 versus 2, and exact limits",
                    "Bland and Altman's 1986 paper uses 2 SD in places and 1.96 in others; the "
-                   "app uses 1.96. Exact tolerance intervals for small n (Carkeet 2015) are "
+                   "app uses 1.96. Exact tolerance intervals for small $n$ (Carkeet 2015) are "
                    "wider and are not computed."),
     ),
     references=("Bland JM, Altman DG. Statistical methods for assessing agreement between two methods of clinical measurement. Lancet 1986;1:307-310.",),
     example=Example(
-        data="Model A predicts (10, 12, 11, 14, 13); model B predicts (9, 12, 12, 12, 12) for the same five people.",
+        data=(T(("$i$", "Model A: $a_i$", "Model B: $b_i$"), (1, 10, 9), (2, 12, 12), (3, 11, 12), (4, 14, 12), (5, 13, 12)),),
         code=(
             "import numpy as np\n"
             "from ml.eval import analyze_bland_altman\n"
             "s = analyze_bland_altman(np.array([10, 12, 11, 14, 13.0]), np.array([9, 12, 12, 12, 12.0]))\n"
             "result = {k: s[k] for k in ('mean_diff', 'std_diff', 'loa_low', 'loa_high', 'n_outside_loa')}"),
-        hand=(
-            "1. d = A − B = (1, 0, −1, 2, 1); bias = 3/5 = **0.6**.\n"
-            "2. Deviations (0.4, −0.6, −1.6, 1.4, 0.4); squares sum to 5.2; SD = √(5.2/4) = **1.140175**.\n"
-            "3. 1.96 · 1.140175 = 2.234744, so the limits are **−1.634744** and **2.834744**.\n"
-            "4. No difference falls outside them: **0** rows."),
+        steps=(
+            S("Differences", r"d = a - b = (1,\ 0,\ -1,\ 2,\ 1)"),
+            S("Bias", r"\bar d = 3/5 = 0.6"),
+            S("SD, from deviations $(0.4,\\ -0.6,\\ -1.6,\\ 1.4,\\ 0.4)$", r"s_d = \sqrt{5.2 / 4} = 1.140175"),
+            S("Limits of agreement", r"0.6 \pm 1.96\cdot 1.140175 = (-1.634744,\ 2.834744)"),
+            S("Rows outside the limits", r"0"),
+        ),
         r_code=(
             "d <- c(10, 12, 11, 14, 13) - c(9, 12, 12, 12, 12)\n"
             "c(mean_diff = mean(d), std_diff = sd(d), loa_low = mean(d) - 1.96 * sd(d), loa_high = mean(d) + 1.96 * sd(d), n_outside_loa = sum(abs(d - mean(d)) > 1.96 * sd(d)))"),
