@@ -2,9 +2,13 @@
 # ml/calibration.py calibration_classification and c_statistic.
 #
 # WHAT IT CHECKS.
-#   Reliability bins: 10 equal-width bins on [0, 1], each [lo, hi) except the
-#   last, [0.9, 1]; per bin the count, the mean predicted risk and the observed
-#   share of events.
+#   Reliability bins: 10 equal-width bins on [0, 1], each [k/10, (k+1)/10)
+#   except the last, [0.9, 1]; per bin the count, the mean predicted risk and
+#   the observed share of events. A risk within 1e-9 below an edge counts as on
+#   it: bin = min(floor((p + 1e-9) * 10), 9) + 1. The edges used to be
+#   seq(0, 1, length.out = 11), whose 0.30000000000000004, 0.60000000000000009
+#   and 0.70000000000000007 put risks of exactly 0.3, 0.6 and 0.7 in the bin
+#   below, in R's cut() as in the app; the script prints both.
 #   Brier score: mean((p - y)^2).
 #   ECE: sum over non-empty bins of (n_b / n) * |observed_b - predicted_b|;
 #   MCE: the largest of those absolute gaps.
@@ -14,8 +18,7 @@
 #   Brier: Brier (1950), Mon Weather Rev 78:1-3; the "Brier" that rms::val.prob
 #     reports is mean((p - y)^2). rms is not installed.
 #   Bins, ECE, MCE: Naeini, Cooper & Hauskrecht (2015, AAAI) and Guo et al.
-#     (2017, ICML) definitions, written with base::cut(right = FALSE,
-#     include.lowest = TRUE) and tapply.
+#     (2017, ICML) definitions, written with floor() and tapply.
 #   C-statistic: the Mann-Whitney identity (Hanley & McNeil 1982, Radiology
 #     143:29-36), (sum of the events' mid-ranks - n1 (n1 + 1) / 2) / (n1 n0),
 #     which is the AUC pROC::auc reports; pROC is not installed. Checked two
@@ -41,7 +44,16 @@ n <- length(y)
 show("Brier", mean((p - y)^2))
 
 edges <- seq(0, 1, length.out = 11)
-bin <- cut(p, edges, right = FALSE, include.lowest = TRUE, labels = FALSE)
+show("seq() edges 4, 7, 8", edges[c(4, 7, 8)])
+old_bin <- cut(p, edges, right = FALSE, include.lowest = TRUE, labels = FALSE)
+show("cut() bin counts (old)", tabulate(old_bin, nbins = 10))
+reliability_bin <- function(p) pmin(floor((p + 1e-9) * 10), 9) + 1
+typical <- c(0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 3/10, 6/10, 7/10)
+show("typical risks", typical)
+show("their bins", reliability_bin(typical))
+show("their cut() bins (old)", cut(typical, edges, right = FALSE, include.lowest = TRUE,
+                                   labels = FALSE))
+bin <- reliability_bin(p)
 counts <- tabulate(bin, nbins = 10)
 obs <- pred <- rep(0, 10)
 obs[sort(unique(bin))] <- tapply(y, bin, mean)
