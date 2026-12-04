@@ -10,6 +10,7 @@ from typing import Optional, List, Dict, Tuple, Any
 from scipy import stats
 
 from ml import multiplicity
+from ml.fisher_rxc import MC_REPLICATES, MC_SEED, fisher_exact_rxc
 from dataclasses import dataclass, field
 
 
@@ -141,9 +142,16 @@ def _smd_categorical(group1: pd.Series, group2: pd.Series) -> float:
 #: How Table 1 chooses its categorical test, and what its SMD is. Shown beside
 #: the list of tests used, so the rule is not left for the reader to infer.
 CATEGORICAL_TEST_RULE = (
-    "Categorical variables: Fisher's exact test for a 2×2 table with any "
-    "expected count below 5; otherwise Pearson's chi-square test, with Yates' "
-    "continuity correction on a 2×2 table (as R's chisq.test)."
+    "Categorical variables: Fisher's exact test for any table with an expected "
+    "count below 5, exact for every table size (as R's fisher.test); otherwise "
+    "Pearson's chi-square test, with Yates' continuity correction on a 2×2 "
+    "table (as R's chisq.test)."
+)
+#: Added to the rule only when a table was too large for the exact algorithm.
+MONTE_CARLO_RULE = (
+    f"A Fisher p-value marked Monte Carlo was too costly to compute exactly; it "
+    f"is R's simulated p-value (fisher.test with simulate.p.value = TRUE) from "
+    f"B = {MC_REPLICATES:,} random tables with the same margins, seed {MC_SEED}."
 )
 SMD_RULE = (
     "SMD: for continuous variables |m1 − m2| / sqrt((s1² + s2²) / 2); for "
@@ -410,12 +418,20 @@ def generate_table1(
                     raise ValueError("a contingency table needs two rows and two columns")
                 chi2, p, dof, expected = stats.chi2_contingency(contingency)
                 test_name = "Chi-square"
-                # Fisher's exact on a 2×2 table when any EXPECTED count is
-                # below 5 (Cochran's rule, as R's chisq.test warns), not the
-                # observed count.
-                if contingency.shape == (2, 2) and np.min(expected) < 5:
-                    _, p = stats.fisher_exact(contingency.values)
-                    test_name = "Fisher's exact"
+                # Fisher's exact when any EXPECTED count is below 5 (Cochran's
+                # rule, as R's chisq.test warns), not the observed count, and
+                # for every table size: a 3×4 table with an expected count of
+                # 1 is no better served by the chi-square approximation than a
+                # 2×2 one. SciPy is exact only for 2×2; larger tables use the
+                # network algorithm (`ml/fisher_rxc.py`), as R's fisher.test.
+                if np.min(expected) < 5:
+                    if contingency.shape == (2, 2):
+                        _, p = stats.fisher_exact(contingency.values)
+                        test_name = "Fisher's exact"
+                    else:
+                        _fisher = fisher_exact_rxc(contingency.values)
+                        p = _fisher.p_value
+                        test_name = _fisher.label
                 # Attach p-value to the header row
                 p_col_idx = len(col_headers) - 1
                 if config.show_smd and len(groups) == 2:
@@ -465,8 +481,11 @@ def generate_table1(
             metadata.setdefault("raw_p_values", {})[cell["var"]] = cell["p"]
 
     rule_parts = []
-    if any(t in ("Fisher's exact", "Chi-square") for t in metadata["tests_used"].values()):
+    _tests = list(metadata["tests_used"].values())
+    if any(t == "Chi-square" or t.startswith("Fisher's exact") for t in _tests):
         rule_parts.append(CATEGORICAL_TEST_RULE)
+    if any("Monte Carlo" in t for t in _tests):
+        rule_parts.append(MONTE_CARLO_RULE)
     if groups is not None and config.show_smd and len(groups) == 2:
         rule_parts.append(SMD_RULE)
     if rule_parts:
@@ -478,8 +497,33 @@ def generate_table1(
     return table_df, metadata
 
 
-def table1_to_latex(table_df: pd.DataFrame, caption: str = "Characteristics of study population") -> str:
-    """Export Table 1 to LaTeX format with width containment."""
+def table1_test_notes(metadata: Optional[Dict[str, Any]]) -> List[str]:
+    """The table's footnotes: the test behind each p-value, then the rules.
+
+    The on-page captions list the tests, but an exported table travels
+    without the page, so the LaTeX carries the same notes. Plain text, with
+    the symbols pdfLaTeX's utf8 input cannot set (−, ×, ²) spelled in ASCII;
+    the caller escapes LaTeX's special characters.
+    """
+    metadata = metadata or {}
+    notes: List[str] = []
+    tests = metadata.get("tests_used") or {}
+    if tests:
+        what = ("q-value (before adjustment)" if metadata.get("pvalue_correction")
+                else "p-value")
+        notes.append(f"Test behind each {what}: "
+                     + "; ".join(f"{var}, {test}" for var, test in tests.items()) + ".")
+    if metadata.get("test_rule_note"):
+        notes.append(str(metadata["test_rule_note"]))
+    return [n.replace("−", "-").replace("×", "x").replace("²", "^2") for n in notes]
+
+
+def table1_to_latex(table_df: pd.DataFrame, caption: str = "Characteristics of study population",
+                    notes: Optional[List[str]] = None) -> str:
+    """Export Table 1 to LaTeX format with width containment.
+
+    `notes` (see `table1_test_notes`) are set under the table.
+    """
     if table_df is None or table_df.empty:
         return ""
     
@@ -525,8 +569,21 @@ def table1_to_latex(table_df: pd.DataFrame, caption: str = "Characteristics of s
     lines.append(r"\bottomrule")
     lines.append(r"\end{tabular}")
     lines.append(r"\end{adjustbox}")
+    clean_notes = [str(n).strip() for n in (notes or []) if str(n).strip()]
+    if clean_notes:
+        lines.append(r"\begin{flushleft}")
+        lines.append(r"\footnotesize")
+        for note in clean_notes:
+            for char, latex in (("\\", r"\textbackslash{}"), ("&", r"\&"), ("%", r"\%"),
+                                ("$", r"\$"), ("#", r"\#"), ("_", r"\_"),
+                                ("{", r"\{"), ("}", r"\}"), ("~", r"\textasciitilde{}"),
+                                ("^", r"\textasciicircum{}"), ("<", r"\textless{}"),
+                                (">", r"\textgreater{}"), ("|", r"\textbar{}")):
+                note = note.replace(char, latex)
+            lines.append(note + r" \\")
+        lines.append(r"\end{flushleft}")
     lines.append(r"\end{table}")
-    
+
     return "\n".join(lines)
 
 

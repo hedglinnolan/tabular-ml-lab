@@ -2352,13 +2352,19 @@ _cached_bundle = _build_latex_export_bundle(
 from ml.latex_report import generate_latex_report as _generate_latex
 from ml.manuscript_validator import validate_manuscript_bundle
 
+# Table 1's own notes: the test behind each p-value and the rules that chose
+# them. The page captions say this; the manuscript table travels without them.
+from ml.table_one import table1_test_notes as _table1_test_notes
+_table1_footnotes = (list(st.session_state.get('table1_custom_test_footnotes') or [])
+                     + _table1_test_notes(_cached_bundle.get('table1_metadata')))
+
 # Auto-generate LaTeX — cache with invalidation when inputs change
 _latex_cache_key = (paper_title, authors, affiliation,
                     tuple(selected_for_report), tuple(selected_explain),
                     include_results, best_model,
                     # The footnotes are part of the rendered table now, so a
                     # changed custom test must rebuild the LaTeX.
-                    tuple(st.session_state.get('table1_custom_test_footnotes') or ()))
+                    tuple(_table1_footnotes))
 if st.session_state.get("_latex_cache_key") != _latex_cache_key or not st.session_state.get("latex_report"):
     st.session_state["latex_report"] = _generate_latex(
         title=paper_title,
@@ -2371,7 +2377,7 @@ if st.session_state.get("_latex_cache_key") != _latex_cache_key or not st.sessio
         # reached the export, so the manuscript carried superscripts referring
         # to nothing. Carrying the notes is the honest direction — stripping the
         # markers would delete the disclosure that a custom test was applied.
-        table1_footnotes=st.session_state.get('table1_custom_test_footnotes'),
+        table1_footnotes=_table1_footnotes,
         model_results=_cached_bundle['manuscript_context'].get('selected_model_results'),
         bootstrap_results=_cached_bundle['bootstrap_results'],
         task_type=data_config.task_type or "regression",
@@ -2512,9 +2518,10 @@ if table1_bundle.get("table1_df_local") is not None:
             csv_data = table1_display.to_csv(index=False)
             st.download_button("📥 Download CSV", csv_data, "table1_final.csv", "text/csv", key="dl_table1_final_csv")
         with col_t1_exp2:
-            from ml.table_one import table1_to_latex
+            from ml.table_one import table1_test_notes, table1_to_latex
             try:
-                latex_data = table1_to_latex(table1_display)
+                latex_data = table1_to_latex(table1_display,
+                                             notes=table1_test_notes(table1_metadata))
                 st.download_button("📥 Download LaTeX", latex_data, "table1_final.tex", "text/plain", key="dl_table1_final_latex")
             except Exception:
                 st.caption("LaTeX export requires standard Table 1 format")

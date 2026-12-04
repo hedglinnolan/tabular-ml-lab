@@ -3023,7 +3023,8 @@ with st.expander("📄 Table 1 — Publication Summary", expanded=False):
             csv_data = table1_to_csv(table1_df)
             st.download_button("📥 CSV", csv_data, "table1.csv", "text/csv", key="dl_table1_csv")
         with ex2:
-            latex_data = table1_to_latex(table1_df)
+            from ml.table_one import table1_test_notes
+            latex_data = table1_to_latex(table1_df, notes=table1_test_notes(table1_metadata))
             st.download_button("📥 LaTeX", latex_data, "table1.tex", "text/plain", key="dl_table1_latex")
 
 
