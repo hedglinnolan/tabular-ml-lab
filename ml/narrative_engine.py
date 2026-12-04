@@ -1900,9 +1900,10 @@ class NarrativeEngine:
                 f"({', '.join(self._model_name(m) for m in models)}). "
             )
 
-        pattern_sentence = self._discussion_model_pattern(task_type, metrics)
-        if pattern_sentence:
-            parts.append(pattern_sentence + " ")
+        # No sentence reads a pattern off the models' scores here: the family
+        # comparison ranked TEST metrics within a 5% tolerance, and the
+        # prefer-simpler card it could quote was retired with K7 (a restored
+        # older session may still hold one; the Discussion does not repeat it).
 
         regression_context_sentence = self._discussion_regression_context(
             best_metrics=metrics.get(primary_model, {}) if primary_model else {},
@@ -2206,44 +2207,6 @@ class NarrativeEngine:
         if len(cleaned) == 2:
             return f"{cleaned[0]} and {cleaned[1]}"
         return f"{', '.join(cleaned[:-1])}, and {cleaned[-1]}"
-
-    def _discussion_model_pattern(self, task_type: str, metrics: Dict[str, Dict[str, Any]]) -> str:
-        """Interpret broad performance patterns without drifting into domain claims."""
-        if len(metrics) < 2:
-            return ""
-
-        # Check ledger for a prefer-simpler insight (from post-training diagnostics)
-        if self.ledger:
-            try:
-                prefer_simpler = self.ledger.get("train_prefer_simpler")
-                if prefer_simpler and not prefer_simpler.resolved:
-                    # `DRIVE-074` / D9-06. THE CARD'S `finding` IS COACH VOICE —
-                    # "A reviewer would question why the more complex model was
-                    # selected." is addressed to the analyst, and it reached the
-                    # Discussion of the exported manuscript verbatim. COACH-007
-                    # gives every such card a `manuscript_text` written in the
-                    # register a paper uses; it is spliced mid-paragraph, so it
-                    # starts lowercase and is capitalized here.
-                    _observation = (prefer_simpler.manuscript_text or "").strip()
-                    if _observation:
-                        _observation = (_observation[0].upper() + _observation[1:]).rstrip(".") + "."
-                    else:
-                        _observation = _clean_for_manuscript(prefer_simpler.finding)
-                    return (
-                        f"{_observation} "
-                        "This pattern suggests that the available predictive signal is largely "
-                        "captured by linear effects, favoring the simpler model on grounds of "
-                        "parsimony and interpretability."
-                    )
-            except Exception:
-                pass
-
-        # The family comparison that followed (simple vs complex models within
-        # 5% of each other) ranked the models on their TEST metrics with the
-        # tolerance the coach retired in K7; the test set chooses and compares
-        # nothing (D14), so it says nothing here.
-
-        return ""
 
     def _discussion_regression_context(
         self,
