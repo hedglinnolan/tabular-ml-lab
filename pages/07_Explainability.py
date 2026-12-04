@@ -18,6 +18,7 @@ from utils.session_state import (
 )
 from ml.splits import SplitIdentityError
 from utils.storyline import render_breadcrumb, render_page_navigation
+from utils.faq_links import render_faq_link
 from ml.estimator_utils import is_estimator_fitted
 from ml.model_registry import get_registry
 from ml.pipeline import get_feature_names_after_transform
@@ -1309,6 +1310,7 @@ with _explain_tabs[0]:
 
                 # ── Permutation Importance Tab ──────────────────────
                 with analysis_tabs[0]:
+                    render_faq_link("permutation-importance")
                     if name in perm_data:
                         pd_info = perm_data[name]
                         _fn = pd_info['feature_names']
@@ -1383,6 +1385,7 @@ with _explain_tabs[0]:
 
                 # ── SHAP Tab ────────────────────────────────────────
                 with analysis_tabs[1]:
+                    render_faq_link("shap-values")
                     if name in shap_data:
                         import matplotlib
                         matplotlib.use('Agg')
@@ -1617,6 +1620,7 @@ with _explain_tabs[0]:
 
                 # ── Partial Dependence Tab ──────────────────────────
                 with analysis_tabs[2]:
+                    render_faq_link("partial-dependence")
                     if name in pdp_data:
                         pd_info = pdp_data[name]
                         pd_per_feature = pd_info.get('pd_per_feature', {})
@@ -1773,6 +1777,7 @@ with _explain_tabs[0]:
     # ════════════════════════════════════════════════════════════════
 with _explain_tabs[1]:
     st.header("Bland–Altman Plot")
+    render_faq_link("bland-altman")
     with st.expander("What is a Bland–Altman Plot?", expanded=False):
         st.markdown(
             "Compares **agreement** between two measurement methods (e.g. two models' predictions). "
@@ -2022,6 +2027,7 @@ with _explain_tabs[2]:
                         ext_per_model = {}
 
                         st.subheader("External Validation Results")
+                        render_faq_link("bootstrap-bca-intervals")
                         for name in st.session_state.get('trained_models', {}):
                             model_obj = st.session_state.trained_models[name]
                             pipeline_local = st.session_state.get("fitted_preprocessing_pipelines", {}).get(name)

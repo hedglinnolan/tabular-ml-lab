@@ -159,6 +159,8 @@ _sens_tabs = st.tabs(["🎲 Seed Sensitivity", "🔀 Feature Dropout"])
 
 with _sens_tabs[0]:
     st.header("🎲 Random Seed Sensitivity")
+    from utils.faq_links import render_faq_link
+    render_faq_link("seed-sensitivity")
     st.markdown(
         "Each seed below draws a **fresh train/test split**, re-fits the "
         "preprocessing pipeline on the new training rows, and retrains the model "

@@ -87,8 +87,10 @@ def test_the_sources_section_lists_every_limit_with_its_link():
 
 def test_the_card_link_and_the_section_anchor_are_one_constant():
     import utils.hard_limit_card as card
+    # The link opens the entry (`?faq=`) and scrolls to it (`#`), in a new tab.
     assert card.sources_link_html().startswith(
-        f'<a href="{card.THEORY_PAGE_PATH}#{card.HARD_LIMITS_ANCHOR}" target="_blank"')
+        f'<a href="{card.THEORY_PAGE_PATH}?faq={card.HARD_LIMITS_ANCHOR}#{card.HARD_LIMITS_ANCHOR}" '
+        f'target="_blank"')
     src = (ROOT / "utils" / "hard_limit_card.py").read_text(encoding="utf-8")
     assert "st.subheader(HARD_LIMITS_TITLE, anchor=HARD_LIMITS_ANCHOR)" in src
     # Streamlit serves pages/11_Theory_Reference.py at /Theory_Reference.
@@ -102,8 +104,11 @@ def test_the_theory_reference_renders_the_section_under_every_chapter():
     renderer = next(i for i, s in enumerate(top) if s == "CHAPTER_RENDERERS[chapter]()")
     faq = next(i for i, s in enumerate(top)
                if s == "st.header('Technical FAQ', anchor=TECHNICAL_FAQ_ANCHOR)")
-    section = next(i for i, s in enumerate(top) if s == "render_hard_limit_sources_section()")
+    section = next(i for i, s in enumerate(top) if s == "render_technical_faq()")
     assert renderer < faq < section, "the FAQ follows whichever chapter is open, at top level"
+    # The Technical FAQ renders the hard-limits entry with the card's own section.
+    ui = (ROOT / "utils" / "technical_faq_ui.py").read_text(encoding="utf-8")
+    assert "render_hard_limit_sources_section(expanded=opened)" in ui
 
 
 def test_the_card_no_longer_lists_the_citations():

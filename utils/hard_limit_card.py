@@ -19,6 +19,8 @@ import streamlit as st
 
 from ml.hard_limits import (HardLimitReading, copy_text, count_table,
                             flagged_rows, quiet_summary, read_hard_limits)
+from utils.faq_links import (TECHNICAL_FAQ_ANCHOR, THEORY_PAGE_PATH,  # noqa: F401
+                             faq_link_html)
 
 #: Session key holding the findings already written to the decision log.
 LOGGED_KEY = "_hard_limit_findings_logged"
@@ -27,13 +29,11 @@ LOGGED_KEY = "_hard_limit_findings_logged"
 #: performed" reads the `Data Cleaning` step, and no value is changed here.
 LOG_STEP = "Data Audit"
 
-#: The Theory Reference page as Streamlit serves it (pages/11_Theory_Reference.py),
-#: relative to any page of the app, and the anchor of the section the card's
-#: link opens. The section's heading takes the same anchor, so it is stable.
-THEORY_PAGE_PATH = "Theory_Reference"
+#: The anchor of the Technical FAQ entry the card's link opens, on the Theory
+#: Reference page (`utils.faq_links`). The entry's heading takes the same
+#: anchor, so it is stable.
 HARD_LIMITS_ANCHOR = "hard-limits-where-each-comes-from"
 HARD_LIMITS_TITLE = "Hard limits: where each comes from"
-TECHNICAL_FAQ_ANCHOR = "technical-faq"
 SOURCES_LINK_TEXT = "Where these limits come from"
 #: The lead sentence above the count table.
 FLAGGED_LEAD = "The app flagged what look like data-entry errors in these variables:"
@@ -91,9 +91,8 @@ def log_hard_limit_findings(readings: Sequence[HardLimitReading],
 
 
 def sources_link_html() -> str:
-    """The card's one link to the citations, opened in a new tab."""
-    return (f'<a href="{THEORY_PAGE_PATH}#{HARD_LIMITS_ANCHOR}" target="_blank" '
-            f'rel="noopener">{SOURCES_LINK_TEXT} ↗</a>')
+    """The card's one link to the citations, opened in a new tab with the entry open."""
+    return faq_link_html(HARD_LIMITS_ANCHOR, SOURCES_LINK_TEXT)
 
 
 def copy_button_html(text: str, label: str) -> str:
@@ -216,15 +215,23 @@ def hard_limit_sources_markdown(reference: Optional[Dict[str, Any]] = None) -> s
     return "\n\n".join(blocks)
 
 
-def render_hard_limit_sources_section(reference: Optional[Dict[str, Any]] = None) -> None:
-    """The Technical FAQ entry the card links to, under its stable anchor."""
+def render_hard_limit_sources_section(reference: Optional[Dict[str, Any]] = None,
+                                      expanded: bool = False) -> None:
+    """The Technical FAQ entry the card links to, under its stable anchor.
+
+    The heading and one sentence are always shown; every limit with its source
+    is in an expander, open when the card's link opened the page.
+    """
     st.subheader(HARD_LIMITS_TITLE, anchor=HARD_LIMITS_ANCHOR)
     st.markdown(
         "A hard limit is a value no person on record has had or no assay reports, "
         "so a value outside it is a suspected data-entry error rather than an "
-        "unusual measurement. Upload & Audit flags those values, and Preprocess's "
-        "plausibility filtering can set them to missing or remove their rows. Each "
-        "column is checked in the unit the app reads it in; when that unit is "
-        "unclear, only values impossible in every unit it could be in are flagged. "
-        "A limit no source could be found for is marked as a convention.")
-    st.markdown(hard_limit_sources_markdown(reference))
+        "unusual measurement.")
+    with st.expander("Every limit and its source", expanded=expanded, type="compact"):
+        st.markdown(
+            "Upload & Audit flags values outside these limits, and Preprocess's "
+            "plausibility filtering can set them to missing or remove their rows. Each "
+            "column is checked in the unit the app reads it in; when that unit is "
+            "unclear, only values impossible in every unit it could be in are flagged. "
+            "A limit no source could be found for is marked as a convention.")
+        st.markdown(hard_limit_sources_markdown(reference))
