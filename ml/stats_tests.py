@@ -5,6 +5,7 @@ Used for EDA association tests, missingness scan, and model comparison.
 from __future__ import annotations
 
 import numpy as np
+from dataclasses import dataclass
 from typing import Tuple, List, Optional, Union
 from scipy import stats
 
@@ -105,8 +106,10 @@ def two_sample_location_test(
         stat, _df, p = welch_t_test(x1, x2)
         return (stat, p, TWO_SAMPLE_T_TEST)
     else:
-        stat, p = stats.mannwhitneyu(x1, x2, alternative="two-sided")
-        return (float(stat), float(p), "Mann–Whitney U")
+        # R 4.6.0's wilcox.test(x1, x2): W, exact (conditional on ties) when
+        # both groups have fewer than 50 values.
+        res = wilcoxon_rank_sum_test(x1, x2)
+        return (res.statistic, res.p_value, res.label)
 
 
 def k_sample_location_test(
@@ -186,38 +189,234 @@ def fisher_conditional_or(
     return (float(res.statistic), float(ci.low), float(ci.high))
 
 
-def wilcoxon_signed_rank(d: np.ndarray) -> Tuple[float, float, str]:
-    """Wilcoxon signed-rank test of zero median difference, R's convention.
+# ── Wilcoxon tests, as R 4.6.0's wilcox.test with its defaults ──────────────
+#
+# Read from R 4.6.0's own code (stats:::wilcox.test.default and the
+# .wilcox_test_* helpers), with exact = NULL and correct = TRUE:
+#
+# Signed rank (one sample, or paired differences):
+#   * Exact when n < 50, where n counts every non-missing difference,
+#     zeros included.
+#   * Exact: |d| is ranked with the zeros included (zeros take the smallest
+#     ranks), V is the sum of the ranks of the positive differences, and the
+#     null distribution is the permutation distribution of the NONZERO
+#     differences' ranks (each sign equally likely). With ties or zeros it is
+#     therefore conditional on the observed ranks (R 4.6.0 NEWS: "exact
+#     (conditional) inference in case of ties"); half ranks are doubled to
+#     integers. Two-sided: P(V >= V_obs) if V_obs exceeds the null mean
+#     sum(ranks)/2, else P(V <= V_obs), doubled and capped at 1.
+#   * Otherwise the normal approximation: zeros dropped, the remaining
+#     differences re-ranked, the variance corrected for ties, and the
+#     continuity correction (0.5 toward the mean) applied; two-sided p is
+#     2 * min(p, 1 - p).
+#
+# Rank sum (Mann-Whitney, two independent samples):
+#   * Exact when both samples have fewer than 50 observations; with ties the
+#     exact distribution is conditional on the tied ranks.
+#   * W = (sum of the first sample's ranks) - n1 (n1 + 1) / 2.
+#   * Two-sided exact p = min(2 P(W <= w), 2 P(W >= w), 1).
+#   * Otherwise the normal approximation with tie-corrected variance and the
+#     continuity correction.
+#
+# R's tail sums compare support points with a 1e-8 slack and shift the upper
+# tail by 1/4 so a half-integer statistic is counted once; this does the same.
 
-    Owner decision: R's ``wilcox.test`` defaults (those of R 4.0-4.5). Zero
-    differences are dropped. The exact null distribution is used when n < 50
-    and there are no ties or zeros; otherwise the normal approximation with
-    tie correction and continuity correction (``correct = TRUE``). The
-    statistic is R's V, the sum of the ranks of the positive differences. The
-    returned name says which distribution applied.
+_WILCOX_EXACT_LIMIT = 50
+_ALTERNATIVES = ("two-sided", "less", "greater")
 
-    R 4.6.0 changed its default to exact conditional inference with ties and
-    zeros for n < 50; this follows the earlier rule, which is what
-    ``wilcox.test(exact = FALSE)`` gives in R 4.6.0 for those cases.
+
+@dataclass(frozen=True)
+class RankTestResult:
+    """A Wilcoxon test as R reports it."""
+    statistic: float
+    p_value: float
+    statistic_name: str        # "V" (signed rank) or "W" (rank sum)
+    method: str                # R's method string
+    exact: bool
+    ties: bool
+    zeros: int = 0
+    n: int = 0
+
+    @property
+    def label(self) -> str:
+        """The test's name for a table or caption: R's method, said plainly."""
+        base = ("Wilcoxon signed-rank" if self.statistic_name == "V"
+                else "Wilcoxon rank-sum (Mann-Whitney)")
+        if not np.isfinite(self.p_value):
+            return base
+        if self.exact:
+            if self.ties or self.zeros:
+                return f"{base}, exact conditional on ties"
+            return f"{base}, exact"
+        return f"{base}, normal approximation with continuity correction"
+
+
+def _alt(alternative: str) -> str:
+    a = str(alternative).replace(".", "-").lower()
+    if a not in _ALTERNATIVES:
+        raise ValueError(f"alternative must be one of {_ALTERNATIVES}")
+    return a
+
+
+def _doubled(ranks: np.ndarray) -> Tuple[np.ndarray, int]:
+    """Ranks as integers: doubled when any is a half rank, as R's .dsignrank."""
+    f = 1 if np.all(ranks == np.floor(ranks)) else 2
+    return np.rint(ranks * f).astype(np.int64), f
+
+
+def _signed_rank_null(scores: np.ndarray) -> np.ndarray:
+    """P(sum of the scores given a + sign = s), s = 0..sum(scores).
+
+    Every subset of the scores is equally likely to be the positive ones.
+    Counts are exact integers (n < 50, so at most 2**49), divided once.
     """
+    total = int(scores.sum())
+    counts = np.zeros(total + 1, dtype=np.int64)
+    counts[0] = 1
+    for a in scores.tolist():
+        shifted = np.zeros_like(counts)
+        shifted[a:] = counts[:total + 1 - a]
+        counts = counts + shifted
+    return counts.astype(float) / float(2 ** len(scores))
+
+
+def _rank_sum_null(scores: np.ndarray, m: int) -> np.ndarray:
+    """P(sum of the scores in a random m-subset = s), s = 0..sum(scores)."""
+    total = int(scores.sum())
+    counts = np.zeros((m + 1, total + 1))
+    counts[0, 0] = 1.0
+    for a in scores.tolist():
+        nxt = counts.copy()
+        nxt[1:, a:] += counts[:-1, :total + 1 - a]
+        counts = nxt
+    dist = counts[m]
+    return dist / dist.sum()
+
+
+def _tails(values: np.ndarray, probs: np.ndarray, q: float) -> Tuple[float, float]:
+    """(P(S <= q), P(S >= q)) as R sums them: s < q + 1e-8, s >= q - 1/4 + 1e-8."""
+    lower = float(np.sum(probs[values < q + 1e-8]))
+    upper = float(np.sum(probs[values >= q - 0.25 + 1e-8]))
+    return min(lower, 1.0), min(upper, 1.0)
+
+
+def _normal_p(z_raw: float, sd: float, alternative: str) -> float:
+    """R's continuity-corrected normal p-value (correct = TRUE)."""
+    if alternative == "two-sided":
+        correction = 0.5 * np.sign(z_raw)
+    elif alternative == "greater":
+        correction = 0.5
+    else:
+        correction = -0.5
+    if not sd > 0:
+        return float("nan")
+    z = (z_raw - correction) / sd
+    if alternative == "less":
+        return float(stats.norm.cdf(z))
+    if alternative == "greater":
+        return float(stats.norm.sf(z))
+    p = float(stats.norm.cdf(z))
+    return float(2 * min(p, 1 - p))
+
+
+def wilcoxon_signed_rank_test(d, alternative: str = "two-sided") -> RankTestResult:
+    """Wilcoxon signed-rank test of a zero location, exactly as R 4.6.0.
+
+    `d` is one sample, or the paired differences x - y. Missing values are
+    dropped first, as R does.
+    """
+    alternative = _alt(alternative)
     d = np.asarray(d, dtype=float)
     d = d[~np.isnan(d)]
-    nonzero = d[d != 0]
-    zeros = len(nonzero) < len(d)
-    n = len(nonzero)
+    n = len(d)
     if n == 0:
-        return (float("nan"), float("nan"), "Wilcoxon signed-rank (no nonzero differences)")
-    ranks = stats.rankdata(np.abs(nonzero))
-    v = float(ranks[nonzero > 0].sum())
-    ties = len(np.unique(ranks)) < n
-    if n < 50 and not ties and not zeros:
-        p = stats.wilcoxon(nonzero, alternative="two-sided", method="exact").pvalue
-        name = "Wilcoxon signed-rank (exact)"
-    else:
-        p = stats.wilcoxon(nonzero, alternative="two-sided", zero_method="wilcox",
-                           correction=True, method="asymptotic").pvalue
-        name = "Wilcoxon signed-rank (normal approximation with continuity correction)"
-    return (v, float(p), name)
+        return RankTestResult(float("nan"), float("nan"), "V",
+                              "Wilcoxon signed rank test", False, False, 0, 0)
+    zero = d == 0
+    n_zero = int(zero.sum())
+    if n < _WILCOX_EXACT_LIMIT:
+        ranks = stats.rankdata(np.abs(d))
+        ties = len(np.unique(ranks)) < n
+        v = float(ranks[d > 0].sum())
+        z = ranks[~zero]
+        scores, f = _doubled(z)
+        probs = _signed_rank_null(scores)
+        values = np.arange(len(probs)) / f
+        lower, upper = _tails(values, probs, v)
+        if alternative == "two-sided":
+            p = min(2 * (upper if v > z.sum() / 2 else lower), 1.0)
+        elif alternative == "greater":
+            p = upper
+        else:
+            p = lower
+        return RankTestResult(v, float(p), "V", "Wilcoxon signed rank exact test",
+                              True, bool(ties), n_zero, n)
+    x = d[~zero]
+    m = len(x)
+    ranks = stats.rankdata(np.abs(x))
+    ties = len(np.unique(ranks)) < m
+    v = float(ranks[x > 0].sum())
+    _, t = np.unique(ranks, return_counts=True)
+    sd = float(np.sqrt(m * (m + 1) * (2 * m + 1) / 24 - np.sum(t ** 3 - t) / 48))
+    p = _normal_p(v - m * (m + 1) / 4, sd, alternative)
+    return RankTestResult(v, p, "V", "Wilcoxon signed rank test with continuity correction",
+                          False, bool(ties), n_zero, n)
+
+
+def wilcoxon_rank_sum_test(x, y, alternative: str = "two-sided") -> RankTestResult:
+    """Wilcoxon rank-sum (Mann-Whitney) test, exactly as R 4.6.0.
+
+    W is R's statistic, the Mann-Whitney U of the first sample.
+    """
+    alternative = _alt(alternative)
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    x = x[~np.isnan(x)]
+    y = y[~np.isnan(y)]
+    nx, ny = len(x), len(y)
+    if nx == 0 or ny == 0:
+        return RankTestResult(float("nan"), float("nan"), "W",
+                              "Wilcoxon rank sum test", False, False, 0, nx + ny)
+    ranks = stats.rankdata(np.concatenate([x, y]))
+    ties = len(np.unique(ranks)) < len(ranks)
+    w = float(ranks[:nx].sum() - nx * (nx + 1) / 2)
+    if nx < _WILCOX_EXACT_LIMIT and ny < _WILCOX_EXACT_LIMIT:
+        scores, f = _doubled(ranks)
+        probs = _rank_sum_null(scores, nx)
+        # A sum of the first sample's (scaled) ranks, expressed as W.
+        values = np.arange(len(probs)) / f - nx * (nx + 1) / 2
+        lower, upper = _tails(values, probs, w)
+        if alternative == "two-sided":
+            p = min(2 * lower, 2 * upper, 1.0)
+        elif alternative == "greater":
+            p = upper
+        else:
+            p = lower
+        return RankTestResult(w, float(p), "W", "Wilcoxon rank sum exact test",
+                              True, bool(ties), 0, nx + ny)
+    _, t = np.unique(ranks, return_counts=True)
+    big_n = nx + ny
+    sd = float(np.sqrt((nx * ny / 12) * ((big_n + 1)
+                                          - np.sum(t ** 3 - t) / (big_n * (big_n - 1)))))
+    p = _normal_p(w - nx * ny / 2, sd, alternative)
+    return RankTestResult(w, p, "W", "Wilcoxon rank sum test with continuity correction",
+                          False, bool(ties), 0, nx + ny)
+
+
+def wilcoxon_signed_rank(d: np.ndarray) -> Tuple[float, float, str]:
+    """(V, two-sided p, label) of `wilcoxon_signed_rank_test`."""
+    res = wilcoxon_signed_rank_test(d)
+    return (res.statistic, res.p_value, res.label)
+
+
+def rank_statistic_name(test_name: str) -> str:
+    """'V' or 'W' for a Wilcoxon test's label, '' for any other test."""
+    name = str(test_name or "")
+    if name.startswith("Wilcoxon signed-rank"):
+        return "V"
+    if name.startswith("Wilcoxon rank-sum"):
+        return "W"
+    return ""
 
 
 def cramers_v(contingency) -> float:

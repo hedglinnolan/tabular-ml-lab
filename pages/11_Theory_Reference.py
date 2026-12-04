@@ -4381,10 +4381,22 @@ equal; this app runs the Welch form, as R's `t.test` does by default.
 each group (relaxed for large n by the CLT), and continuous outcome. Equal variances
 are not assumed.
 
-**Mann-Whitney U test** is the non-parametric alternative. Instead of comparing
-means, it tests whether one group tends to have *larger values* than the other.
-It works on the ranks rather than raw values and makes no distributional assumptions.
-Use it when the data is skewed, ordinal, or has outliers.
+**Mann-Whitney U test** (also called the Wilcoxon rank-sum test) is the
+non-parametric alternative. Instead of comparing means, it tests whether one
+group tends to have *larger values* than the other. It works on the ranks rather
+than raw values and makes no distributional assumptions. Use it when the data is
+skewed, ordinal, or has outliers.
+
+**How this app computes it** (as R 4.6.0's `wilcox.test`):
+- The statistic is W: the sum of the first group's ranks minus n₁(n₁ + 1)/2.
+  This is the Mann-Whitney U of the first group.
+- When both groups have fewer than 50 values, the p-value is **exact**. It counts
+  every way the ranks could have been split between the groups. With tied values
+  it uses the tied ranks as they are, so the p-value is *exact conditional on the
+  ties*.
+- With 50 or more values in either group, it uses the normal approximation. The
+  variance is corrected for ties, and a continuity correction of 0.5 is applied.
+- The result names which of these was used.
 """)
 
         section("Multi-Group Comparisons")
@@ -4574,6 +4586,27 @@ The non-parametric alternative to the paired t-test. Instead of assuming normall
 distributed differences, it ranks the absolute differences and compares the sum
 of positive ranks to the sum of negative ranks. Use it when differences are
 skewed or have outliers.
+
+**How this app computes it** (as R 4.6.0's `wilcox.test`):
+- The statistic is V: the sum of the ranks of the positive differences. With
+  tied differences V can end in .5.
+- With fewer than 50 pairs (zero differences included in the count), the p-value
+  is **exact**. It counts every way the signs could fall on the ranks. Tied
+  differences keep their shared (average) rank, and zero differences are ranked
+  with the rest and then left out of the sign flips. So with ties or zeros the
+  p-value is *exact conditional on the observed ranks*.
+- With 50 or more pairs it uses the normal approximation. Zero differences are
+  dropped, the variance is corrected for ties, and a continuity correction of 0.5
+  is applied.
+- The result names which of these was used.
+
+Other software can give other numbers on the same tied data. R before 4.6 used
+the normal approximation whenever there were ties or zeros. SciPy's defaults
+drop zero differences before ranking, report the smaller of the two rank sums
+instead of V, and use the normal approximation (without continuity correction)
+for tied data above 13 differences. For small samples with ties, the exact
+conditional p-value is the better answer: it uses the data's real ranks and
+needs no large-sample approximation.
 """)
 
         app_connection(

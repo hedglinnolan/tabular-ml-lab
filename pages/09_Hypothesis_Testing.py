@@ -33,6 +33,7 @@ from ml.stats_tests import (
     paired_location_test,
     TWO_SAMPLE_T_TEST,
     K_SAMPLE_ANOVA,
+    rank_statistic_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -579,14 +580,19 @@ elif test_type == "Two-sample comparison (numeric variable, two groups)":
             st.metric(f"Mean ({results['group1']})", f"{results['group1_mean']:.4f}")
         with col2:
             st.metric(f"Mean ({results['group2']})", f"{results['group2_mean']:.4f}")
+        # The rank-sum test reports R's W (the first group's Mann-Whitney U).
+        _sn2 = rank_statistic_name(results['test_name'])
+        _stat_line2 = (f"\n        - Statistic: **{_sn2} = {results['stat']:g}** (as R's "
+                       f"wilcox.test reports it, for {results['group1']})" if _sn2 else "")
         with col3:
-            st.metric("Test Statistic", f"{results['stat']:.4f}")
+            st.metric(f"Test Statistic ({_sn2})" if _sn2 else "Test Statistic",
+                      f"{results['stat']:.4f}" if not _sn2 else f"{results['stat']:g}")
         with col4:
             st.metric("p-value", format_pvalue(results['p']))
-        
+
         st.info(f"""
         **Summary:**
-        - Test: **{results['test_name']}**
+        - Test: **{results['test_name']}**{_stat_line2}
         - Mean difference: **{results['group1_mean'] - results['group2_mean']:.4f}**
         - p-value: **{format_pvalue(results['p'])}** ({'statistically significant' if results['p'] < alpha_level else 'not statistically significant'} at α={alpha_level})
         - This {'suggests' if results['p'] < alpha_level else 'does not suggest'} a significant difference between {results['group1']} and {results['group2']}
@@ -1150,10 +1156,15 @@ elif test_type == "Paired comparison (numeric variable, before/after)":
             st.metric("Mean Difference", f"{results['mean_diff']:.4f}")
         with col4:
             st.metric("p-value", format_pvalue(results['p']))
-        
+
+        # The signed-rank test reports R's V (sum of the positive ranks).
+        _snp = rank_statistic_name(results['test_name'])
+        _stat_linep = (f"\n        - Statistic: **{_snp} = {results['stat']:g}**, the sum of "
+                       f"the ranks of the positive differences {results['var_after']} − "
+                       f"{results['var_before']}, as R's wilcox.test reports it" if _snp else "")
         st.info(f"""
         **Summary:**
-        - Test: **{results['test_name']}**
+        - Test: **{results['test_name']}**{_stat_linep}
         - Mean difference: **{results['mean_diff']:.4f}**
         - p-value: **{format_pvalue(results['p'])}** ({'statistically significant' if results['p'] < alpha_level else 'not statistically significant'} at α={alpha_level})
         - Number of pairs: **{results['n_pairs']}**

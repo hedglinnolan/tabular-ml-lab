@@ -65,14 +65,24 @@ def test_table_one_uses_welchs_test_and_names_it():
     assert meta["raw_p_values"]["value"] == pytest.approx(R_WELCH["p"], rel=1e-9)
 
 
-def test_the_nonparametric_branch_is_untouched():
-    """Guard the other way: Mann-Whitney is still Mann-Whitney."""
-    from scipy.stats import mannwhitneyu
+#: R 4.6.0's wilcox.test(x, y) on the vectors above, printed by Rscript --vanilla
+#: on 2026-12-04: "Wilcoxon rank sum exact test" (the data have ties, so the
+#: exact distribution is conditional on them).
+R_RANK_SUM = {"W": 118.0, "p": 0.085590432764107}
+
+
+def test_the_nonparametric_branch_is_not_welch():
+    """Guard the other way: the rank-based choice is still the rank-sum test.
+
+    The non-parametric branch is the Wilcoxon rank-sum (Mann-Whitney) test as
+    R 4.6.0 computes it (fix/wilcoxon-tests-match-r-4-6), not anything Welch's.
+    """
     from ml.stats_tests import two_sample_location_test
     stat, p, name = two_sample_location_test(np.array(X), np.array(Y), parametric=False)
-    ref = mannwhitneyu(X, Y, alternative="two-sided")
-    assert name == "Mann–Whitney U"
-    assert (stat, p) == pytest.approx((ref.statistic, ref.pvalue))
+    assert name.startswith("Wilcoxon rank-sum (Mann-Whitney)")
+    assert "Welch" not in name
+    assert stat == pytest.approx(R_RANK_SUM["W"], abs=1e-12)
+    assert p == pytest.approx(R_RANK_SUM["p"], rel=1e-12)
 
 
 def _source(*parts):
