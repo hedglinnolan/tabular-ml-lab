@@ -40,7 +40,7 @@ _CSS = """
 .faq-index h5 { font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.06em; color: #5b5fc7; margin: 0 0 0.3rem 0; padding: 0; }
 .faq-index ul { list-style: none; margin: 0; padding: 0; }
-.faq-index li { margin: 0 0 0.2rem 0; padding: 0; font-size: 0.84rem; line-height: 1.35; }
+.faq-index li { margin: 0 0 0.2rem 0; padding: 0; font-size: 0.85rem !important; line-height: 1.38 !important; }
 .faq-index a { color: #1e293b; text-decoration: none; border-bottom: 1px solid #cbd5e1; }
 .faq-index a:hover { color: #4f46e5; border-bottom-color: #4f46e5; }
 .faq-group { margin: 2.4rem 0 0.1rem 0; padding-top: 0.7rem; border-top: 2px solid #c7d2fe; }
