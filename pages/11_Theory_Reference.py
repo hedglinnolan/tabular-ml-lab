@@ -4088,8 +4088,11 @@ the target. {cite("Breiman, 2001")}
         st.markdown("""
 The metric should be computed on rows the model did not train on (computing it on
 the training rows can inflate the importance of overfit features). This app uses the
-held-out test set, with accuracy for classifiers and R² for regression, and shuffles
-each feature *R* = 10 times by default, averaging the drop. If shuffling feature *j*
+validation rows, with accuracy for classifiers and R² for regression, and shuffles
+each feature *R* = 10 times by default, averaging the drop. Without a validation set
+it falls back to the training rows and says the result is optimistic. The test set is
+used only for a model marked for reporting whose test set has been opened, and only
+in addition to the validation rows. If shuffling feature *j*
 barely changes performance, the model does not rely on it. If performance drops
 substantially, the model relied heavily on that feature.
 
@@ -4141,7 +4144,7 @@ Different SHAP algorithms exploit model structure for speed:
 - **LinearSHAP** uses the closed-form solution for linear models.
 - **KernelSHAP** is model-agnostic but slower (used for neural networks, SVMs, KNN).
 
-**In this app**, SHAP explains a random sample of the held-out test rows (200 by
+**In this app**, SHAP explains a random sample of the validation rows (200 by
 default) against a random background sample (100 rows), both drawn with the session's
 seed. KernelSHAP is slow, so it uses 50 of each. The values describe the sampled rows,
 not every person in the data. Gaussian Naive Bayes has no SHAP in this app.
@@ -4196,9 +4199,11 @@ not every person in the data. Gaussian Naive Bayes has no SHAP in this app.
 
         app_connection(
             "The <strong>Explainability</strong> page computes permutation importance and SHAP "
-            "values for the models you select (all of them by default), on the held-out test "
-            "set. It draws a SHAP summary (beeswarm) plot and a bar chart of each feature's mean "
-            "absolute SHAP value. The method (TreeSHAP, LinearSHAP, or KernelSHAP) is chosen "
+            "values for the models you select (all of them by default), on the validation "
+            "rows, and names the rows under every result. A model marked for reporting whose "
+            "test set has been opened can also be explained on the test set. It draws a SHAP "
+            "summary (beeswarm) plot and a bar chart of each feature's mean absolute SHAP "
+            "value. The method (TreeSHAP, LinearSHAP, or KernelSHAP) is chosen "
             "from the model type, and the page quotes the time before a long KernelSHAP run."
         )
 
@@ -4227,7 +4232,7 @@ marginalizing over all other features:
         st.markdown("""
 For each value of feature *x_j*, the PDP computes predictions for every row of a
 reference set (substituting *x_j* while keeping all other features at their observed
-values) and averages them. This app uses the held-out test rows, up to 2,000 of them.
+values) and averages them. This app uses the validation rows, up to 2,000 of them.
 The resulting curve shows the *marginal effect* of feature *j* on the prediction.
 When features are correlated, the substitution creates combinations that never occur
 (a 20-year-old with a typical 70-year-old's blood pressure), so read the curve with care.
@@ -4315,7 +4320,7 @@ out the opposing effects, creating a false impression of unimportance.
 
         app_connection(
             "The <strong>Explainability</strong> page draws PDPs for the four most important "
-            "features by permutation importance, on the held-out test rows. It does not draw "
+            "features by permutation importance, on the validation rows. It does not draw "
             "ICE curves; scikit-learn's PartialDependenceDisplay with kind='both' draws them. "
             "These plots complement SHAP values: SHAP tells you *how much* a feature matters; "
             "PDP tells you *how* it matters."
@@ -5019,21 +5024,20 @@ instability can arise from:
   by random initialization and different training sets.
 - **Noisy data:** When the signal-to-noise ratio is low, different samples of the
   noise produce different apparent patterns.
-- **Class imbalance:** A different split may produce a test set with a different
+- **Class imbalance:** A different split may produce a held-out part with a different
   (and unrepresentative) class distribution.
 """)
 
         section("How the App Tests Seed Sensitivity")
         st.markdown("""
 The app retrains the selected model across several seeds (8 by default, from 3 to 20).
-It pools the training, validation and test rows, and for each seed:
+It pools the development rows (training and validation), and for each seed:
 
-1. A new train/test split is drawn, with the same test share.
-2. The model is retrained from scratch on the new training set.
-3. Performance metrics are computed on the new test set.
+1. A new split of those rows is drawn, holding out as many rows as the validation set.
+2. The model is retrained from scratch on the new training part.
+3. Performance metrics are computed on the held-out part.
 
-Because the pool includes the sealed test rows, the app records that they were used
-here. Your reported numbers still come from the original test set on Train & Compare.
+The sealed test rows are not in the pool, so they are never trained on or scored here.
 
 The result is a distribution of metric values across seeds, from which the app
 computes the mean, standard deviation, and **coefficient of variation** (shown as
@@ -5144,7 +5148,8 @@ feature had never been available*. It is slower (one full retraining per feature
 but answers a different question: "Does the model need this feature, or can it
 reconstruct the same information from other features?" In this app, the feature is
 replaced by a constant on every row (its training median, or its most frequent value),
-the preprocessing and the model are refit, and the held-out test set is scored.
+the preprocessing and the model are refit on the training rows, and the validation rows
+are scored.
 """)
 
         section("Interpreting Dropout Results")
@@ -5159,18 +5164,20 @@ Three outcomes are possible when feature *j* is removed:
   or adjustment may still belong in the model.
 - **Performance improves:** the feature may have been adding noise or helping the
   model overfit. A small improvement can also be chance: each refit and the single
-  test split have their own noise, so check it across seeds before acting on it.
+  validation split have their own noise, so check it across seeds before acting on it.
 
-Be careful with the last case. These scores come from the held-out test set, so
-dropping a feature *because* its test score rose makes the test set part of model
-selection, and the test score is then no longer an honest estimate.
+Be careful with the last case. Dropping a feature *because* its validation score rose
+is a modeling choice made on the validation rows, so confirm it across seeds. For a
+model marked for reporting whose test set has been opened, the page can also show the
+test-set scores. Never drop a feature because its test score rose: that makes the test
+set part of model selection, and the test score is then no longer an honest estimate.
 """)
 
         app_connection(
             "The <strong>Sensitivity Analysis</strong> page runs feature dropout for the "
             "selected model on the first features in column order: 15 by default, up to 30. "
-            "It shows a bar chart of performance change per feature (RMSE or accuracy on the "
-            "held-out test set), highlighting features whose removal improves performance. "
+            "It shows a bar chart of performance change per feature (the chosen metric on the "
+            "validation rows), highlighting features whose removal improves performance. "
             "This complements the SHAP analysis from the Explainability page."
         )
 

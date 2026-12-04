@@ -859,10 +859,10 @@ if splits is None:
 
 X_train = st.session_state.X_train
 X_val = st.session_state.X_val
-X_test = st.session_state.X_test
 y_train = st.session_state.y_train
 y_val = st.session_state.y_val
-y_test = st.session_state.y_test
+# The test rows are not read here: training never touches them, and they are
+# opened for the marked models only, by `utils.paper_marks.open_test_set`.
 
 # Info banner when a target transform is active
 _active_transformer = st.session_state.get('target_transformer')

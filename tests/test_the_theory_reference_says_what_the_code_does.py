@@ -560,7 +560,7 @@ def test_the_shap_sample_sizes_are_the_explainability_pages():
     assert 'st.slider("SHAP evaluation samples", 100, 500, 200' in page
     assert "X_ev[:min(50, len(X_ev))]" in page and "X_bg[:min(50, len(X_bg))]" in page
     text = EV()
-    assert "SHAP explains a random sample of the held-out test rows (200 by default)" in text
+    assert "SHAP explains a random sample of the validation rows (200 by default)" in text
     assert "against a random background sample (100 rows)" in text
     assert "KernelSHAP is slow, so it uses 50 of each." in text
 
