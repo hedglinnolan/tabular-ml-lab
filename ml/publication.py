@@ -1,5 +1,5 @@
 """
-Publication engine: methods section generator, flow diagrams, TRIPOD tracking.
+Publication engine: methods section generator, flow diagrams, TRIPOD+AI tracking.
 
 Generates publication-ready text, figures, and compliance checklists.
 """
@@ -15,67 +15,12 @@ from ml.eval import f1_display_name
 
 
 # ============================================================================
-# TRIPOD Checklist
+# TRIPOD+AI Checklist
 # ============================================================================
 
-TRIPOD_ITEMS = [
-    {"id": "1", "section": "Title", "item": "Identify the study as developing and/or validating a prediction model", "auto_key": "title"},
-    {"id": "2", "section": "Abstract", "item": "Provide a summary of objectives, study design, setting, participants, sample size, predictors, outcome, statistical analysis, results, and conclusions", "auto_key": "abstract"},
-    {"id": "3a", "section": "Introduction", "item": "Explain the medical context and rationale for developing/validating the prediction model", "auto_key": "background"},
-    {"id": "3b", "section": "Introduction", "item": "Specify the objectives, including whether developing and/or validating", "auto_key": "objectives"},
-    {"id": "4a", "section": "Methods", "item": "Describe the study design or source of data", "auto_key": "study_design"},
-    {"id": "4b", "section": "Methods", "item": "Specify the key study dates", "auto_key": "study_dates"},
-    {"id": "5a", "section": "Methods", "item": "Specify key elements of the study setting", "auto_key": "setting"},
-    {"id": "5b", "section": "Methods", "item": "Describe eligibility criteria for participants", "auto_key": "eligibility"},
-    {"id": "6a", "section": "Methods", "item": "Clearly define the outcome", "auto_key": "outcome_defined"},
-    {"id": "7a", "section": "Methods", "item": "Clearly define all predictors used in the model", "auto_key": "predictors_defined"},
-    {"id": "8", "section": "Methods", "item": "Explain how the study size was arrived at", "auto_key": "sample_size"},
-    {"id": "9", "section": "Methods", "item": "Describe how missing data were handled", "auto_key": "missing_data"},
-    {"id": "10a", "section": "Methods", "item": "Describe how predictors were handled in the analyses", "auto_key": "predictor_handling"},
-    {"id": "10b", "section": "Methods", "item": "Specify type of model, all model-building procedures, and method for internal validation", "auto_key": "model_building"},
-    {"id": "10d", "section": "Methods", "item": "Specify all measures used to assess model performance", "auto_key": "performance_measures"},
-    {"id": "13a", "section": "Results", "item": "Describe the flow of participants through the study", "auto_key": "participant_flow"},
-    {"id": "13b", "section": "Results", "item": "Describe the characteristics of participants", "auto_key": "table1"},
-    {"id": "14a", "section": "Results", "item": "Specify the number of participants and outcome events in each analysis", "auto_key": "sample_counts"},
-    {"id": "15a", "section": "Results", "item": "Present the full prediction model to allow predictions for individuals", "auto_key": "full_model"},
-    {"id": "16", "section": "Results", "item": "Report performance measures with confidence intervals", "auto_key": "performance_ci"},
-    {"id": "19a", "section": "Discussion", "item": "Give an overall interpretation of results considering objectives, limitations, and results from similar studies", "auto_key": "interpretation"},
-    {"id": "19b", "section": "Discussion", "item": "Discuss any limitations of the study", "auto_key": "limitations"},
-]
-
-
-@dataclass
-class TRIPODTracker:
-    """Track TRIPOD checklist completion."""
-    completed: Dict[str, bool] = field(default_factory=dict)
-    notes: Dict[str, str] = field(default_factory=dict)
-    page_refs: Dict[str, str] = field(default_factory=dict)
-
-    def mark_complete(self, auto_key: str, note: str = "", page_ref: str = ""):
-        self.completed[auto_key] = True
-        if note:
-            self.notes[auto_key] = note
-        if page_ref:
-            self.page_refs[auto_key] = page_ref
-
-    def get_progress(self) -> Tuple[int, int]:
-        total = len(TRIPOD_ITEMS)
-        done = sum(1 for item in TRIPOD_ITEMS if self.completed.get(item["auto_key"], False))
-        return done, total
-
-    def get_checklist_df(self) -> pd.DataFrame:
-        rows = []
-        for item in TRIPOD_ITEMS:
-            key = item["auto_key"]
-            rows.append({
-                "Item": item["id"],
-                "Section": item["section"],
-                "Description": item["item"],
-                "Status": "✅" if self.completed.get(key, False) else "⬜",
-                "Notes": self.notes.get(key, ""),
-                "Page": self.page_refs.get(key, ""),
-            })
-        return pd.DataFrame(rows)
+# The checklist, its source and the record behind each tick live in
+# `ml/tripod_ai.py`; the names are re-exported here for existing callers.
+from ml.tripod_ai import TRIPOD_ITEMS, TRIPODTracker  # noqa: E402,F401
 
 
 # ============================================================================
@@ -1106,8 +1051,6 @@ def generate_methods_section(
                         elif 'Mathematical' in technique_name or 'transform' in technique_name.lower():
                             # Generic mathematical transforms (log, sqrt, etc.)
                             techniques.append(f"Mathematical transformations (log, sqrt, square, inverse)")
-                        elif 'TDA' in technique_name.upper() or 'Topological' in technique_name:
-                            techniques.append(f"Topological data analysis features")
                         elif 'UMAP' in technique_name.upper():
                             techniques.append(f"UMAP dimensionality reduction")
                         else:

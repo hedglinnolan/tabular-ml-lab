@@ -1976,7 +1976,7 @@ if (st.session_state.get('task_mode') == 'prediction'
 You've uploaded your data and selected a target variable. Here's your workflow:
 
 1. **Explore Your Data (EDA)** — Distributions, correlations, missing patterns, Table 1
-2. **Optional: Engineer Features** — Create polynomial, ratio, or TDA features if needed
+2. **Optional: Engineer Features** — Create polynomial, ratio, or binned features if needed
 3. **Select Features** — Identify the most predictive variables
 4. **Train Models** — Compare up to 22 models with bootstrap CIs
 5. **Validate & Export** — SHAP, calibration, sensitivity, publication-ready reports

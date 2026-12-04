@@ -791,7 +791,7 @@ def render_sidebar_workflow(current_page: str = ""):
                 🔬 Tabular ML Lab
             </div>
             <div style="font-size: 0.75rem; color: #64748b; margin-top: 0.15rem;">
-                Publication-grade ML for research
+                Machine learning for tabular research data
             </div>
         </div>
         """, unsafe_allow_html=True)

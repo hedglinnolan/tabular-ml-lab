@@ -213,11 +213,13 @@ def FE() -> str:
     return _chapter("render_feature_engineering")
 
 
-def test_tda_features_are_described_as_the_constants_the_page_makes():
+def test_tda_features_are_described_as_the_constants_that_got_them_removed():
+    """#187: the page made dataset-level constants, so the option is gone."""
     text = FE()
     fe_page = _source("pages", "03_Feature_Engineering.py")
-    assert "np.tile(tda_features_array, (n_samples, 1))" in fe_page
-    assert "repeated on every row" in text
+    assert "tda_features_array" not in fe_page
+    assert "copied onto every row" in text
+    assert "so the option was removed" in text
     assert "Betti numbers at various scales" not in text
 
 
@@ -387,9 +389,12 @@ def test_the_preprocess_modes_and_preference_are_named_as_on_screen():
     text = PP()
     assert "<strong>Smart Defaults</strong> (recommended)" in text
     assert "<strong>Auto</strong> (smart defaults" not in text
-    # Balanced and Performance build the same pipelines; only High switches off.
-    assert 'if imode != "high":\n                    return notes' in page
-    assert "The app builds the same pipelines for both" in text
+    # The interpretability preference was retired (only "High" ever did
+    # anything); the chapter describes the notes at each transform instead.
+    assert 'key="interpretability_mode"' not in page
+    assert "_MEANING_NOTE" in page
+    assert "Interpretability preference has three levels" not in text
+    assert "says this at each control when you turn one on" in text
     assert "Allows most transforms but limits complexity" not in text
 
 
@@ -707,11 +712,12 @@ def test_the_session_file_is_described_as_the_session_manager_writes_it():
 
 def test_tripod_plus_ai_is_named_and_the_trackers_basis_stated():
     from ml.publication import TRIPOD_ITEMS
-    assert len(TRIPOD_ITEMS) == 22
+    assert len(TRIPOD_ITEMS) == 52 + 13
     text = RP()
-    assert "In 2024 it was replaced by **TRIPOD+AI**, 27 items" in text
-    assert "The tracker lists 22 items drawn from the 2015 checklist" in text
+    assert "In 2024 it was replaced by **TRIPOD+AI**: 27 items (52 with their sub-items)" in text
+    assert "The tracker lists 22 items drawn from the 2015 checklist" not in text
     assert "is a 22-item checklist for reporting prediction model" not in text
+    assert "The count above the table covers only the items the app can help" in text
 
 
 def test_the_export_callouts_list_what_is_exported():
