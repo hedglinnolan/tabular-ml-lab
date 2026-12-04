@@ -19,6 +19,8 @@ LOGGED_KEY = "_hard_limit_findings_logged"
 #: cleaning operation: the Methods paragraph's "data cleaning operations were
 #: performed" reads the `Data Cleaning` step, and no value is changed here.
 LOG_STEP = "Data Audit"
+#: Height of one st.dataframe row, in pixels.
+_TABLE_ROW_PX = 35
 
 
 def _signature(r: HardLimitReading) -> tuple:
@@ -101,21 +103,21 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
         "it uses nothing learned from any held-out row. Columns are matched by "
         "exact name or a declared alias; a column that is not recognized gets "
         "no limits.")
-    st.dataframe(readings_table(readings), hide_index=True, width="stretch")
+    table = readings_table(readings)
+    # Every column in view up to fifteen, so the last one is not hidden behind
+    # the table's own scroll bar.
+    st.dataframe(table, hide_index=True, width="stretch",
+                 height=_TABLE_ROW_PX * (min(len(table), 15) + 1) + 3)
 
     if unclear:
         st.info("\n\n".join(unclear_note(r) for r in unclear))
-
-    src = _sources_markdown(readings)
-    if src:
-        st.markdown("**Where each limit comes from**")
-        st.markdown(src)
 
     if not n_flagged_cols:
         if any(r.checked for r in readings):
             st.success("No value in a checked column is outside its hard limits."
                        if unclear else
                        "No value in a recognized column is outside its hard limits.")
+        _render_sources(readings)
         return readings
 
     log_hard_limit_findings(readings)
@@ -149,4 +151,13 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
                        mime="text/csv", key="hard_limit_rows_csv")
     st.markdown("Copy as text:")
     st.code(csv_text, language=None)
+    _render_sources(readings)
     return readings
+
+
+def _render_sources(readings: Sequence[HardLimitReading]) -> None:
+    """The citations, after the findings: what to check comes first."""
+    src = _sources_markdown(readings)
+    if src:
+        st.markdown("**Where each limit comes from**")
+        st.markdown(src)

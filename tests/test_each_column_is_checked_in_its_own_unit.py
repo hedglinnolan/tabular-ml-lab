@@ -219,6 +219,24 @@ def test_the_filter_removes_the_rows_the_card_flags_and_no_other():
     assert set(df.index) - set(kept.index) == flagged
 
 
+# ── the card puts what to check before the citations ──────────────────────
+
+def test_the_card_shows_the_flagged_rows_before_the_sources(monkeypatch):
+    import utils.hard_limit_card as card
+    calls = []
+    for name in ("caption", "dataframe", "info", "success", "warning",
+                 "markdown", "download_button", "code"):
+        monkeypatch.setattr(card.st, name,
+                            lambda *a, _n=name, **k: calls.append((_n, str(a[0]) if a else "")))
+    df = _mixed()
+    card.render_hard_limit_card(df, list(df.columns))
+    kinds = [n for n, _ in calls]
+    sources = next(i for i, (n, t) in enumerate(calls)
+                   if n == "markdown" and "Where each limit comes from" in t)
+    assert kinds.index("info") < kinds.index("warning") < sources
+    assert any(n == "info" and "hba1c" in t and "not checked" in t for n, t in calls)
+
+
 # ── no text points to a unit control the app does not have ────────────────
 
 def _user_text_files():
