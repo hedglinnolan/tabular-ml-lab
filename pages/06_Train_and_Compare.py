@@ -2840,8 +2840,8 @@ if st.session_state.get('trained_models'):
                     cal = calibration_regression(_yt, _yp, model_name=name.upper())
                     _calibration_by_model[name] = cal
                     st.markdown(f"**{name.upper()}:** Calibration slope = {cal.calibration_slope:.3f}, "
-                               f"Intercept = {cal.calibration_intercept:.3f} "
-                               f"(perfect: slope=1, intercept=0)")
+                               f"calibration-in-the-large = {cal.calibration_intercept:.3f} "
+                               f"(perfect: slope = 1, calibration-in-the-large = 0)")
                     if _n_bad:
                         st.caption(
                             f"⚠️ {name.upper()}: {_n_bad} non-finite prediction(s) "
@@ -2850,8 +2850,10 @@ if st.session_state.get('trained_models'):
                         )
                 except Exception as e:
                     st.warning(f"⚠️ Could not compute calibration for {name.upper()}: {e}")
-            st.caption("Calibration slope measures systematic over/under-prediction. "
-                      "Slope < 1 = predictions too extreme; slope > 1 = predictions too conservative.")
+            st.caption("Calibration-in-the-large is the mean of observed minus predicted: it measures "
+                      "systematic over/under-prediction (above 0 = the model under-predicts on average). "
+                      "The calibration slope is the slope of observed on predicted: "
+                      "slope < 1 = predictions too extreme; slope > 1 = predictions too conservative.")
         # Persist for Report Export — previously computed here but never stored,
         # so calibration silently never reached the manuscript.
         if _calibration_by_model:
