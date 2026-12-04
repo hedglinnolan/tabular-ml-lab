@@ -682,3 +682,40 @@ def test_the_bootstrap_text_matches_the_bca_code_and_the_statistics():
     assert "The interval does not get narrower with more resamples" in text
     assert "(1,000 resamples) for every primary metric on every model" not in text
     assert "for the models you mark for reporting, once the test set is opened" in text
+
+
+# ── Reporting Standards ──────────────────────────────────────────────────────
+
+def RP() -> str:
+    return _chapter("render_reporting")
+
+
+def test_the_session_file_is_described_as_the_session_manager_writes_it():
+    from utils import session_manager
+    assert session_manager.SAVE_EXTENSION == "tmllab"
+    assert "Trained models, fitted pipelines, and split arrays are NOT persisted" in (
+        session_manager.__doc__)
+    titles = _section_titles()
+    assert "Session Files (.tmllab)" in titles and "Session Files (.pkl)" not in titles
+    text = RP()
+    assert "Trained models and fitted pipelines are **not** saved." in text
+    assert "Even if a library version changes, the saved models and results remain intact" not in text
+
+
+def test_tripod_plus_ai_is_named_and_the_trackers_basis_stated():
+    from ml.publication import TRIPOD_ITEMS
+    assert len(TRIPOD_ITEMS) == 22
+    text = RP()
+    assert "In 2024 it was replaced by **TRIPOD+AI**, 27 items" in text
+    assert "The tracker lists 22 items drawn from the 2015 checklist" in text
+    assert "is a 22-item checklist for reporting prediction model" not in text
+
+
+def test_the_export_callouts_list_what_is_exported():
+    page = _source("pages", "10_Report_Export.py")
+    assert "manifest['reproducibility'] = _build_reproducibility_manifest()" in page
+    text = RP()
+    assert ("bundles the methods section, Table 1, TRIPOD checklist, flow diagram, trained "
+            "models, and session state into a") not in text
+    assert "a manifest that records software versions, seeds and a hash of the data" in text
+    assert "rebuilds Table 1 from the analysis cohort" in ST()

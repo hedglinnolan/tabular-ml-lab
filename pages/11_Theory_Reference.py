@@ -194,7 +194,7 @@ st.markdown("---")
 st.markdown(
     """
 <div class="guidance-card">
-<strong>How to use this page as a learner:</strong> move in this order — first read <em>why the concept matters</em>, then study the equation, then use the worked example and visual prompt to build intuition, and finally check yourself with the misconception and self-check boxes. The goal is not to memorize formulas, but to understand what the app is doing and why a reviewer would care.
+<strong>How to use this page as a learner:</strong> move in this order — first read <em>why the concept matters</em>, then study the equation, then use the worked example and visual prompt to build intuition, and finally check yourself with the misconception and self-check boxes. The goal is not to memorize formulas, but to understand what the app is doing and why it matters for your study.
 </div>
 """,
     unsafe_allow_html=True,
@@ -4940,8 +4940,10 @@ useful than a p-value; an SMD above 0.1 is a common flag.
         app_connection(
             "Table 1 is generated on the <strong>EDA</strong> page, from the training rows. "
             "Tests added on the <strong>Hypothesis Testing</strong> page, which uses all rows, "
-            "are merged into it for the export, and the <strong>Report Export</strong> page "
-            "includes Table 1 in the report draft and as CSV and LaTeX files."
+            "are attached to it for the export. The <strong>Report Export</strong> page rebuilds "
+            "Table 1 from the analysis cohort (the rows the models were fitted and evaluated "
+            "on) and the final predictor set, includes it in the LaTeX report, and offers it "
+            "as CSV and LaTeX downloads."
         )
 
         references([
@@ -5320,11 +5322,10 @@ credible range:
 
 def render_reporting():
     intro(
-        "The ultimate output of this app is a defensible, reproducible manuscript. "
-        "Reporting standards like TRIPOD exist because reviewers and readers need "
-        "to assess <em>how</em> you built your model, not just <em>how well</em> it "
-        "performed. This chapter explains the standards the "
-        "<strong>Report Export</strong> page helps you meet."
+        "The app's last step is a report you can defend and reproduce. Reporting "
+        "standards like TRIPOD exist because readers need to assess <em>how</em> you "
+        "built your model, not just <em>how well</em> it performed. This chapter explains "
+        "the standards the <strong>Report Export</strong> page helps you meet."
     )
 
     tabs = st.tabs([
@@ -5337,10 +5338,12 @@ def render_reporting():
     with tabs[0]:
         st.markdown(f"""
 **TRIPOD** (Transparent Reporting of a multivariable prediction model for Individual
-Prognosis or Diagnosis) is a 22-item checklist for reporting prediction model
-studies. It was developed by a large international group of methodologists and
-journal editors to address the consistently poor reporting quality in
-prediction modeling research. {cite("Collins et al., 2015")}
+Prognosis or Diagnosis) is a reporting checklist for prediction model studies,
+written by an international group of methodologists to address poor reporting in
+prediction modeling research. The 2015 statement has 22 items. {cite("Collins et al., 2015")}
+In 2024 it was replaced by **TRIPOD+AI**, 27 items that cover regression and
+machine-learning models alike; its authors ask that the 2015 checklist no longer be
+used. {cite("Collins et al., 2024")}
 """, unsafe_allow_html=True)
 
         section("Why TRIPOD Exists")
@@ -5353,13 +5356,13 @@ to report basic information needed to evaluate or reproduce the work:
 - Few describe the full modeling process (feature selection, hyperparameter tuning).
 - Performance is often reported without confidence intervals or on training data only.
 
-TRIPOD provides a standardized checklist so that readers, reviewers, and future
-researchers can evaluate the quality and applicability of a prediction model.
+TRIPOD provides a standardized checklist so that readers and future researchers can
+evaluate the quality and applicability of a prediction model.
 """)
 
         section("Key TRIPOD Items")
         st.markdown("""
-The 22 items span the entire study, organized by manuscript section:
+The items span the whole study, section by section. Some of the main ones:
 
 **Title & Abstract:**
 - Identify the study as developing and/or validating a prediction model.
@@ -5369,15 +5372,16 @@ The 22 items span the entire study, organized by manuscript section:
 - Describe the data source, eligibility criteria, and study dates.
 - Report the outcome definition and how it was measured.
 - Describe all candidate predictors and how they were handled.
-- Report the sample size and number of events (EPV).
+- Explain how the sample size was arrived at, and report the number of outcome events.
 - Describe the modeling approach: selection method, model type, any shrinkage/regularization.
 - Describe how missing data was handled.
 
 **Results:**
-- Report the flow of participants (how many excluded and why — CONSORT-style diagram).
+- Report the flow of participants (how many excluded and why — often as a flow diagram).
 - Describe participant characteristics (**Table 1**).
 - Report model performance with confidence intervals.
-- Report discrimination (AUROC) and calibration (reliability plot, Brier score).
+- Report discrimination (AUROC) and calibration (a calibration plot, with the
+  calibration slope and calibration-in-the-large).
 
 **Discussion:**
 - Discuss limitations, including overfitting risk and generalizability.
@@ -5388,20 +5392,23 @@ The 22 items span the entire study, organized by manuscript section:
             "The <strong>Report Export</strong> page includes a TRIPOD checklist tracker "
             "that automatically checks items based on your workflow (e.g., Table 1 generated, "
             "calibration computed, CI reported). Items that need manual attention are flagged. "
-            "The generated methods section is structured to address TRIPOD reporting items."
+            "The tracker lists 22 items drawn from the 2015 checklist, so check your report "
+            "against the TRIPOD+AI checklist as well. The generated methods section is "
+            "structured to address TRIPOD reporting items."
         )
 
         references([
             "Collins, G.S., Reitsma, J.B., Altman, D.G., & Moons, K.G.M. (2015). Transparent Reporting of a multivariable prediction model for Individual Prognosis or Diagnosis (TRIPOD): The TRIPOD Statement. *Annals of Internal Medicine*, 162(1), 55–63.",
+            "Collins, G.S., Moons, K.G.M., Dhiman, P., et al. (2024). TRIPOD+AI statement: Updated guidance for reporting clinical prediction models that use regression or machine learning methods. *BMJ*, 385, e078378.",
             "Moons, K.G.M., Altman, D.G., Reitsma, J.B., et al. (2015). Transparent Reporting of a multivariable prediction model for Individual Prognosis or Diagnosis (TRIPOD): Explanation and Elaboration. *Annals of Internal Medicine*, 162(1), W1–W73.",
         ])
 
     # ── Methods Section ──────────────────────────────────────────────────────
     with tabs[1]:
         st.markdown("""
-The methods section is the most scrutinized part of a prediction modeling paper.
-A reviewer's first task is to determine whether the methodology is defensible —
-and missing or vague methods are the most common reason for rejection.
+Readers judge a prediction model largely by its methods section: whether the methods
+are defensible, and described well enough to repeat. Systematic reviews of prediction
+model studies repeatedly find methods described too vaguely to do either.
 """)
 
         section("What a Complete Methods Section Contains")
@@ -5442,8 +5449,9 @@ A defensible methods section addresses (at minimum):
 - **"The model was validated."** On what data? Train or test? How was the split done?
 - **"We achieved 95% accuracy."** With what confidence interval? On balanced or imbalanced classes?
 
-The methods section generated by the app is designed to avoid these pitfalls by
-automatically documenting every decision you made throughout the workflow.
+The methods section generated by the app aims to avoid these pitfalls by recording
+the decisions you made throughout the workflow. Read it and correct it: it describes
+what the app logged, not what you intended.
 """)
 
         app_connection(
@@ -5459,7 +5467,7 @@ automatically documenting every decision you made throughout the workflow.
         st.markdown("""
 Reproducibility means that another researcher, given your data and description,
 can arrive at the same results. This is the minimum standard for scientific
-credibility — yet most ML studies fail it.
+credibility — yet many published ML studies do not meet it.
 """)
 
         section("What Makes a Study Reproducible")
@@ -5472,20 +5480,22 @@ At minimum:
 - **The full pipeline** (including preprocessing) is described, not just the model.
 """)
 
-        section("Session Files (.pkl)")
+        section("Session Files (.tmllab)")
         st.markdown("""
-The app saves the entire analysis state as a `.pkl` (pickle) file that can be
-reloaded to reproduce the exact analysis. This includes:
+The sidebar's **Download Session** button saves the analysis as a `.tmllab` file: a
+ZIP archive of plain data files (Parquet tables and JSON settings). It holds:
 
-- The uploaded data (or a reference to it).
-- All configuration choices (target variable, feature selections, preprocessing settings).
-- Trained models and their parameters.
-- All computed metrics, plots, and intermediate results.
-- The random seed used for all stochastic operations.
+- The data you uploaded, and the datasets you built from it.
+- Your configuration choices (outcome, feature selections, preprocessing settings) and
+  the methodology log.
+- The sealed test set's row labels, its share and its seed.
+- The coaching notes and the record of what was run.
 
-This is stronger than code reproducibility because it captures the *state* of
-the analysis, not just the *procedure*. Even if a library version changes, the
-saved models and results remain intact.
+Trained models and fitted pipelines are **not** saved. **Upload Session File** restores
+the data and settings, and you retrain on Train & Compare; retraining from the saved
+settings should reproduce the original results. Because the file holds no executable
+code, it is safe to open, and pandas can read it outside the app. Old `.pkl` session
+files are refused.
 """)
 
         section("CONSORT-Style Flow Diagrams")
@@ -5493,15 +5503,18 @@ saved models and results remain intact.
 The app generates a flow diagram showing how data moved through the pipeline:
 how many observations were in the original dataset, how many were excluded (and why),
 how many ended up in training vs. test sets, and how many were used for each analysis.
-This is modeled on the CONSORT flow diagram used in randomized controlled trials
-and is a TRIPOD reporting requirement.
+This is modeled on the CONSORT flow diagram used in randomized controlled trials.
+TRIPOD asks you to report the flow of participants, and a diagram is the usual way.
 """)
 
         app_connection(
-            "The <strong>Report Export</strong> page bundles the methods section, Table 1, "
-            "TRIPOD checklist, flow diagram, trained models, and session state into a "
-            "single downloadable ZIP file. This package is designed to support both "
-            "manuscript writing and reproducibility review."
+            "The <strong>Report Export</strong> page's ZIP holds the report draft, the metrics "
+            "and predictions, the plots, a LaTeX version, and a manifest that records software "
+            "versions, seeds and a hash of the data. It can also hold the fitted models and "
+            "pipelines as joblib files; those load only with matching library versions, and, "
+            "like any pickle, should be opened only from a trusted source. The TRIPOD checklist "
+            "downloads separately, the flow diagram is generated in its own panel, and the "
+            "session itself is saved from the sidebar."
         )
 
 
@@ -5538,7 +5551,7 @@ st.markdown("---")
 st.markdown("""
 <div style="text-align: center; color: #64748b; font-size: 0.82rem; padding: 0.5rem 0 1rem 0;">
     This reference is part of <strong style="color: #334155;">Tabular ML Lab</strong>.
-    Content is written for researchers and reviewers — if something is unclear or
-    incomplete, that's a bug worth reporting.
+    It is written for researchers — if something is unclear or incomplete, that's a
+    bug worth reporting.
 </div>
 """, unsafe_allow_html=True)
