@@ -188,8 +188,15 @@ def univariate_screening(
 
     Tests each feature individually against the target and applies
     FDR correction (Benjamini-Hochberg) or Bonferroni.
+
+    Classification: with two classes, Spearman's rho against the 0/1 outcome.
+    That is a fixed multiple of the rank-biserial correlation,
+    rho = r_rb * sqrt(3 n1 n0 / (n^2 - 1)), so it ranks features as the
+    rank-biserial association (Mann-Whitney U) does. With three or more
+    classes the codes have no order, so rho against them is meaningless;
+    Kruskal-Wallis is used instead, scored by epsilon-squared, H / (n - 1).
     """
-    from scipy.stats import pearsonr, spearmanr, f_oneway, chi2_contingency
+    from scipy.stats import pearsonr, spearmanr, kruskal
     from statsmodels.stats.multitest import multipletests
 
     p_values = []
@@ -204,6 +211,11 @@ def univariate_screening(
             if task_type == "regression":
                 stat, p = pearsonr(xi[mask], y[mask])
                 test_names.append("Pearson r")
+            elif len(np.unique(y[mask])) > 2:
+                xm, ym = np.asarray(xi[mask]), np.asarray(y[mask])
+                h, p = kruskal(*[xm[ym == c] for c in np.unique(ym)])
+                stat = h / (len(xm) - 1)          # epsilon-squared
+                test_names.append("Kruskal-Wallis")
             else:
                 stat, p = spearmanr(xi[mask], y[mask])
                 test_names.append("Spearman ρ")
