@@ -801,11 +801,15 @@ def generate_methods_section(
     predictor_count = (_selected_count if _selected_count is not None
                        else len(feature_names))
 
-    # Study design
+    # Study design. The cohort is stated with its partition (owner decision,
+    # Dec 2026): the three split counts are the cohort when they are recorded.
+    from ml.sample_size_claim import split_cohort_phrase
+    _cohort_phrase = split_cohort_phrase(n_train, n_val, n_test, n_total) \
+        or f"{n_total:,} observations"
     sections.append("### Study Design and Participants\n")
     sections.append(
         f"[PLACEHOLDER: Describe your study design, data source, and recruitment/selection criteria.] "
-        f"This workflow-derived draft documents {n_total:,} observations carried into the modeling workflow, with {predictor_count} predictors in the final modeling set. "
+        f"This workflow-derived draft documents {_cohort_phrase}, with {predictor_count} predictors in the final modeling set. "
         f"The modeled outcome was {target_name}"
         + (" as a continuous target (regression)." if task_type == "regression"
            else " as a categorical target (classification).")
@@ -838,7 +842,7 @@ def generate_methods_section(
             if total_rows_removed > 0:
                 sections.append(
                     f"This resulted in {total_rows_removed:,} observations being excluded, "
-                    f"yielding a final sample of {n_total:,} observations for modeling."
+                    f"yielding, for modeling, {_cohort_phrase}."
                 )
 
     # Predictors

@@ -111,29 +111,69 @@ def cohort_partition_phrase(cohort_n: int,
     if with_outcome:
         base += " with a recorded outcome"
     base += " in the analysis cohort"
+    clause = partition_clause(cohort_n, test_n=test_n, train_n=train_n, val_n=val_n)
+    return f"{base}: {clause}" if clause else base
+
+
+def partition_clause(cohort_n: int,
+                     test_n: Optional[int] = None,
+                     train_n: Optional[int] = None,
+                     val_n: Optional[int] = None) -> str:
+    """The partition half of `cohort_partition_phrase`, or "" when none is known.
+
+    "4,408 training, 944 validation and 945 test"; "4,408 training and 945
+    test" when the split made no validation set; "5,352 training and
+    validation combined and 945 test" before the split. For a sentence that
+    already states the cohort count in its own words.
+    """
     have_split = (
         train_n is not None and val_n is not None and test_n is not None
         and train_n + val_n + test_n == cohort_n)
     if have_split:
-        return f"{base}: {train_n:,} training, {val_n:,} validation and {test_n:,} test"
+        if val_n == 0:
+            return f"{train_n:,} training and {test_n:,} test"
+        return f"{train_n:,} training, {val_n:,} validation and {test_n:,} test"
     if test_n and 0 < test_n < cohort_n:
-        return (f"{base}: {cohort_n - test_n:,} training and validation combined "
+        return (f"{cohort_n - test_n:,} training and validation combined "
                 f"and {test_n:,} test")
-    return base
+    return ""
 
 
-def _population(analysis_total: int, cohort_column: str, cohort_value) -> str:
+def split_cohort_phrase(train_n: Optional[int], val_n: Optional[int],
+                        test_n: Optional[int], cohort_n: Optional[int] = None) -> str:
+    """`cohort_partition_phrase` from a recorded split's three counts.
+
+    The cohort is the three partitions together. `cohort_n` is used only when
+    no split was recorded (all three counts missing or zero); "" when there
+    is no count at all.
+    """
+    parts = [int(x or 0) for x in (train_n, val_n, test_n)]
+    if sum(parts) > 0:
+        return cohort_partition_phrase(sum(parts), test_n=parts[2],
+                                       train_n=parts[0], val_n=parts[1])
+    if cohort_n:
+        return cohort_partition_phrase(int(cohort_n))
+    return ""
+
+
+def cohort_population(analysis_total: int, cohort_column: str, cohort_value,
+                train_n: Optional[int] = None, val_n: Optional[int] = None,
+                test_n: Optional[int] = None) -> str:
     """The count, with the group it is a count OF where the run is restricted.
 
     A restricted N read as the study's N is the defect
     `tests/test_manuscript_discloses_cohort.py` was filed for; the disclosure
     travels with the number here rather than being re-derived by each caller.
+    The count is the analysis cohort with its partition (owner decision, Dec
+    2026), through `cohort_partition_phrase`.
     """
-    base = f"{analysis_total:,} observations"
+    base = cohort_partition_phrase(analysis_total)
     if cohort_column:
-        return (f"{base} within {cohort_column} = {cohort_value} "
-                f"(the analysis was restricted to this group)")
-    return base
+        base += (f" within {cohort_column} = {cohort_value} "
+                 f"(the analysis was restricted to this group)")
+    clause = partition_clause(analysis_total, test_n=test_n, train_n=train_n,
+                              val_n=val_n)
+    return f"{base}: {clause}" if clause else base
 
 
 def _density(analysis_total: int, n_candidate_predictors: Optional[int]) -> str:
@@ -161,6 +201,9 @@ def sample_size_claim(
     cohort_column: str = "",
     cohort_value: object = "",
     verdict_scope_note: str = "",
+    train_n: Optional[int] = None,
+    val_n: Optional[int] = None,
+    test_n: Optional[int] = None,
 ) -> Optional[SampleSizeClaim]:
     """The sample-size sentence this run has earned.
 
@@ -170,21 +213,25 @@ def sample_size_claim(
     training rows while `analysis_total` counts all of them, and a verdict whose
     population is unstated will be read as being about everyone.
 
+    `train_n`, `val_n` and `test_n` are the recorded split. The sentence states
+    the cohort with its partition when they add up to `analysis_total`.
+
     Returns `None` for an empty cohort, matching the caller's existing
     `if analysis_total > 0` gate: there is no count to state.
     """
     if not analysis_total or analysis_total <= 0:
         return None
 
-    population = _population(analysis_total, cohort_column, cohort_value)
+    population = cohort_population(analysis_total, cohort_column, cohort_value,
+                             train_n=train_n, val_n=val_n, test_n=test_n)
     density = _density(analysis_total, n_candidate_predictors)
     level = (sufficiency or "").strip().lower()
     scope = f", computed on {verdict_scope_note}" if verdict_scope_note else ""
 
     if level in SUPPORTIVE_LEVELS:
         return SampleSizeClaim(
-            text=(f"Sample size of {population}{density}, which the "
-                  f"data-sufficiency check rated {level}{scope}. "
+            text=(f"Sample size of {population}{density}. The "
+                  f"data-sufficiency check rated this {level}{scope}. "
                   f"{_WHICH_CHECK}"),
             is_strength=True,
             basis=f"data-sufficiency verdict: {level}")

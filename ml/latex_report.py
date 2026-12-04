@@ -158,16 +158,27 @@ def _styled_placeholder(text: str) -> str:
     return rf"\textcolor{{gray}}{{\textit{{{text}}}}}"
 
 
-def _format_abstract_population_sentence(upload_n: int, analysis_n: int) -> str:
-    """Describe the abstract population without contradicting split counts."""
+def _format_abstract_population_sentence(upload_n: int, analysis_n: int,
+                                         n_train: Optional[int] = None,
+                                         n_val: Optional[int] = None,
+                                         n_test: Optional[int] = None) -> str:
+    """Describe the abstract population without contradicting split counts.
+
+    The analysis cohort is stated with its partition (owner decision, Dec
+    2026), through `ml.sample_size_claim`.
+    """
+    from ml.sample_size_claim import cohort_partition_phrase, partition_clause
     if analysis_n and upload_n and analysis_n != upload_n:
+        clause = partition_clause(analysis_n, test_n=n_test, train_n=n_train, val_n=n_val)
         sentence = (
             f"Of {upload_n:,} observations, {analysis_n:,} remained for analysis "
-            "after trimming/exclusion criteria were applied prior to splitting."
+            "after trimming/exclusion criteria were applied prior to splitting"
+            + (f": {clause}." if clause else ".")
         )
     else:
         total = analysis_n or upload_n
-        sentence = f"A total of {total:,} observations were available for analysis."
+        sentence = (f"The analysis used "
+                    f"{cohort_partition_phrase(total, test_n=n_test, train_n=n_train, val_n=n_val)}.")
     # A cohort run makes this N the GROUP's, not the study's, and stating it
     # bare tells a reviewer the model was fitted on everyone. Appended after
     # BOTH branches — the first version of this fix patched only one, and the
@@ -341,11 +352,17 @@ def _build_structured_abstract_sections(
     if cohort_type:
         background_bits.append(f"The workflow treated the dataset as a {str(cohort_type).replace('_', ' ')} cohort.")
 
+    # The population sentence states the partition when the split adds up to
+    # the analysis cohort; the separate split sentence is kept only otherwise.
+    _split_in_population = (n_train > 0 and n_test > 0
+                            and n_train + n_val + n_test == (analysis_n or upload_n))
+    _split_sentence = ("" if _split_in_population else
+                       f"These observations were split into training (n={n_train:,}), "
+                       f"validation (n={n_val:,}), and test (n={n_test:,}) sets. ")
     methods_sentence = (
-        f"{_format_abstract_population_sentence(upload_n, analysis_n)} "
+        f"{_format_abstract_population_sentence(upload_n, analysis_n, n_train, n_val, n_test)} "
         f"{_format_abstract_predictor_sentence(feature_counts, resolved_feature_names)} "
-        f"These observations were split into training (n={n_train:,}), validation (n={n_val:,}), "
-        f"and test (n={n_test:,}) sets. {len(resolved_results)} models were compared."
+        f"{_split_sentence}{len(resolved_results)} models were compared."
     )
 
     results_bits = []
@@ -972,7 +989,11 @@ def generate_latex_report(
 \subsection{Study Population}""")
 
     if analysis_n > 0:
-        sections.append(f"A total of {analysis_n:,} participants were included in the analysis.")
+        # The cohort with its partition (owner decision, Dec 2026).
+        from ml.sample_size_claim import cohort_partition_phrase
+        sections.append(
+            "The analysis included "
+            f"{cohort_partition_phrase(analysis_n, test_n=n_test, train_n=n_train, val_n=n_val)}.")
     from utils.workflow_provenance import cohort_restriction_sentence
     _restriction = cohort_restriction_sentence()
     if _restriction:
@@ -1268,15 +1289,16 @@ def generate_latex_report(
                 _up = getattr(_gp(), "upload", None)
             except Exception:
                 _up = None
-            if _up is not None and getattr(_up, "cohort_column", ""):
-                # Listing a restricted sample as a plain strength invites the reader
-                # to treat it as the study's size. Name the group it is a sample of.
-                strength_items.append(
-                    f"Sample size of {analysis_n:,} observations within "
-                    f"{_up.cohort_column} = {_up.cohort_value} "
-                    f"(the analysis was restricted to this group)")
-            else:
-                strength_items.append(f"Sample size of {analysis_n:,} observations")
+            # The cohort with its partition (owner decision, Dec 2026), and —
+            # listing a restricted sample as a plain strength invites the reader
+            # to treat it as the study's size — the group it is a sample of.
+            from ml.sample_size_claim import cohort_population as _cohort_population
+            strength_items.append(
+                "Sample size of " + _cohort_population(
+                    analysis_n,
+                    getattr(_up, "cohort_column", "") if _up is not None else "",
+                    getattr(_up, "cohort_value", "") if _up is not None else "",
+                    train_n=n_train, val_n=n_val, test_n=n_test))
         if bootstrap_results:
             strength_items.append("Bootstrap confidence intervals for uncertainty quantification")
         if explainability_summary:

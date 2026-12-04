@@ -163,7 +163,7 @@ class TestEveryExportSurfaceStatesIt:
         # two are never read apart.
         import inspect, ml.narrative_engine as ne
         src = inspect.getsource(ne)
-        i = src.index("A {task_type} analysis was performed on a dataset of")
+        i = src.index("A {task_type} analysis was performed on {_cohort_phrase}")
         assert "cohort_restriction_sentence" in src[i:i + 900]
 
     def test_strengths_no_longer_offer_a_restricted_n_bare(self):
