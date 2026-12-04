@@ -581,3 +581,60 @@ def test_the_subgroup_callout_and_forest_plot_reading_are_right():
     assert "any categorical variable with ≤ 10 unique values" not in text
     assert "have significantly worse performance" not in text
     assert "It is not a formal test" in text
+
+
+# ── Statistical Testing ──────────────────────────────────────────────────────
+
+def ST() -> str:
+    return _chapter("render_statistical_testing")
+
+
+def test_the_chi_square_text_names_yates_and_cramers_v_uses_the_uncorrected_statistic():
+    from scipy import stats
+    from ml.stats_tests import cramers_v
+    table = np.array([[12, 5], [7, 16]])
+    chi2_yates = stats.chi2_contingency(table)[0]
+    chi2_plain = stats.chi2_contingency(table, correction=False)[0]
+    e = stats.contingency.expected_freq(table)
+    assert chi2_yates == pytest.approx(np.sum((np.abs(table - e) - 0.5) ** 2 / e))
+    assert cramers_v(table) == pytest.approx(np.sqrt(chi2_plain / table.sum()))
+    text = ST()
+    assert "On a 2×2 table the app applies **Yates' continuity correction**" in text
+    assert "The app computes V from the chi-square statistic *without* Yates' correction" in text
+    assert "divide them by √(min(r, c) − 1)" in text
+
+
+def test_the_testing_callouts_name_the_effect_measures_the_page_shows():
+    text = ST()
+    assert "every test reports a p-value alongside effect sizes" not in text
+    assert "EDA page uses Benjamini-Hochberg FDR correction" not in text
+    assert "r² for a correlation, Cramér's V (or Fisher's odds ratio) for a table" in text
+    assert "Results include the test statistic, p-value, and effect size." not in text
+
+
+def test_post_hoc_advice_fits_welchs_anova():
+    text = ST()
+    assert "post-hoc tests like Tukey's HSD" not in text
+    assert "Games-Howell procedure is the usual partner of Welch's ANOVA" in text
+
+
+def test_table_one_rules_are_described_as_coded():
+    from ml.table_one import Table1Config, _is_normal
+    assert Table1Config().pvalue_correction == "fdr_bh"
+    assert _is_normal(pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])) is False   # n < 8
+    text = ST()
+    assert "a variable with fewer than 8 values is treated as non-normal" in text
+    assert "adjusted with the Benjamini-Hochberg procedure and shown as q-values" in text
+    assert "Fisher's exact test when any expected count is below 5, for a table of any size" in text
+    assert "Table 1 p-values help identify potential confounders" not in text
+    assert "do not choose confounders by their Table 1 p-values" in text
+    assert "overestimates differences at the tails" not in text
+
+
+def test_the_shapiro_wilk_cap_and_the_pretest_caveat_are_stated():
+    src = _source("ml", "stats_tests.py")
+    body = src[src.index("def normality_check"):src.index("def friedman_test")]
+    assert "n = min(5000, len(x))" in body and "rng.choice(x, size=n, replace=False)" in body
+    text = ST()
+    assert "above 5,000 values it tests a random sample of 5,000" in text
+    assert "[Rochon et al., 2012]" in text

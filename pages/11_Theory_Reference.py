@@ -4419,8 +4419,9 @@ performance estimate is nearly meaningless.
 
 def render_statistical_testing():
     intro(
-        "Statistical tests give your results formal rigor. But a test is only meaningful "
-        "when its assumptions are met and its results are correctly interpreted. "
+        "A statistical test puts a number on how surprising your data would be if there "
+        "were no effect. A test is only meaningful when its assumptions are met and its "
+        "results are correctly interpreted. "
         "This chapter covers the tests available in the <strong>Hypothesis Testing</strong> "
         "page and the theory that governs when each is appropriate."
     )
@@ -4482,8 +4483,8 @@ different from 0.051.
   detecting a true effect.
 
 These are in tension: reducing α (being more conservative) increases β (you miss
-more real effects). The only way to reduce both simultaneously is to increase
-sample size.
+more real effects). The main way to reduce both at once is a larger sample (or less
+noisy measurement).
 """)
 
         section("Multiple Testing Correction")
@@ -4510,10 +4511,13 @@ running many tests (as in feature selection).
         )
 
         app_connection(
-            "The <strong>Hypothesis Testing</strong> page applies these fundamentals "
-            "throughout: every test reports a p-value alongside effect sizes, and the "
-            "EDA page uses Benjamini-Hochberg FDR correction when running multiple "
-            "univariate tests during feature selection."
+            "The <strong>Hypothesis Testing</strong> page reports a p-value with each test, "
+            "and an effect measure where the test has one: r² for a correlation, Cramér's V "
+            "(or Fisher's odds ratio) for a table, the difference in means for two groups or "
+            "pairs, and the group means for several groups. Once you have run more than one "
+            "comparison it shows the family-wise error rate and a Bonferroni-adjusted α. "
+            "Univariate screening on the <strong>Feature Selection</strong> page and the "
+            "p-values in Table 1 use the Benjamini-Hochberg correction."
         )
 
         references([
@@ -4568,9 +4572,9 @@ Use Spearman when:
         st.markdown("""
 Kendall's τ counts the number of *concordant* and *discordant* pairs of observations.
 A pair (xᵢ, yᵢ) and (xⱼ, yⱼ) is concordant if xᵢ < xⱼ and yᵢ < yⱼ (or both
-greater), and discordant if they disagree. Kendall's τ is more robust than Spearman
-for small samples and has better statistical properties, but its values tend to be
-smaller in magnitude.
+greater), and discordant if they disagree. Kendall's τ is often preferred for small
+samples and data with many ties; for the same data its values tend to be smaller in
+magnitude than Spearman's, so the two are not on the same scale.
 """)
 
         app_connection(
@@ -4584,7 +4588,8 @@ smaller in magnitude.
         st.markdown("""
 Group comparison tests determine whether the distribution of a numeric variable
 differs between groups. The choice between parametric and non-parametric tests
-depends on whether the normality assumption holds.
+depends on whether the normality assumption holds. The Hypothesis Testing page
+pre-sets the choice from a Shapiro-Wilk test in each group, and you can override it.
 """)
 
         section("Two-Sample Comparisons")
@@ -4613,8 +4618,9 @@ are not assumed.
 **Mann-Whitney U test** (also called the Wilcoxon rank-sum test) is the
 non-parametric alternative. Instead of comparing means, it tests whether one
 group tends to have *larger values* than the other. It works on the ranks rather
-than raw values and makes no distributional assumptions. Use it when the data is
-skewed, ordinal, or has outliers.
+than raw values and assumes nothing about the shape of the distributions (it does
+assume independent observations). Use it when the data is skewed, ordinal, or has
+outliers.
 
 **How this app computes it** (as R 4.6.0's `wilcox.test`):
 - The statistic is W: the sum of the first group's ranks minus n₁(n₁ + 1)/2.
@@ -4654,18 +4660,20 @@ and the denominator degrees of freedom are adjusted, so unequal variances do not
 inflate the false-positive rate.
 
 A significant result tells you that *at least one* group differs — but not *which*
-groups differ (that requires post-hoc tests like Tukey's HSD).
+groups differ. That needs post-hoc comparisons; with unequal variances, the
+Games-Howell procedure is the usual partner of Welch's ANOVA. The app does not run
+post-hoc tests.
 
 **Kruskal-Wallis test** is the non-parametric alternative to ANOVA, based on ranks.
-Like Mann-Whitney, it makes no distributional assumptions.
+Like Mann-Whitney, it assumes nothing about the shape of the distributions.
 """)
 
         app_connection(
             f"The <strong>Hypothesis Testing</strong> page offers {TWO_SAMPLE_T_TEST} / Mann-Whitney "
             f"for two groups and {K_SAMPLE_ANOVA} / Kruskal-Wallis for multiple groups. The user "
             "selects the grouping variable and outcome, and can toggle between "
-            "parametric and non-parametric tests. Results include the test statistic, "
-            "p-value, and effect size."
+            "parametric and non-parametric tests. Results include the test statistic, the "
+            "p-value and the group means (and their difference, for two groups)."
         )
 
     # ── Categorical Association ─────────────────────────────────────────────
@@ -4692,6 +4700,10 @@ expected count. If the variables are truly independent, observed and expected co
 should be close, and χ² will be small. Large χ² values (with a correspondingly
 small p-value) indicate that the variables are associated.
 
+On a 2×2 table the app applies **Yates' continuity correction**, which subtracts 0.5
+from each |O − E| before squaring, as R's `chisq.test` does by default. Larger tables
+get the uncorrected statistic.
+
 **Assumptions:**
 - Observations are independent.
 - Expected counts should be ≥ 5 in each cell (a rough guideline). When this is
@@ -4710,8 +4722,11 @@ The test is not limited to 2×2 tables. For a larger table it sums the probabili
 of every table with the same row and column totals that is no more probable than
 the observed one. R's `fisher.test` does this with the network algorithm, and so
 does this app. Table 1 uses Fisher's exact test for any table with an expected
-count below 5. A table too large to compute exactly in a few seconds gets R's
-simulated p-value instead, from 100,000 random tables, and its label says so.
+count below 5. A table too costly to compute exactly (the algorithm has a fixed work
+budget) gets R's simulated p-value instead, from 100,000 random tables, and its label
+says so. On the Hypothesis Testing page, Fisher's test is a choice for 2×2 tables; it
+reports R's estimate of the odds ratio (the conditional maximum-likelihood estimate)
+with its exact 95% interval.
 """)
 
         section("Effect Size: Cramér's V")
@@ -4723,26 +4738,34 @@ Cramér's V normalizes the chi-squared statistic to a value between 0 and 1,
 where 0 indicates no association and 1 indicates perfect association. The
 normalization by min(r, c) − 1 (where r and c are the number of rows and columns)
 accounts for the fact that larger tables can produce larger χ² values simply due
-to having more cells.
+to having more cells. The app computes V from the chi-square statistic *without*
+Yates' correction, as R's `DescTools::CramerV(correct = FALSE)` does, so on a 2×2
+table V is not shrunk by the correction applied to the test.
 
-Guidelines for interpreting V: 0.1 = small, 0.3 = medium, 0.5 = large (though
-these depend on the table dimensions and the specific field).
+Guidelines for interpreting V: Cohen's benchmarks of 0.1 (small), 0.3 (medium) and
+0.5 (large) apply to a table with two rows or two columns. For larger tables the
+benchmarks are smaller: divide them by √(min(r, c) − 1). Fields also differ in what
+counts as a large association.
 """)
 
         app_connection(
-            "The <strong>Hypothesis Testing</strong> page offers chi-squared and Fisher's "
-            "exact tests for categorical variable pairs. It displays the contingency "
-            "table, test statistic, p-value, and Cramér's V. Results can be exported "
-            "to Table 1."
+            "The <strong>Hypothesis Testing</strong> page offers the chi-squared test (with "
+            "Yates' correction on a 2×2 table) and, for a 2×2 table, Fisher's exact test. It "
+            "displays the contingency table, the test statistic (or Fisher's odds ratio), the "
+            "p-value, and Cramér's V. Results can be exported to Table 1."
         )
 
     # ── Normality Testing ────────────────────────────────────────────────────
     with tabs[4]:
-        st.markdown("""
+        st.markdown(f"""
 Normality tests evaluate whether a variable's distribution is consistent with
-a Gaussian distribution. They are used to determine whether parametric tests
-(which assume normality) are appropriate.
-""")
+a Gaussian distribution. They are often used to decide whether parametric tests
+(which assume normality) are appropriate, and this app does that: Table 1 and the
+Hypothesis Testing page pre-set their choice of test from Shapiro-Wilk. The practice
+has known costs. The pretest misses real departures in small samples and flags
+trivial ones in large samples, and choosing the test from the same data changes the
+error rates of the test that follows. {cite("Rochon et al., 2012")}
+""", unsafe_allow_html=True)
 
         section("Shapiro-Wilk Test")
         st.markdown("""
@@ -4775,9 +4798,14 @@ heavily skewed, use non-parametric alternatives.
 
         app_connection(
             "The <strong>Hypothesis Testing</strong> page offers the Shapiro-Wilk test "
-            "for any numeric variable. The result includes the test statistic, p-value, "
-            "and guidance on whether to use parametric or non-parametric tests downstream."
+            "for any numeric variable; above 5,000 values it tests a random sample of 5,000. "
+            "The result includes the test statistic, p-value, and guidance on whether to use "
+            "parametric or non-parametric tests downstream."
         )
+
+        references([
+            "Rochon, J., Gondan, M., & Kieser, M. (2012). To test or not to test: Preliminary assessment of normality when comparing two independent samples. *BMC Medical Research Methodology*, 12, 81.",
+        ])
 
     # ── Paired Comparisons ───────────────────────────────────────────────────
     with tabs[5]:
@@ -4800,7 +4828,7 @@ mean of these differences (d̄) divided by their standard error (s_d/√n, where
 is the standard deviation of the differences). Essentially, it reduces a two-sample
 problem to a one-sample test on the differences.
 
-By working with differences, the test controls for all between-subject variability.
+By working with differences, the test removes the stable differences between subjects.
 This makes it much more powerful than an unpaired test when the pairing structure
 is real — a treatment effect of 2 points might be undetectable with an unpaired
 test (because between-subject variability is large) but easily significant with
@@ -4850,8 +4878,8 @@ needs no large-sample approximation.
         st.markdown("""
 Table 1 is the standard summary table in biomedical publications. It describes
 the study population — typically stratified by group (treatment vs. control,
-responders vs. non-responders) — with descriptive statistics and between-group
-p-values for each variable.
+responders vs. non-responders) — with descriptive statistics for each variable, and
+often with between-group p-values or standardized mean differences.
 """)
 
         section("What Goes in Table 1")
@@ -4864,7 +4892,18 @@ For each variable:
 For each variable, a between-group test is applied:
 - **Continuous, normal:** {TWO_SAMPLE_T_TEST} (or {K_SAMPLE_ANOVA} for >2 groups).
 - **Continuous, non-normal:** Mann-Whitney U (or Kruskal-Wallis).
-- **Categorical:** Chi-squared test (or Fisher's exact test for small expected counts).
+- **Categorical:** Chi-squared test, with Yates' correction on a 2×2 table; Fisher's
+  exact test when any expected count is below 5, for a table of any size.
+
+**How the app decides "normal":** a Shapiro-Wilk test at α = 0.05 (D'Agostino-Pearson
+above 5,000 values); a variable with fewer than 8 values is treated as non-normal. The
+summary (mean ± SD or median [IQR]) follows the test on the whole column, and the
+parametric test is used only if every group passes.
+
+By default the p-values are adjusted with the Benjamini-Hochberg procedure and shown
+as q-values. For two groups you can add the **standardized mean difference** (SMD):
+|m₁ − m₂| / √((s₁² + s₂²)/2) for a continuous variable, and the multivariate version
+of Yang and Dalton (2012) for a categorical one.
 """)
 
         section("Choosing the Right Test Per Variable")
@@ -4878,27 +4917,39 @@ The test choice is driven by:
 
 A common mistake is applying the same test (usually the t-test) to every variable
 regardless of type and distribution. This produces misleading p-values — for example,
-a t-test on a heavily skewed variable overestimates differences at the tails.
+with small groups and heavy skew, the t-test's error rates drift from their nominal
+values, and the means it compares can be pulled by a few extreme values.
 """)
 
         section("Table 1 Is Descriptive, Not Inferential")
-        st.markdown("""
+        st.markdown(f"""
 Despite the p-values, Table 1 is fundamentally *descriptive* — it characterizes
 your study population. The p-values describe baseline balance, not treatment effects.
-In a randomized trial, any baseline differences are due to chance, so small p-values
-in Table 1 don't indicate confounding (they indicate bad luck).
+In a randomized trial, baseline differences are due to chance by design, so testing
+them answers a question whose answer is already known; CONSORT advises against such
+tests. {cite("Moher et al., 2010")}
 
-In observational studies, Table 1 p-values help identify potential confounders that
-need adjustment. But they should not be over-interpreted — clinical significance of
-a baseline difference matters more than statistical significance.
-""")
+In an observational study, do not choose confounders by their Table 1 p-values. A
+p-value reflects the sample size as much as the size of the imbalance, and confounding
+depends on how a variable relates to both the exposure and the outcome. Choose
+adjustment variables on subject-matter grounds. To describe imbalance, the SMD is more
+useful than a p-value; an SMD above 0.1 is a common flag.
+{cite("Austin, 2009")} {cite("Vandenbroucke et al., 2007")}
+""", unsafe_allow_html=True)
 
         app_connection(
-            "Table 1 is generated during <strong>EDA</strong> and can be customized in the "
-            "<strong>Hypothesis Testing</strong> page. Custom tests from that page are merged "
-            "into Table 1 for the final export. The <strong>Report Export</strong> page "
-            "includes Table 1 in both the manuscript draft and as a standalone CSV/LaTeX export."
+            "Table 1 is generated on the <strong>EDA</strong> page, from the training rows. "
+            "Tests added on the <strong>Hypothesis Testing</strong> page, which uses all rows, "
+            "are merged into it for the export, and the <strong>Report Export</strong> page "
+            "includes Table 1 in the report draft and as CSV and LaTeX files."
         )
+
+        references([
+            "Moher, D., Hopewell, S., Schulz, K.F., et al. (2010). CONSORT 2010 explanation and elaboration: Updated guidelines for reporting parallel group randomised trials. *BMJ*, 340, c869.",
+            "Vandenbroucke, J.P., von Elm, E., Altman, D.G., et al. (2007). Strengthening the Reporting of Observational Studies in Epidemiology (STROBE): Explanation and elaboration. *PLoS Medicine*, 4(10), e297.",
+            "Austin, P.C. (2009). Balance diagnostics for comparing the distribution of baseline covariates between treatment groups in propensity-score matched samples. *Statistics in Medicine*, 28(25), 3083–3107.",
+            "Yang, D. & Dalton, J.E. (2012). A unified approach to measuring the effect size between two groups using SAS. *SAS Global Forum 2012*, paper 335.",
+        ])
 
 
 # ══════════════════════════════════════════════════════════════════════════════
