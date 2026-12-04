@@ -1858,6 +1858,9 @@ def _train_models(models_to_train, selected_model_params, use_optimization=False
                     'test_scoring': _test_scoring,
                     'train_metrics': train_metrics,
                     'history': results.get('history', {}),
+                    # Why a fit is not a usable maximum-likelihood fit (the
+                    # unpenalized GLM under separation); shown under the table.
+                    'fit_warnings': results.get('fit_warnings') or [],
                     'y_test_pred': y_test_pred,
                     'y_test': y_test_eval,
                     'y_test_proba': y_test_proba if data_config.task_type == 'classification' else None,
@@ -2610,6 +2613,11 @@ if st.session_state.get('trained_models'):
         f"(n={_n_te}); 'Train'-prefixed columns use the training rows (n={_n_tr})."
     )
     table(comparison_df, key="model_metrics")
+    # A model whose fit is not a usable maximum-likelihood fit says so here,
+    # beside its metrics, on every rerun (`models.glm`).
+    for _fw_name, _fw_res in st.session_state.model_results.items():
+        for _fw_msg in (_fw_res.get('fit_warnings') or []):
+            st.warning(f"⚠️ {_fw_name.upper()}: {_fw_msg}")
 
     # ================================================================
     # BOOTSTRAP CONFIDENCE INTERVALS
