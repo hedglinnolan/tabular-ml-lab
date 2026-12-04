@@ -5170,6 +5170,17 @@ CHAPTER_RENDERERS = {
 
 CHAPTER_RENDERERS[chapter]()
 
+# ── Technical FAQ ────────────────────────────────────────────────────────────
+# Shown under every chapter, so a link to one of its anchors always lands. The
+# first entry is the hard limits, rendered from the bundle the Upload & Audit
+# card reads; the card's "Where these limits come from" opens it.
+from utils.hard_limit_card import (TECHNICAL_FAQ_ANCHOR,
+                                   render_hard_limit_sources_section)
+
+st.markdown("---")
+st.header("Technical FAQ", anchor=TECHNICAL_FAQ_ANCHOR)
+render_hard_limit_sources_section()
+
 # ── Footer ───────────────────────────────────────────────────────────────────
 st.markdown("---")
 st.markdown("""
