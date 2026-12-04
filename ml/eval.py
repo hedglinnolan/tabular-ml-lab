@@ -466,6 +466,19 @@ def describe_fold_failures(model_label: str,
     return ''.join(parts)
 
 
+#: scikit-learn scoring string -> (name for a header, definition for a caption)
+_CV_METRIC_NAMES = {
+    'neg_root_mean_squared_error': (
+        'RMSE',
+        "the mean of the per-fold RMSE values (each fold's RMSE on its "
+        "held-out rows), not the square root of the mean MSE"),
+    'accuracy': (
+        'Accuracy',
+        "the mean of the per-fold accuracies (each fold's accuracy on its "
+        "held-out rows)"),
+}
+
+
 def perform_cross_validation(
     model: Any,
     X: np.ndarray,
@@ -507,7 +520,11 @@ def perform_cross_validation(
         surface that prints these numbers must say so rather than print it.
     """
     if scoring is None:
-        scoring = 'neg_mean_squared_error' if task_type == 'regression' else 'accuracy'
+        # RMSE per fold, so the CV table speaks the same unit as the test-set
+        # table; reported as the mean of the per-fold RMSE values.
+        scoring = 'neg_root_mean_squared_error' if task_type == 'regression' else 'accuracy'
+    metric_name, metric_definition = _CV_METRIC_NAMES.get(
+        scoring, (scoring, f"the mean of the per-fold {scoring} values"))
 
     strat = (cv_strategy or 'standard').lower()
     cv_groups = None  # passed through to cross_val_score for group schemes
@@ -578,7 +595,7 @@ def perform_cross_validation(
                 if not _unwinding:
                     raise
 
-    # Convert to positive if using negative MSE
+    # Convert to positive if using a negated error (scikit-learn maximizes)
     if 'neg_' in scoring:
         scores = -scores
 
@@ -608,6 +625,10 @@ def perform_cross_validation(
         # distinction `AUDIT-026` drew for `use_cv`, one level down.
         'folds': int(getattr(cv, 'n_splits', cv_folds)),
         'strategy': strat,
+        # What `scores`, `mean` and `std` are, for every surface that prints
+        # them: a name for a column header and a definition for a caption.
+        'metric': metric_name,
+        'metric_definition': metric_definition,
         # NOT a score, and deliberately not a NaN-shaped hole in one: which
         # folds died and why (`MINE-027`). None on the ordinary path.
         'fold_failures': fold_failures,
@@ -898,7 +919,8 @@ def compare_models_paired_cv(
     Returns:
         Dict mapping (model_a, model_b) ->
         {mean_delta, stat, p, test_name, n_folds, n_paired}
-        mean_delta = mean(scores_a - scores_b); positive => b better (for MSE).
+        mean_delta = mean(scores_a - scores_b); positive => b better (for RMSE,
+        where lower is better).
 
     `n_paired` is the number of folds BOTH models scored, and it is reported
     beside the statistic for the same reason `cv_fold_disclosure` reports

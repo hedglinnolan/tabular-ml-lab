@@ -2845,6 +2845,14 @@ if st.session_state.get('trained_models'):
         from ml.eval import describe_fold_failures as _describe_fold_failures
         cv_data = []
         _cv_incomplete = []
+        # The metric the folds were scored on. A session saved before CV
+        # recorded it carries none, and the header says so rather than guess.
+        _cv_metric, _cv_definition = "score (metric not recorded)", None
+        for _r in st.session_state.model_results.values():
+            if (_r.get('cv_results') or {}).get('metric'):
+                _cv_metric = _r['cv_results']['metric']
+                _cv_definition = _r['cv_results'].get('metric_definition')
+                break
         for name, results in st.session_state.model_results.items():
             if results.get('cv_results'):
                 _cv = results['cv_results']
@@ -2854,8 +2862,8 @@ if st.session_state.get('trained_models'):
                 _n_scored = _failed['n_scored'] if _failed else _n_folds
                 cv_data.append({
                     'Model': name.upper(),
-                    'Mean Score': '—' if _failed else f"{_cv['mean']:.4f}",
-                    'Std Score': '—' if _failed else f"{_cv['std']:.4f}",
+                    f'Mean CV {_cv_metric}': '—' if _failed else f"{_cv['mean']:.4f}",
+                    f'SD of {_cv_metric} across folds': '—' if _failed else f"{_cv['std']:.4f}",
                     # A session restored from before this record existed knows
                     # neither count; '—' rather than an invented denominator.
                     'Folds Scored': f"{_n_scored} / {_n_folds}" if _n_folds else '—',
@@ -2865,6 +2873,8 @@ if st.session_state.get('trained_models'):
         if cv_data:
             cv_df = pd.DataFrame(cv_data)
             st.dataframe(cv_df, width="stretch")
+            if _cv_definition:
+                st.caption(f"Mean CV {_cv_metric} is {_cv_definition}.")
             for _name, _failed in _cv_incomplete:
                 st.warning("⚠️ " + _describe_fold_failures(_name.upper(), _failed))
 
@@ -2884,7 +2894,8 @@ if st.session_state.get('trained_models'):
                         y=results['cv_results']['scores'],
                         name=_label
                     ))
-            fig.update_layout(title="CV Score Distribution", yaxis_title="Score")
+            fig.update_layout(title=f"CV {_cv_metric} by fold",
+                              yaxis_title=f"{_cv_metric} (one value per fold)")
             st.plotly_chart(fig, width="stretch")
             if _cv_incomplete:
                 st.caption(
