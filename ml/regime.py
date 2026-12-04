@@ -609,6 +609,19 @@ def permutation_scoring(task_type: str) -> Tuple[str, str]:
     return ("r2", "R²")
 
 
+def permutation_importance_sd(importances: Any) -> np.ndarray:
+    """The sample SD (denominator R - 1) of each feature's importance across repeats.
+
+    scikit-learn's `importances_std` divides by R, the number of repeats; every
+    other SD the app reports is a sample SD, as R's `sd()` is. `importances` is
+    scikit-learn's (features × repeats) `importances` array. NaN with one repeat.
+    """
+    a = np.asarray(importances, dtype=float)
+    if a.ndim != 2 or a.shape[1] < 2:
+        return np.full(a.shape[0] if a.ndim else 0, np.nan)
+    return np.std(a, axis=1, ddof=1)
+
+
 def shap_result_guard(
     n_eval_rows: int, n_features: int, n_classes: int = 1
 ) -> Dict[str, Any]:

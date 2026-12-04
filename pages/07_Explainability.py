@@ -23,7 +23,7 @@ from ml.model_registry import get_registry
 from ml.pipeline import get_feature_names_after_transform
 from ml.regime import (
     kernel_shap_availability, permutation_importance_availability,
-    permutation_scoring, shap_result_guard, shap_row_sample,
+    permutation_importance_sd, permutation_scoring, shap_result_guard, shap_row_sample,
 )
 from utils.insight_ledger import Insight, get_ledger
 from utils.theme import inject_custom_css, render_step_indicator, render_guidance, render_reviewer_concern, render_sidebar_workflow
@@ -868,7 +868,11 @@ with _explain_tabs[0]:
                     fnames = (base + [f"feature_{i}" for i in range(len(base), n)])[:n]
                     _perm_store[name] = {
                         'importances_mean': pi.importances_mean,
-                        'importances_std': pi.importances_std,
+                        # Sample SD across repeats (denominator R - 1), as
+                        # every SD the app reports is; scikit-learn's
+                        # importances_std divides by R.
+                        'importances_std': permutation_importance_sd(pi.importances),
+                        'importances': np.asarray(pi.importances),
                         'feature_names': fnames,
                         'scoring_label': _pi_label,
                         # Which rows: every result names them (D14).
@@ -1443,7 +1447,7 @@ with _explain_tabs[0]:
                             importance_df = pd.DataFrame({
                                 'Feature': _fn[:n],
                                 'Importance': np.asarray(_im)[:n],
-                                'Std': np.asarray(_is)[:n],
+                                'SD': np.asarray(_is)[:n],
                             }).sort_values('Importance', ascending=False)
                         
                             # Add source column to indicate engineered features
@@ -1462,7 +1466,7 @@ with _explain_tabs[0]:
                             fig = px.bar(
                                 importance_df.head(top_n),
                                 x='Importance', y='Feature',
-                                error_x='Std', orientation='h',
+                                error_x='SD', orientation='h',
                                 title=f"Top {top_n} Features by Permutation Importance",
                                 color='Importance',
                                 color_continuous_scale='Blues',
@@ -1480,7 +1484,7 @@ with _explain_tabs[0]:
                             with st.expander("Full rankings table"):
                                 # Show appropriate columns based on whether Source was added
                                 if 'Source' in importance_df.columns:
-                                    table(importance_df[['Feature', 'Importance', 'Std', 'Source']], 
+                                    table(importance_df[['Feature', 'Importance', 'SD', 'Source']], 
                                          key=f"perm_importance_{name}", hide_index=True)
                                 else:
                                     table(importance_df, key=f"perm_importance_{name}", hide_index=True)
