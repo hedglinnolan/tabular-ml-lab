@@ -1174,39 +1174,88 @@ def _detect_low_overall_performance(
     model_results: Dict[str, Dict[str, Any]],
     task_type: str,
 ) -> List[Dict[str, Any]]:
-    """Detect when the best model has very low performance, suggesting feature engineering."""
+    """Report the best model's test-set R\u00b2 (or AUC) when it is low or negative.
+
+    These numbers come from the held-out test set, so the finding says what
+    they are and gives no advice to go back and change the model: revising a
+    model in response to its test-set score turns the test set into a tuning
+    set. A negative R\u00b2 is flagged as a warning, because it means the
+    predictions are further from the outcome than the outcome's own mean is.
+    A low positive R\u00b2 is reported as the share of variance explained and is
+    not called a poor fit: an outcome can be hard to predict from the
+    measured predictors without the model being wrong.
+    """
     if not model_results:
         return []
 
     if task_type == 'regression':
-        best_r2 = max(
-            (r.get('metrics', {}).get('R2', -1) for r in model_results.values()),
-            default=-1,
-        )
-        if best_r2 >= 0.15 or best_r2 < 0:
+        import numpy as np
+        # Only a finite R\u00b2 counts. A model without one used to be read as
+        # R\u00b2 = -1 (the old `.get('R2', -1)` default), which was harmless only
+        # while negative values were ignored; a NaN slipped past both
+        # comparisons and printed "explains nan%".
+        r2_values = []
+        for r in model_results.values():
+            try:
+                val = float((r.get('metrics') or {}).get('R2'))
+            except (TypeError, ValueError):
+                continue
+            if np.isfinite(val):
+                r2_values.append(val)
+        if not r2_values:
             return []
+        best_r2 = max(r2_values)
+        if best_r2 >= 0.15:
+            return []
+        if best_r2 < 0:
+            return [{
+                'id': 'train_low_performance',
+                'severity': 'warning',
+                'finding': (
+                    f"The best test-set R\u00b2 is negative (R\u00b2 = "
+                    f"{best_r2:.3f}): the predictions are worse than predicting "
+                    "the mean of the test-set outcome for every row."
+                ),
+                'implication': (
+                    "A negative R\u00b2 means the squared prediction errors exceed "
+                    "the outcome's variance around its own mean, so these "
+                    "predictions carry no usable information about the outcome "
+                    "on held-out rows."
+                ),
+                'recommended_action': (
+                    "Report the negative R\u00b2 as observed. Check that the "
+                    "predictions are on the outcome's original scale; changing "
+                    "the model in response to this test-set result would make "
+                    "the test set part of model selection."
+                ),
+                'manuscript_text': (
+                    f"the best model's R\u00b2 on the held-out test set was negative "
+                    f"({best_r2:.3f}), meaning its predictions were less accurate "
+                    "than predicting the mean outcome for every observation"
+                ),
+                'model_scope': [],
+                'metadata': {'best_r2': float(best_r2)},
+            }]
         return [{
             'id': 'train_low_performance',
-            'severity': 'opportunity',
+            'severity': 'info',
             'finding': (
-                f"Best model explains only {best_r2 * 100:.1f}% of outcome variance "
-                f"(R\u00b2 = {best_r2:.3f}). This suggests the current features capture "
-                "limited predictive signal."
+                f"The best model explains {best_r2 * 100:.1f}% of the variance in "
+                f"the outcome on the test set (R\u00b2 = {best_r2:.3f})."
             ),
             'implication': (
-                "Low R\u00b2 may indicate that important predictors are missing, "
-                "that the relationship is non-linear and not captured by current features, "
-                "or that the outcome is inherently difficult to predict."
+                "A low R\u00b2 can mean the outcome is hard to predict from the "
+                "measured predictors, for example because of within-person "
+                "variability or measurement error in the outcome. It does not by "
+                "itself mean the model is misspecified."
             ),
             'recommended_action': (
-                "Return to Feature Engineering to explore interaction terms, non-linear "
-                "transforms, or domain-driven composite features. Also consider whether "
-                "additional data sources are available."
+                "Report the share of variance explained as observed, beside the "
+                "error metrics (RMSE, MAE) on the outcome's own scale."
             ),
             'manuscript_text': (
-                f"absolute predictive performance was modest (best R\u00b2 = "
-                f"{best_r2:.3f}), indicating that the available predictors capture "
-                "a limited share of outcome variance"
+                f"the best model explained {best_r2 * 100:.1f}% of the variance "
+                f"in the outcome on the held-out test set (R\u00b2 = {best_r2:.3f})"
             ),
             'model_scope': [],
             'metadata': {'best_r2': float(best_r2)},
@@ -1236,8 +1285,9 @@ def _detect_low_overall_performance(
                 "guessing. The current features may not capture the decision boundary."
             ),
             'recommended_action': (
-                "Return to Feature Engineering to explore interaction terms, "
-                "non-linear transforms, or domain-driven composite features."
+                "Report the AUC as observed. Changing the model in response to "
+                "this test-set result would make the test set part of model "
+                "selection."
             ),
             'manuscript_text': (
                 f"discriminative performance was weak (best AUC = {best_auc:.3f}), "
