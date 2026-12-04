@@ -239,6 +239,26 @@ def univariate_screening(
     )
 
 
+# The penalty of the selection-frequency screen, on the mean-loss scale, for
+# every outcome type. See "One penalty for every outcome" in
+# `stability_selection`.
+STABILITY_ALPHA = 0.01
+
+# What the screen is, in the words every surface uses. It is in the spirit of
+# stability selection (Meinshausen & Bühlmann, 2010) but it is not that method:
+# the penalty is fixed rather than tuned per subsample, the 0.6 threshold is a
+# convention, and nothing bounds the number of false selections, so a feature
+# unrelated to the outcome can pass. Error-controlled stability selection is
+# future work (issue #178).
+STABILITY_SCREEN_NOTE = (
+    "This is a selection-frequency screen in the spirit of stability selection. "
+    "A lasso with one fixed penalty is fitted to many random halves of the rows "
+    "(100 by default). A feature is kept if the lasso chooses it in at least a "
+    "set share of the halves (60% by default). The screen does not control false "
+    "selections, so a feature unrelated to the outcome can pass."
+)
+
+
 def stability_selection(
     X: np.ndarray,
     y: np.ndarray,
@@ -250,10 +270,39 @@ def stability_selection(
     random_state: int = 42,
     min_success_fraction: float = 0.5,
 ) -> FeatureSelectionResult:
-    """Stability selection (Meinshausen & Bühlmann, 2010).
+    """Selection-frequency screen in the spirit of stability selection.
 
-    Runs LASSO on random subsamples and selects features that are
-    consistently chosen across subsamples.
+    Fits a lasso (an L1-penalized logistic regression for a class outcome) at
+    one fixed penalty to random half-subsamples, and keeps the features chosen
+    in at least `threshold` of them. Unlike Meinshausen & Bühlmann's (2010)
+    stability selection, the penalty is not tuned per subsample and the
+    threshold does not bound the number of false selections, so a feature
+    unrelated to the outcome can pass (`STABILITY_SCREEN_NOTE`).
+
+    One penalty for every outcome. Features are standardized once, on all
+    rows (mean 0, SD with divisor n); the outcome is not. On a subsample of
+    n_s rows, scikit-learn's Lasso minimizes
+
+        (1 / (2 n_s)) * sum_i (y_i - b0 - x_i'b)^2 + alpha * ||b||_1,
+
+    and its L1 LogisticRegression minimizes C * sum_i loss_i + ||b||_1, with
+    loss_i the log loss (the multinomial log loss for three or more classes,
+    whose penalty sums |b| over every class's coefficients) and the
+    intercepts unpenalized. Dividing the second by C * n_s gives
+
+        (1 / n_s) * sum_i loss_i + (1 / (C * n_s)) * ||b||_1,
+
+    so C = 1 / (alpha * n_s) puts the same weight alpha on the penalty against
+    the mean loss in both. Both then share the rule for when a feature enters
+    the empty model: the gradient of the mean loss at b = 0 is
+    -(1/n_s) * sum_i x_ij (y_i - mean(y)), so feature j enters when the
+    absolute covariance of x_j with the outcome exceeds alpha (with a class
+    outcome, with any class's 0/1 indicator). The outcome is not standardized,
+    so for a numeric outcome that covariance is in the outcome's units.
+
+    A feature counts as selected on a subsample when its coefficient is non-zero
+    (|b| > 1e-10); with three or more classes, when any class's coefficient
+    for it is non-zero.
 
     Raises
     ------
@@ -287,19 +336,24 @@ def stability_selection(
         idx = rng.choice(n, size=int(n * sample_fraction), replace=False)
         X_sub, y_sub = X[idx], y[idx]
 
-        # Fit LASSO
+        # One penalty on the mean-loss scale for every outcome (docstring).
         if task_type == "regression":
-            model = Lasso(alpha=0.01, max_iter=10000, random_state=rng.randint(10000))
+            model = Lasso(alpha=STABILITY_ALPHA, max_iter=10000,
+                          random_state=rng.randint(10000))
         else:
             model = LogisticRegression(
-                penalty='l1', solver='saga', C=100.0,
+                penalty='l1', solver='saga', C=1.0 / (STABILITY_ALPHA * len(idx)),
                 max_iter=10000, random_state=rng.randint(10000),
             )
 
         try:
             model.fit(X_sub, y_sub)
-            coefs = model.coef_.ravel() if model.coef_.ndim > 1 else model.coef_
-            selection_counts += (np.abs(coefs) > 1e-10).astype(float)
+            # (p,) for the lasso, (1, p) for two classes, (K, p) for K >= 3:
+            # a feature is selected when any row's coefficient is non-zero.
+            # Flattening the K x p matrix onto p counts raised on every
+            # subsample, so three or more classes were always refused.
+            coefs = np.atleast_2d(model.coef_)
+            selection_counts += np.any(np.abs(coefs) > 1e-10, axis=0).astype(float)
             n_succeeded += 1
         except Exception as exc:
             n_failed += 1
@@ -332,6 +386,10 @@ def stability_selection(
         "first_fit_error": first_error,
         "sample_fraction": sample_fraction,
         "standardized": True,
+        "penalty_alpha": STABILITY_ALPHA,
+        "selected_if": ("its coefficient is non-zero" if task_type == "regression" else
+                        "any class's coefficient is non-zero"),
+        "false_selection_control": False,
     }
 
     failure_note = ""
@@ -348,9 +406,12 @@ def stability_selection(
         all_features=feature_names,
         scores=scores,
         details=details,
-        description=f"Stability selection found {len(selected)}/{len(feature_names)} features "
-                    f"with selection probability ≥{threshold} across {n_succeeded} "
-                    f"completed subsamples.{failure_note} {_STANDARDIZED_NOTE}",
+        description=f"The selection-frequency screen kept {len(selected)} of "
+                    f"{len(feature_names)} features: those chosen in at least "
+                    f"{threshold:.0%} of {n_succeeded} completed subsamples (random "
+                    f"halves of the rows), at one fixed penalty.{failure_note} It does not control "
+                    f"false selections, so a feature unrelated to the outcome can "
+                    f"pass. {_STANDARDIZED_NOTE}",
     )
 
 

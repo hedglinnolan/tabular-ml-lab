@@ -70,7 +70,7 @@ computes today.
 | `clustering_reference.R` | `ml/clustering.py` seed stability, shuffled-baseline p, cluster-outcome association | `tests/test_clustering_statistics_match_r.py`; 2x2 Cramer's V: `tests/test_cramers_v_uses_the_uncorrected_chi_square.py` (fix/cramers-v-uses-the-uncorrected-chi-square) |
 | `importance_rank_reference.R` | `ml/eval.py` `compare_importance_ranks` | `tests/test_importance_and_multiplicity_match_r.py` |
 | `multiplicity_reference.R` | `ml/multiplicity.py` | `tests/test_importance_and_multiplicity_match_r.py` |
-| `stability_selection_reference.R` | `ml/feature_selection.py` `stability_selection`: subsamples, per-subsample selections and counts, for the lasso (numeric outcome) and the L1-penalized logistic fit (two-class outcome) | `tests/test_stability_selection_counts_match_r.py` |
+| `stability_selection_reference.R` | `ml/feature_selection.py` `stability_selection`: subsamples, per-subsample selections and counts, for the lasso (numeric outcome) and the L1-penalized logistic and multinomial fits (two- and three-class outcomes), all at alpha = 0.01 on the mean-loss scale | `tests/test_stability_selection_counts_match_r.py` |
 | `library_metrics_reference.R` | `ml/eval.py` regression and classification metrics, Brier | `tests/test_library_metrics_match_r.py`; F1: also `tests/test_f1_means_the_positive_class.py` (fix/f1-means-the-positive-class) |
 | `hypothesis_tests_reference.R` | `ml/stats_tests.py` Kruskal-Wallis, chi-square, Fisher, Shapiro-Wilk | `tests/test_hypothesis_tests_match_r.py`; Fisher's conditional MLE: `tests/test_wilcoxon_and_fisher_follow_r.py` (fix/wilcoxon-and-fisher-follow-r) |
 | `glm_reference.R` | `models/glm.py` logistic branch | `tests/test_the_glm_is_unpenalized.py` (fix/the-glm-is-unpenalized) |
