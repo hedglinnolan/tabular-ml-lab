@@ -280,7 +280,8 @@ if _profile:
                                             df.loc[_pm, target_col],
                                             task_type=_profile.target_profile.task_type
                                             if _profile.target_profile else "regression",
-                                            groups=_groups)
+                                            groups=_groups,
+                                            seed=st.session_state.get("random_seed", 42))
                         st.session_state["coach_probe_result"] = _pr
 
                         # Ledger: probe findings that belong in the record
