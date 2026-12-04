@@ -276,10 +276,14 @@ def generate_table1(
                             stat, p = stats.ttest_ind(clean_groups[0], clean_groups[1])
                             test_name = "t-test"
                         else:
-                            stat, p = stats.mannwhitneyu(
-                                clean_groups[0], clean_groups[1], alternative='two-sided'
-                            )
-                            test_name = "Mann-Whitney U"
+                            # R 4.6.0's wilcox.test: W, exact (conditional
+                            # on ties) when both groups have fewer than 50
+                            # values, else the continuity-corrected normal
+                            # approximation; the label says which.
+                            from ml.stats_tests import wilcoxon_rank_sum_test
+                            _rs = wilcoxon_rank_sum_test(clean_groups[0], clean_groups[1])
+                            stat, p = _rs.statistic, _rs.p_value
+                            test_name = _rs.label
                     else:
                         if all(_is_normal(cg) for cg in clean_groups):
                             stat, p = stats.f_oneway(*clean_groups)

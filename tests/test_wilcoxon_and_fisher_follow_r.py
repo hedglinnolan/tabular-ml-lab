@@ -1,19 +1,17 @@
 """The Wilcoxon signed-rank and Fisher exact tests follow R's conventions.
 
-WILCOXON (owner decision). Zero differences are dropped; the exact null
-distribution is used when n < 50 and there are no ties or zeros; otherwise
-the normal approximation with tie correction and continuity correction. The
-statistic is R's V, the sum of the positive ranks. The test name says which
-applied. This is the default of R 4.0-4.5. R 4.6.0 changed it ("wilcox.test()
-can now perform exact (conditional) inference in case of ties", NEWS 4.6.0),
-so for the tie and zero cases the R 4.6.0 call that reproduces the rule is
-`wilcox.test(d, exact = FALSE, correct = TRUE)`; the others use the default.
+WILCOXON (owner decision, revised): R 4.6.0's wilcox.test defaults. Exact
+when n < 50 (zeros counted), conditional on the ranks when there are ties or
+zeros; otherwise the normal approximation with tie correction and continuity
+correction. The statistic is R's V, the sum of the positive ranks. The test
+name says which applied. The full battery is in
+tests/test_wilcoxon_tests_match_r_4_6.py.
 
     d1 <- x - y  (R's depression data, n = 9):      V = 40,   p = 0.0390625 (exact)
     sin(1:49) + 0.1 * (1:49) - 2:                   V = 824,  p = 0.0350051690241102 (exact)
     sin(1:60) + 0.1 * (1:60) - 2:                   V = 1429, p = 0.000156713042790635 (normal, cc)
-    c(1,2,2,3,-1,4,5,5,-2,6), exact = FALSE:        V = 49.5, p = 0.0278018301200724
-    c(0,1.5,2.1,-0.3,0,3.2,1.1,2.7,-0.8,1.9), exact = FALSE: V = 33, p = 0.0423152749057141
+    c(1,2,2,3,-1,4,5,5,-2,6):                       V = 49.5, p = 0.025390625 (exact, ties)
+    c(0,1.5,2.1,-0.3,0,3.2,1.1,2.7,-0.8,1.9):       V = 45,   p = 0.0546875 (exact, zeros)
 
 FISHER. The p-value is unchanged (it already equaled R's). The estimate is
 now R's conditional maximum-likelihood odds ratio with its 95% CI, not the
@@ -36,17 +34,22 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-EXACT = ("Wilcoxon signed-rank (exact)")
-NORMAL = ("Wilcoxon signed-rank (normal approximation with continuity correction)")
+EXACT = "Wilcoxon signed-rank, exact"
+CONDITIONAL = "Wilcoxon signed-rank, exact conditional on ties"
+NORMAL = "Wilcoxon signed-rank, normal approximation with continuity correction"
 
+# The owner chose R 4.6.0's defaults (fix/wilcoxon-tests-match-r-4-6): with
+# ties or zeros and n < 50 the p-value is exact conditional on the ranks, and
+# zeros are ranked before they are dropped (V = 45, not 33, for the zeros
+# case). The rule above, R 4.0-4.5's, is what R 4.6.0 gives with exact = FALSE.
 CASES = [
     (np.array([1.83, 0.50, 1.62, 2.48, 1.68, 1.88, 1.55, 3.06, 1.30])
      - np.array([0.878, 0.647, 0.598, 2.05, 1.06, 1.29, 1.06, 3.14, 1.29]),
      40.0, 0.0390625, EXACT),
     (np.sin(np.arange(1, 50)) + 0.1 * np.arange(1, 50) - 2, 824.0, 0.0350051690241102, EXACT),
     (np.sin(np.arange(1, 61)) + 0.1 * np.arange(1, 61) - 2, 1429.0, 0.000156713042790635, NORMAL),
-    (np.array([1, 2, 2, 3, -1, 4, 5, 5, -2, 6], float), 49.5, 0.0278018301200724, NORMAL),
-    (np.array([0, 1.5, 2.1, -0.3, 0, 3.2, 1.1, 2.7, -0.8, 1.9]), 33.0, 0.0423152749057141, NORMAL),
+    (np.array([1, 2, 2, 3, -1, 4, 5, 5, -2, 6], float), 49.5, 0.025390625, CONDITIONAL),
+    (np.array([0, 1.5, 2.1, -0.3, 0, 3.2, 1.1, 2.7, -0.8, 1.9]), 45.0, 0.0546875, CONDITIONAL),
 ]
 
 
