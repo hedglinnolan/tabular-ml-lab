@@ -199,9 +199,12 @@ def test_the_plausibility_bands_and_presets_are_described_as_coded():
 
 
 def test_the_validity_matrix_cooks_cut_off_is_named():
+    from scipy.stats import f
     from ml import model_validity as mv
     assert mv.COOK_F_QUANTILE == 0.5
-    assert "the median of the F distribution with k and n − k degrees of freedom" in DQ()
+    text = DQ()
+    assert "the median of the F distribution with k and n − k degrees of freedom" in text
+    assert f"({f.ppf(0.5, 3, 97):.2f} for k = 3 and n = 100)" in text
 
 
 # ── Feature Engineering & Selection ──────────────────────────────────────────

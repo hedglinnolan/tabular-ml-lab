@@ -730,7 +730,8 @@ matches R's `cooks.distance()`. Common thresholds: Dᵢ > 1 for clear concern, o
 Dᵢ > 4/n as a more sensitive screening criterion. The EDA page counts Dᵢ > 1.
 Train & Compare's Influential rows check, for the unpenalized linear model, uses
 Cook's own cut-off: the median of the F distribution with k and n − k degrees of
-freedom, which is below 1.
+freedom, which is a little below 1 when the sample is much larger than k (0.79 for
+k = 3 and n = 100).
 """)
 
         with st.expander("🧮 Interactive: See how one outlier pulls a regression line"):
