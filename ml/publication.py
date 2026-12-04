@@ -2309,6 +2309,7 @@ def plot_forest_subgroups(subgroup_df: pd.DataFrame, metric_name: str = "Metric"
 _AUDIT_PHASE_MAP = {
     'Upload & Audit': 'Data Preparation',
     'Data Cleaning': 'Data Preparation',
+    'Data Audit': 'Data Preparation',
     'EDA': 'Data Preparation',
     'Preprocessing': 'Data Preparation',
     'Feature Engineering': 'Feature Engineering',

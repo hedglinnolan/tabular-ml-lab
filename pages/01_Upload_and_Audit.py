@@ -1108,6 +1108,20 @@ if numeric_cols:
             if len(_flagged) > 10:
                 st.caption(f"…and {len(_flagged) - 10} more columns with >5% potential outliers.")
 
+    # -------------------------------------------------------------------------
+    # HARD LIMITS — beside the column ranges above. The IQR scan says which
+    # values are far from the others; this says which could not have been
+    # measured at all, and lists them so they can be checked at source. It
+    # reads only: nothing on this card changes the table.
+    # -------------------------------------------------------------------------
+    with st.expander("Hard Limits: Values That Cannot Be Right", expanded=True):
+        from utils.hard_limit_card import render_hard_limit_card
+        from utils.test_lockbox import declared_group_column as _hl_id_col
+        audit_results['hard_limits'] = [
+            {"column": r.column, "variable": r.variable, "n_outside": r.n_outside}
+            for r in render_hard_limit_card(df, numeric_cols,
+                                            id_col=_hl_id_col(list(df.columns)))]
+
 # -------------------------------------------------------------------------
 # SUGGESTED ACTIONS
 # -------------------------------------------------------------------------
