@@ -181,7 +181,8 @@ def _linear_pipeline(task_type, wide: bool = False):
             _alpha_kw = {"n_alphas": 20} if "n_alphas" in _params else {"alphas": 20}
             est = LassoCV(cv=3, random_state=SEED, **_alpha_kw)
         else:
-            est = LogisticRegression(penalty="l1", solver="liblinear",
+            # L1 (`penalty=` goes in scikit-learn 1.10).
+            est = LogisticRegression(l1_ratio=1.0, solver="liblinear",
                                      C=0.5, max_iter=500)
     else:
         est = (Ridge(alpha=1.0) if task_type == "regression"
