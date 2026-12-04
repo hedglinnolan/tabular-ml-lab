@@ -28,7 +28,7 @@ except ImportError:
 from sklearn.base import BaseEstimator, TransformerMixin
 from ml.feature_steps import create_pca_step, KMeansFeatures
 from ml.preprocess_operators import UnitHarmonizer, PlausibilityGate, OutlierCapping, plausibility_row_mask
-from ml.clinical_units import infer_unit, CLINICAL_VARIABLES
+from ml.clinical_units import infer_unit, unit_is_clear, CLINICAL_VARIABLES
 from ml.physiology_reference import load_reference_bundle, match_variable_key, get_impossibility_band
 
 
@@ -238,11 +238,18 @@ def build_unit_harmonization_config(
     numeric_features: List[str],
     unit_overrides: Optional[Dict[str, str]] = None
 ) -> Dict[str, Any]:
-    """Compute conversion factors to canonical units for numeric features."""
+    """Compute conversion factors to canonical units for numeric features.
+
+    `unit_clear` records, for each column with a unit reading, whether
+    `clinical_units.unit_is_clear` holds: the rule the Upload & Audit
+    hard-limits card uses, which `build_plausibility_bounds` applies so the
+    filter gates exactly the columns the card checked.
+    """
     unit_overrides = unit_overrides or {}
     conversion_factors = []
     inferred_units = {}
     canonical_units = {}
+    unit_clear = {}
 
     for col in numeric_features:
         col_lower = col.lower()
@@ -257,6 +264,7 @@ def build_unit_harmonization_config(
                 conversion_factors.append(conv_factor)
                 inferred_units[col] = unit_name
                 canonical_units[col] = var_config.get("canonical_unit")
+                unit_clear[col] = True
                 continue
 
         inferred = infer_unit(col, df[col].dropna())
@@ -264,17 +272,20 @@ def build_unit_harmonization_config(
         conversion_factors.append(conv if conv is not None else 1.0)
         inferred_units[col] = inferred.get("inferred_unit")
         canonical_units[col] = inferred.get("canonical_unit")
+        unit_clear[col] = unit_is_clear(inferred)
 
     return {
         "conversion_factors": conversion_factors,
         "inferred_units": inferred_units,
-        "canonical_units": canonical_units
+        "canonical_units": canonical_units,
+        "unit_clear": unit_clear,
     }
 
 
 def build_plausibility_bounds(
     numeric_features: List[str],
-    conversion_factors: List[float]
+    conversion_factors: List[float],
+    unit_clear: Optional[Dict[str, bool]] = None,
 ) -> Dict[str, Any]:
     """The hard limits (impossibility band) aligned to numeric_features.
 
@@ -284,16 +295,26 @@ def build_plausibility_bounds(
     abnormal values removes the sickest patients" error. A value outside the
     hard limits is one no assay reports or no person on record has measured.
     An unrecognized column, or one with no limits recorded, gets None.
+
+    So does a column whose `unit_clear` entry is False (the
+    `build_unit_harmonization_config` output): its unit was a guess, and
+    gating a guessed unit removes rows for the guess (mmol/L glucose read as
+    mg/dL sits wholly below the 10 mg/dL floor). The Upload & Audit card
+    reports the same column as unit unclear. `unclear_units` lists them.
     """
     reference_bundle = load_reference_bundle()
     nhanes_ref = reference_bundle["nhanes"]
     lower_bounds = []
     upper_bounds = []
     bounds_by_feature = {}
+    unclear_units = []
 
     for col, factor in zip(numeric_features, conversion_factors):
         var_key = match_variable_key(col, nhanes_ref)
         hard = get_impossibility_band(nhanes_ref, var_key) if var_key else None
+        if hard and unit_clear is not None and not unit_clear.get(col, True):
+            unclear_units.append(col)
+            hard = None
         if hard:
             floor, ceiling, unit = hard
             lower_bounds.append(floor)
@@ -312,6 +333,7 @@ def build_plausibility_bounds(
         "lower_bounds": lower_bounds,
         "upper_bounds": upper_bounds,
         "bounds_by_feature": bounds_by_feature,
+        "unclear_units": unclear_units,
         "reference_version": nhanes_ref.get("version")
     }
 

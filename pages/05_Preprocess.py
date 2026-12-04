@@ -853,10 +853,11 @@ else:
                           "Clip sets a value outside its limits to missing, to be imputed "
                           "like any other blank. Remove drops the rows that hold one; "
                           "while the held-out test set is sealed, its rows are kept. A "
-                          "column the app "
-                          "does not recognize is not checked. Runs only when Unit "
-                          "harmonization is also on, which converts each recognized "
-                          "column to the unit its limits are written in."),
+                          "column the app does not recognize is not checked, and "
+                          "neither is one whose unit Upload & Audit calls unclear. "
+                          "Runs only when Unit harmonization is also on, which "
+                          "converts each recognized column to the unit its limits "
+                          "are written in."),
                 )
                 if _pg:
                     _pm = safe_option_index(["clip", "filter"], _cfg(_mk, "plausibility_mode", "clip"), "clip")
@@ -872,7 +873,11 @@ else:
                     "Unit harmonization",
                     value=bool(_cfg(_mk, "unit_harmonization", False)),
                     key=f"preprocess_{_mk}_unit_harmonization",
-                    help="Auto-detect and convert mixed units (e.g., mg/dL ↔ mmol/L) before modeling.",
+                    help=("Converts each recognized column from the unit the app reads "
+                          "it in (shown on Upload & Audit's hard-limits card) to the "
+                          "unit its reference values use, e.g. glucose in mmol/L to "
+                          "mg/dL. The whole column is converted, so a column that "
+                          "mixes two units is not fixed by this."),
                 )
 
             # ── 5. 🔬 Advanced: Dimensionality Reduction & Feature Engineering ──
@@ -1021,10 +1026,14 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                 df_base = df
 
             any_unit = any(_get(mk, "unit_harmonization", False) for mk in model_keys)
-            unit_overrides = st.session_state.get("unit_overrides", {})
-            unit_config = build_unit_harmonization_config(df_base, numeric_features, unit_overrides) if any_unit else None
+            # Units come from the same inference the Upload & Audit card shows;
+            # Classic has no control for setting one by hand. A column whose
+            # unit is unclear there is not gated here (`unit_clear`).
+            unit_config = build_unit_harmonization_config(df_base, numeric_features) if any_unit else None
             any_plaus = any_unit and any(_get(mk, "plausibility_gating", False) for mk in model_keys)
-            plausibility_bounds = build_plausibility_bounds(numeric_features, unit_config["conversion_factors"]) if (unit_config and any_plaus) else None
+            plausibility_bounds = build_plausibility_bounds(
+                numeric_features, unit_config["conversion_factors"],
+                unit_clear=unit_config.get("unit_clear")) if (unit_config and any_plaus) else None
 
             def apply_interpretability_overrides(c: Dict[str, Any], imode: str) -> List[str]:
                 notes = []

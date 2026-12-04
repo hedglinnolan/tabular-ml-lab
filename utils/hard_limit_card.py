@@ -10,8 +10,8 @@ from typing import Callable, Optional, Sequence
 import pandas as pd
 import streamlit as st
 
-from ml.hard_limits import (HardLimitReading, flagged_rows, read_hard_limits,
-                            readings_table)
+from ml.hard_limits import (HardLimitReading, flagged_rows, fmt_limit,
+                            read_hard_limits, readings_table, unclear_note)
 
 #: Session key holding the findings already written to the decision log.
 LOGGED_KEY = "_hard_limit_findings_logged"
@@ -23,7 +23,7 @@ LOG_STEP = "Data Audit"
 
 def _signature(r: HardLimitReading) -> tuple:
     return (r.column, r.variable, r.n_outside, r.n_present, r.floor,
-            r.ceiling, r.unit)
+            r.ceiling, r.unit, r.inferred_unit)
 
 
 def log_hard_limit_findings(readings: Sequence[HardLimitReading],
@@ -56,6 +56,8 @@ def log_hard_limit_findings(readings: Sequence[HardLimitReading],
             "floor": r.floor,
             "ceiling": r.ceiling,
             "unit": r.unit,
+            "read_in_unit": r.inferred_unit,
+            "limits_checked": r.limits_text(),
             "floor_source": (r.sources or {}).get("floor", {}).get("source"),
             "ceiling_source": (r.sources or {}).get("ceiling", {}).get("source"),
             "data_changed": False,
@@ -88,15 +90,21 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
     """Render the card inside the caller's container. Returns the readings."""
     readings = read_hard_limits(df, columns=list(numeric_cols), id_col=id_col)
     n_flagged_cols = sum(1 for r in readings if r.n_outside)
+    unclear = [r for r in readings if r.unit_unclear]
     st.caption(
         "What the app takes each numeric column to be, the hard limits it holds "
         "for that variable, and the values outside them. A value outside a hard "
         "limit is a suspected entry error, not an outlier: check it against the "
-        "source records. This card changes nothing. It applies a fixed rule to "
-        f"all {len(df):,} rows, so it uses nothing learned from any held-out "
-        "row. Columns are matched by exact name or a declared alias; a column "
-        "that is not recognized gets no limits.")
+        "source records. Each column is checked in the unit the app reads it "
+        "in; when that unit is unclear, the column is not checked. This card "
+        f"changes nothing. It applies a fixed rule to all {len(df):,} rows, so "
+        "it uses nothing learned from any held-out row. Columns are matched by "
+        "exact name or a declared alias; a column that is not recognized gets "
+        "no limits.")
     st.dataframe(readings_table(readings), hide_index=True, width="stretch")
+
+    if unclear:
+        st.info("\n\n".join(unclear_note(r) for r in unclear))
 
     src = _sources_markdown(readings)
     if src:
@@ -104,8 +112,10 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
         st.markdown(src)
 
     if not n_flagged_cols:
-        if any(r.has_limits for r in readings):
-            st.success("No value in a recognized column is outside its hard limits.")
+        if any(r.checked for r in readings):
+            st.success("No value in a checked column is outside its hard limits."
+                       if unclear else
+                       "No value in a recognized column is outside its hard limits.")
         return readings
 
     log_hard_limit_findings(readings)
@@ -124,10 +134,14 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
         if not r.n_outside:
             continue
         read_as = f" (read as {r.variable})" if r.column != r.variable else ""
+        if r.converted:
+            lo, hi, unit = r.column_limits
+            limits = (f"{fmt_limit(lo)}–{fmt_limit(hi)} {unit} (the hard limits "
+                      f"of {r.stated_limits_text()}, in the column's unit)")
+        else:
+            limits = r.limits_text()
         st.markdown(f"**{r.column}**{read_as}: {r.n_outside:,} of "
-                    f"{r.n_present:,} recorded values outside {r.limits_text()}"
-                    + (f", compared after converting from {r.inferred_unit}"
-                       if r.converted else ""))
+                    f"{r.n_present:,} recorded values outside {limits}")
         st.dataframe(r.flagged, hide_index=True, width="stretch")
     csv_text = rows.to_csv(index=False)
     st.download_button("Download the flagged rows (CSV)", data=csv_text,

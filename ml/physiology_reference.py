@@ -102,7 +102,8 @@ DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
                          "floor_source": _limit(
                              "convention", _NO_SOURCE, "",
                              "Above the assay's 2 mg/dL limit of detection (GLU_J manual), so a "
-                             "column recorded in mmol/L reads as a unit problem."),
+                             "value entered in mmol/L in a mg/dL column is flagged rather than "
+                             "passing as low glucose."),
                          "ceiling_source": _limit(
                              "instrument", _GLU_MANUAL, _GLU_URL,
                              "Analytic range 2-728 mg/dL; above it a two-fold dilution, the "

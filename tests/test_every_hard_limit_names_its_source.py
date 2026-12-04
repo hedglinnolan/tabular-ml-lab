@@ -24,8 +24,8 @@ BASES = {"instrument", "record", "capture rule", "definition", "convention"}
 SOURCED = {
     # GLU_J manual, section 9: analytic range 2-728 mg/dL, and a two-fold
     # dilution, the maximum, above it. The floor is a convention kept above the
-    # 2 mg/dL limit of detection, so that a column in mmol/L reads as a unit
-    # problem rather than passing as low glucose.
+    # 2 mg/dL limit of detection, so that a value entered in mmol/L in a mg/dL
+    # column is flagged rather than passing as low glucose.
     "glucose": (10, 728 * 2),
     # GHB_J (Tosoh G8) manual: linearity limits 3.1-19.5% as of 1 March 2017.
     "hba1c": (3.1, 19.5),

@@ -19,7 +19,8 @@ import pytest
 import streamlit as st
 
 from ml.hard_limits import (COLUMN_LABEL, LIMIT_LABEL, ROW_LABEL, VALUE_LABEL,
-                            flagged_rows, read_hard_limits, readings_table)
+                            flagged_rows, fmt_limit, read_hard_limits,
+                            readings_table)
 from ml.physiology_reference import DEFAULT_NHANES_REFERENCE
 from utils.hard_limit_card import (LOG_STEP, log_hard_limit_findings,
                                    render_hard_limit_card)
@@ -101,15 +102,23 @@ def test_the_flagged_rows_carry_the_row_label_and_the_declared_id():
                                                 f"above {ceiling:g}"]
 
 
-def test_a_rescaled_column_shows_the_value_as_recorded_and_in_the_limits_unit():
-    """Weight in pounds is read as lb and multiplied into kilograms."""
+def test_a_column_in_another_unit_is_checked_against_limits_in_that_unit():
+    """Weight in pounds is read as lb, and the kilogram limits are put in lb."""
     pounds = np.r_[np.linspace(150, 250, 40), [2000.0]]
     (reading,) = read_hard_limits(pd.DataFrame({"weight": pounds}))
     assert reading.inferred_unit == "lb" and reading.converted
+    lo, hi, unit = reading.column_limits
+    v = VARIABLES["weight"]
+    assert unit == "lb"
+    assert (lo, hi) == (pytest.approx(v["floor"] / reading.factor),
+                        pytest.approx(v["ceiling"] / reading.factor))
     assert reading.n_outside == 1
     row = reading.flagged.iloc[0]
     assert row[VALUE_LABEL] == 2000.0
-    assert row[f"{VALUE_LABEL} in kg"] == pytest.approx(2000.0 * reading.factor)
+    assert row[LIMIT_LABEL] == f"above {fmt_limit(hi)}"
+    assert list(reading.flagged.columns) == [ROW_LABEL, VALUE_LABEL, LIMIT_LABEL]
+    text = reading.limits_text()
+    assert text.endswith(f"lb ({v['floor']:g}–{v['ceiling']:g} kg)"), text
 
 
 def test_the_combined_table_names_each_column():
@@ -153,7 +162,10 @@ def test_the_logged_line_is_one_line_that_names_column_count_and_limits():
 def test_a_changed_count_is_logged_again():
     calls = []
     log = lambda **kw: calls.append(kw)  # noqa: E731
-    df = _two_flagged_one_clean()
+    # Twenty rows, so a second impossible glucose leaves most of the column
+    # where glucose sits and its unit stays clear.
+    df = pd.DataFrame({"glucose": [90.0, 3000.0] + [95.0, 100.0] * 9,
+                       "hba1c": [5.0, 40.0] + [5.5, 6.0] * 9})
     log_hard_limit_findings(read_hard_limits(df), log=log)
     df.loc[3, "glucose"] = 5000.0
     log_hard_limit_findings(read_hard_limits(df), log=log)

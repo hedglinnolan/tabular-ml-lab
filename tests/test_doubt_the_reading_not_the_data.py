@@ -214,9 +214,13 @@ def test_the_advisory_tier_never_doubts_its_own_reading():
 
 
 def test_the_reported_count_excludes_every_doubted_column():
+    # Height in millimetres: a unit the inference does not know, so the column
+    # is read in cm and lands wholly above the ceiling. (This used glucose in
+    # mmol/L, which the inference misread as mg/dL until it compared each
+    # unit's range with the values as recorded; it now reads it right.)
     rng = np.random.default_rng(8)
     df = pd.DataFrame({
-        "glucose": rng.normal(5.4, 0.6, 80),
+        "height": rng.normal(1700, 80, 80),
         "bp_di": np.concatenate([rng.normal(78, 8, 78), [1.5e-15, 301.0]]),
     })
     rep = plausibility_report(df)
@@ -224,7 +228,7 @@ def test_the_reported_count_excludes_every_doubted_column():
     assert rep["n_impossible"] == 2, (
         "the two real entry errors are the only entries that earn a repair")
     readings = {b["column"]: b["reading"] for b in rep["impossible"]}
-    assert readings == {"glucose": READING_UNITS, "bp_di": READING_ENTRIES}
+    assert readings == {"height": READING_UNITS, "bp_di": READING_ENTRIES}
 
 
 # ── an unrecognized name earns no bounds at all ──────────────────────────

@@ -11,15 +11,22 @@ It reads; it changes nothing. It is a fixed rule applied to every row, so
 running it before the split leaks nothing about held-out rows. Matching is
 Classic's: `match_variable_key`, exact key or declared alias, never by
 substring. A column it does not recognize gets no limits and no flags.
+
+Each column is checked in its own unit: the limits, written in the unit their
+sources state, are converted into the unit inferred for the column. When that
+unit cannot be told apart with confidence (`clinical_units.unit_is_clear`, the
+same rule the Preprocess plausibility filter applies), the column is reported
+as unit unclear and no row is flagged: a check in a guessed unit would flag
+rows for the guess, not for the values.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
-from ml.clinical_units import infer_unit
+from ml.clinical_units import infer_unit, unit_is_clear
 from ml.physiology_reference import (get_hard_limit_sources,
                                      get_impossibility_band,
                                      load_reference_bundle, match_variable_key)
@@ -31,15 +38,32 @@ COLUMN_LABEL = "Column"
 
 CONFIDENCE_WORDS = {"high": "high", "med": "medium", "low": "low"}
 
+#: What the card prints where a unit cannot be told apart.
+UNCLEAR_UNIT = "unclear"
+
+
+def fmt_limit(x: float) -> str:
+    """A limit as the card prints it: the bundle's own digits, and a converted
+    limit to four significant figures (0.5556 mmol/L, 125523 kJ)."""
+    x = float(x)
+    return f"{x:.0f}" if abs(x) >= 1e4 else f"{x:.4g}"
+
 
 @dataclass
 class HardLimitReading:
-    """One numeric column, as the hard-limit check read it."""
+    """One numeric column, as the hard-limit check read it.
+
+    `floor`, `ceiling` and `unit` are the hard limits as the bundle and its
+    sources state them. `column_limits` is the same pair in the column's own
+    inferred unit, which is what the values were compared with.
+    """
     column: str
     variable: Optional[str] = None
     inferred_unit: Optional[str] = None
     confidence: Optional[str] = None
     factor: Optional[float] = None
+    unit_clear: bool = False
+    unit_explanation: Optional[str] = None
     floor: Optional[float] = None
     ceiling: Optional[float] = None
     unit: Optional[str] = None
@@ -56,30 +80,62 @@ class HardLimitReading:
         return self.floor is not None and self.ceiling is not None
 
     @property
+    def checked(self) -> bool:
+        """True when the values were compared with the limits."""
+        return self.has_limits and self.unit_clear and self.n_present > 0
+
+    @property
+    def unit_unclear(self) -> bool:
+        """A recognized column with values whose unit could not be told apart."""
+        return self.has_limits and self.n_present > 0 and not self.unit_clear
+
+    @property
     def n_outside(self) -> int:
         return int(len(self.flagged))
 
     @property
     def converted(self) -> bool:
-        """True when values were rescaled to the limits' unit before checking."""
+        """True when the column's unit is not the one the limits are written in."""
         return self.factor is not None and abs(self.factor - 1.0) > 1e-12
 
-    def limits_text(self) -> str:
+    @property
+    def column_limits(self) -> Optional[Tuple[float, float, str]]:
+        """The hard limits in the column's inferred unit, when it is clear."""
+        if not (self.has_limits and self.unit_clear and self.factor):
+            return None
+        if not self.converted:
+            return self.floor, self.ceiling, self.unit
+        return (self.floor / self.factor, self.ceiling / self.factor,
+                self.inferred_unit)
+
+    def stated_limits_text(self) -> str:
+        """The limits as the bundle and its sources state them."""
         if not self.has_limits:
             return ""
-        return f"{self.floor:g}–{self.ceiling:g} {self.unit}"
+        return f"{fmt_limit(self.floor)}–{fmt_limit(self.ceiling)} {self.unit}"
+
+    def limits_text(self) -> str:
+        """The limits the values were compared with, in the column's unit,
+        with the stated limits beside them when they were converted."""
+        stated = self.stated_limits_text()
+        own = self.column_limits
+        if own is None or not self.converted:
+            return stated
+        lo, hi, unit = own
+        return f"{fmt_limit(lo)}–{fmt_limit(hi)} {unit} ({stated})"
 
     def summary(self) -> str:
         """The one line the decision log records for a flagged column."""
         return (f"{self.column} has values outside its hard limits: "
                 f"{self.n_outside:,} of {self.n_present:,} recorded values fall "
-                f"outside {self.limits_text()} ({self.variable}); flagged at "
-                f"upload for checking against source records, and no value "
-                f"was changed.")
+                f"outside {self.limits_text()} ({self.variable}, read in "
+                f"{self.inferred_unit}); flagged at upload for checking against "
+                f"source records, and no value was changed.")
 
 
 def _limit_broken(value: float, floor: float, ceiling: float) -> str:
-    return f"below {floor:g}" if value < floor else f"above {ceiling:g}"
+    return (f"below {fmt_limit(floor)}" if value < floor
+            else f"above {fmt_limit(ceiling)}")
 
 
 def read_hard_limits(df: pd.DataFrame,
@@ -89,12 +145,13 @@ def read_hard_limits(df: pd.DataFrame,
                      ) -> List[HardLimitReading]:
     """Every numeric column of `df` read against its hard limits.
 
-    Values are compared in the limits' unit: each recognized column is
-    multiplied by the conversion factor its inferred unit carries, the same
-    rescaling the Preprocess unit harmonization applies. A value equal to a
-    limit is inside it. The flagged table lists every row outside, with the
-    row label, the `id_col` value when one is given, and the value as recorded
-    (and in the limits' unit when it was rescaled).
+    Values are compared in the column's own unit: the limits are divided by
+    the conversion factor of the unit `infer_unit` reads the column in (the
+    factor the Preprocess unit harmonization multiplies the column by). A
+    value equal to a limit is inside it. A column whose unit is not clear
+    (`unit_is_clear`) is not compared at all. The flagged table lists every
+    row outside, with the row label, the `id_col` value when one is given, the
+    value as recorded and the limit it broke, in the column's unit.
     """
     ref = reference if reference is not None else load_reference_bundle()["nhanes"]
     cols = list(columns) if columns is not None else [
@@ -127,22 +184,23 @@ def read_hard_limits(df: pd.DataFrame,
         reading.confidence = CONFIDENCE_WORDS.get(unit_info.get("confidence"))
         factor = unit_info.get("conversion_factor")
         reading.factor = float(factor) if factor else None
-        if band is None or not reading.factor:
+        reading.unit_clear = unit_is_clear(unit_info)
+        reading.unit_explanation = unit_info.get("explanation")
+        own = reading.column_limits
+        if own is None:
             continue
 
-        converted = present.astype(float) * reading.factor
-        outside = (converted < reading.floor) | (converted > reading.ceiling)
+        lo, hi, _unit = own
+        values = present.astype(float)
+        outside = (values < lo) | (values > hi)
         if not outside.any():
             continue
-        hit = converted[outside]
+        hit = values[outside]
         table: Dict[str, Any] = {ROW_LABEL: list(hit.index)}
         if id_ok:
             table[str(id_col)] = list(df.loc[hit.index, id_col])
         table[VALUE_LABEL] = list(present.loc[hit.index])
-        if reading.converted:
-            table[f"{VALUE_LABEL} in {reading.unit}"] = list(hit)
-        table[LIMIT_LABEL] = [_limit_broken(v, reading.floor, reading.ceiling)
-                              for v in hit]
+        table[LIMIT_LABEL] = [_limit_broken(v, lo, hi) for v in hit]
         reading.flagged = pd.DataFrame(table)
     return readings
 
@@ -172,17 +230,30 @@ def readings_table(readings: Sequence[HardLimitReading]) -> pd.DataFrame:
                          "Hard limits": "none apply", "Outside limits": "",
                          "Source": ""})
             continue
+        if r.checked:
+            outside = f"{r.n_outside:,} of {r.n_present:,}"
+        elif r.unit_unclear:
+            outside = "not checked"
+        else:
+            outside = ""
         rows.append({
             COLUMN_LABEL: r.column,
             "Read as": r.variable,
-            "Unit (inferred)": r.inferred_unit or "",
+            "Unit (inferred)": (UNCLEAR_UNIT if r.unit_unclear
+                                else r.inferred_unit or ""),
             "Confidence": r.confidence or "",
             "Hard limits": r.limits_text() or "none recorded",
-            "Outside limits": (f"{r.n_outside:,} of {r.n_present:,}"
-                               if r.has_limits and r.factor else ""),
+            "Outside limits": outside,
             "Source": source_text(r),
         })
     return pd.DataFrame(rows)
+
+
+def unclear_note(reading: HardLimitReading) -> str:
+    """Why a column was not checked, in the words the unit inference gave."""
+    why = reading.unit_explanation or "Unit unclear. Check the unit in your source records."
+    return (f"**{reading.column}** was not checked against its hard limits, so "
+            f"no row in it is flagged. {why}")
 
 
 #: Where each door sends a suspected entry error in the outcome. The Guided
