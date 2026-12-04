@@ -6,7 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import plotly.graph_objects as go
 import plotly.express as px
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 from scipy import stats
 from sklearn.feature_selection import mutual_info_regression, mutual_info_classif
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -681,6 +681,34 @@ def target_profile(
     }
 
 
+def _mutual_information_ranking(
+    df: pd.DataFrame,
+    features: List[str],
+    target: str,
+    sample_size: int = 1000,
+    random_state: int = 42,
+) -> List[Tuple[str, float, int]]:
+    """Mutual information (nats) of each numeric feature with a class target.
+
+    Each feature is scored on its own complete cases (rows where it and the
+    target are both present), so a missing value costs only that feature its
+    row. `mutual_info_classif` raises on a NaN, and the callers used to fall
+    back to |Pearson r| with the class codes while still calling the ranking
+    an association ranking; with complete cases there is no fallback. Returns
+    (feature, MI, n used), highest MI first.
+    """
+    sample = df.sample(sample_size, random_state=random_state) if len(df) > sample_size else df
+    ranked: List[Tuple[str, float, int]] = []
+    for feat in features:
+        pair = sample[[feat, target]].dropna()
+        if len(pair) < 5 or pair[target].nunique() < 2:
+            continue
+        mi = mutual_info_classif(pair[[feat]], pair[target], random_state=random_state)[0]
+        ranked.append((feat, float(mi), int(len(pair))))
+    ranked.sort(key=lambda t: t[1], reverse=True)
+    return ranked
+
+
 def dose_response_trends(
     df: pd.DataFrame,
     target: Optional[str],
@@ -721,28 +749,10 @@ def dose_response_trends(
         correlations.sort(key=lambda x: x[1], reverse=True)
         top_features = [f[0] for f in correlations[:k]]
     else:
-        # Use mutual information (sample for speed)
-        sample_size = min(1000, len(df))
-        df_sample = df.sample(sample_size, random_state=42) if len(df) > sample_size else df
-        
-        try:
-            mi_scores = mutual_info_classif(
-                df_sample[numeric_features],
-                df_sample[target],
-                random_state=42
-            )
-            feature_mi = list(zip(numeric_features, mi_scores))
-            feature_mi.sort(key=lambda x: x[1], reverse=True)
-            top_features = [f[0] for f in feature_mi[:k]]
-        except:
-            # Fallback to correlation
-            correlations = []
-            for feat in numeric_features:
-                corr = abs(df[feat].corr(df[target]))
-                if not np.isnan(corr):
-                    correlations.append((feat, corr))
-            correlations.sort(key=lambda x: x[1], reverse=True)
-            top_features = [f[0] for f in correlations[:k]]
+        # Mutual information, each feature on its complete cases (sampled to
+        # 1,000 rows for speed).
+        feature_mi = _mutual_information_ranking(df, numeric_features, target)
+        top_features = [f[0] for f in feature_mi[:k]]
     
     # Plot binned trends
     for feat in top_features:
@@ -777,8 +787,12 @@ def dose_response_trends(
             )
             figures.append(('plotly', fig))
     
-    findings.append(f"Analyzed top {len(top_features)} features by association with target")
-    
+    if signals.task_type_final == 'regression':
+        findings.append(f"Analyzed top {len(top_features)} features by |Pearson r| with {target}")
+    else:
+        findings.append(f"Analyzed top {len(top_features)} features by mutual information "
+                        f"with {target}, each feature on its complete cases")
+
     return {
         'findings': findings,
         'warnings': warnings,
@@ -1048,16 +1062,21 @@ def linearity_scatter(
     k = min(6, len(numeric))
     if signals.task_type_final == 'regression':
         corrs = [(f, abs(df[f].corr(df[target]))) for f in numeric if not np.isnan(df[f].corr(df[target]))]
+        corrs.sort(key=lambda x: x[1], reverse=True)
+        top = [c[0] for c in corrs[:k]]
+        stats_dict["feature_correlations"] = corrs[:k]
     else:
-        try:
-            sample = df.sample(min(1000, len(df)), random_state=42) if len(df) > 1000 else df
-            mi = mutual_info_classif(sample[numeric], sample[target], random_state=42)
-            corrs = list(zip(numeric, [float(m) for m in mi]))
-        except Exception:
-            corrs = [(f, abs(df[f].corr(df[target]))) for f in numeric if not np.isnan(df[f].corr(df[target]))]
-    corrs.sort(key=lambda x: x[1], reverse=True)
-    top = [c[0] for c in corrs[:k]]
-    stats_dict["feature_correlations"] = corrs[:k]
+        # Mutual information, NOT a correlation: stored under its own key so
+        # nothing downstream prints it as |r| (`narrative_eda_linearity`, the
+        # LLM context both read `feature_correlations` as |r|).
+        ranked = _mutual_information_ranking(df, numeric, target)
+        top = [r[0] for r in ranked[:k]]
+        stats_dict["feature_mutual_information"] = [(f, mi) for f, mi, _n in ranked[:k]]
+        if ranked:
+            findings.append(
+                f"Top features by mutual information with {target} (nats; each "
+                f"feature on its complete cases): "
+                + ", ".join(f"{f} {mi:.3f}" for f, mi, _n in ranked[:3]))
 
     if signals.task_type_final == 'regression' and top:
         _norm = normality_check(df[target].dropna().values)
