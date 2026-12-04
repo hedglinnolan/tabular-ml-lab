@@ -17,6 +17,13 @@ restored group shows its own openings, not the latest group's marks. The marks
 are offered to the next group only while the question is the same (target,
 task, data), the same rule `cohorts.completed_runs` applies to banked runs.
 
+The marks record also lists every opening made for them (`opened`), and it is
+saved with a session (`utils.session_manager._PLAIN_KEYS`). Trained models and
+their results are not saved, so a restored session retrains without a single
+test metric: it keeps which models were marked and when the test set was
+opened for them (`restored_openings`), and reading the test set again is a
+further opening for the marked models only.
+
 Every function that touches the session reads it through `_state()`, so the
 decision logic runs headless in tests.
 """
@@ -96,6 +103,54 @@ def carried_marks(trained: Sequence[str]) -> Tuple[List[str], str]:
     return keep, str(rec.get("group") or "")
 
 
+def _recorded_openings() -> List[Dict[str, Any]]:
+    """Every opening the marks record holds for the question as it stands."""
+    rec = _state().get(MARKS_KEY)
+    if not isinstance(rec, dict) or list(rec.get("question") or []) != _question():
+        return []
+    return [e for e in (rec.get("opened") or []) if isinstance(e, dict) and e.get("model")]
+
+
+def restored_openings(model_results: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Openings on record for THIS group whose test numbers are not in the results.
+
+    `MARKS_KEY` is saved with a session (`utils.session_manager._PLAIN_KEYS`),
+    and so is the record of each opening it holds; trained models and their
+    results are not, so a restored session retrains them without any test
+    metric. These are the openings a saved session made that the retrained
+    results no longer show — the page says so instead of calling the test set
+    sealed, and the next opening is logged as a further one. Each entry is
+    {'model', 'group', 'at', 'basis'}, latest first.
+    """
+    group = _group_label()
+    shown = set(opened_models(model_results))
+    out = [e for e in _recorded_openings()
+           if str(e.get("group") or "") == group and e["model"] not in shown]
+    return sorted(out, key=lambda e: str(e.get("at") or ""), reverse=True)
+
+
+def sealed_note(model_results: Dict[str, Dict[str, Any]], n_test: int,
+                label: Callable[[str], str] = lambda m: str(m).upper()) -> str:
+    """What the test set section says before an opening in this run.
+
+    "Still sealed" is only true when no opening is on record for this group; a
+    restored session that had opened it says when, and for which models.
+    """
+    earlier = restored_openings(model_results)
+    if not earlier:
+        return (f"The test set ({n_test:,} rows) is still sealed. Mark the models you will "
+                f"report in the paper. The app writes the marks to the decision log first, "
+                f"then scores those models — and no others — on the test set. Each opening "
+                f"is counted on the lockbox chip at the top of the page.")
+    models = list(dict.fromkeys(e["model"] for e in earlier))
+    when = str(earlier[0].get("at") or "").replace("T", " ")
+    return (f"The test set was opened for {_names(models, label)} in the saved session"
+            f"{f' ({when})' if when else ''}. The models were retrained when the session "
+            f"was restored, so no test number is shown until the test set is opened again "
+            f"for the marked models; the decision log records that as a further opening. "
+            f"Models not marked are never scored on it.")
+
+
 def _names(models: Sequence[str], label: Callable[[str], str]) -> str:
     names = [label(m) for m in models]
     if len(names) <= 1:
@@ -153,7 +208,12 @@ def open_test_set(
         return {"marked": [], "opened": [], "errors": {}}
     group = _group_label()
     stamp = datetime.now().isoformat(timespec="seconds")
-    already = opened_models(model_results)
+    # Opened in this run, plus opened in a saved session this one was restored
+    # from (`restored_openings`): reading the test set again for those is a
+    # further opening, and the record says so.
+    earlier = [e["model"] for e in restored_openings(model_results)]
+    already = list(dict.fromkeys(opened_models(model_results) + earlier))
+    prior_openings = _recorded_openings()
     log(STEP_MARKED,
         f"Before the test set was opened, {_names(marked, label)} "
         f"{'was' if len(marked) == 1 else 'were'} marked for the paper after reviewing "
@@ -163,8 +223,10 @@ def open_test_set(
         {"action_type": "model_marking", "marked_models": list(marked),
          "selection_basis": basis_label, "carried_from": carried_from or None,
          "group": group or None, "previously_opened": list(already), "at": stamp})
+    # The record of every opening travels with the marks, so a saved session
+    # keeps it when the results (and their `test_opened`) are not saved.
     _state()[MARKS_KEY] = {"models": list(marked), "group": group, "question": _question(),
-                           "at": stamp}
+                           "at": stamp, "opened": list(prior_openings)}
 
     from ml.eval import (calculate_classification_metrics, calculate_regression_metrics,
                          regression_scoring_disclosure)
@@ -216,6 +278,12 @@ def open_test_set(
         })
         opened.append(m)
     if opened:
+        rec = _state().get(MARKS_KEY)
+        if isinstance(rec, dict):
+            rec["opened"] = list(rec.get("opened") or []) + [
+                {"model": m, "group": group, "at": stamp, "basis": basis_label}
+                for m in opened]
+            _state()[MARKS_KEY] = rec
         log(STEP_OPENED,
             f"The test set was opened for {_names(opened, label)}"
             + (f" ({group})" if group else "") + "; no other model was scored on it.",

@@ -701,11 +701,7 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
     carried_from = _seed_marks(options)
 
     if not opened:
-        st.markdown(
-            f"The test set ({n_test:,} rows) is still sealed. Mark the models you will report "
-            f"in the paper. The app writes the marks to the decision log first, then scores "
-            f"those models — and no others — on the test set. Each opening is counted on the "
-            f"lockbox chip at the top of the page.")
+        st.markdown(pm.sealed_note(mr, n_test, label=lambda m: model_label(m, task_type)))
     if carried_from:
         st.info(f"🔁 The marks are carried from the **{carried_from}** run. Change them here "
                 f"before opening if this group's results call for it; the log records either way.")

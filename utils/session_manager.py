@@ -150,6 +150,12 @@ _PLAIN_KEYS: Tuple[str, ...] = (
     # final evaluation" about data whose first one had already been opened —
     # the same disclosure `exploratory_used` above is persisted to protect.
     "test_lockbox_retired",
+    # The models marked for the paper and the record of each test-set opening
+    # for them (`utils.paper_marks.MARKS_KEY`). A decision, not a result: the
+    # results that carried the test metrics are not saved, so without this a
+    # restored session forgot which models were marked and that the test set
+    # had been opened for them, and said it was "still sealed".
+    "paper_marks",
 )
 
 # Deferred widget keys -- stored separately because Streamlit requires setting
