@@ -1254,10 +1254,11 @@ def influence_diagnostics(
     lm = LinearRegression().fit(X_arr[:, 1:], y_arr)
     y_pred = lm.predict(X_arr[:, 1:])
     res = y_arr - y_pred
-    mse = np.mean(res ** 2) + 1e-12
     H = X_arr @ np.linalg.solve(X_arr.T @ X_arr, X_arr.T)
     h = np.diag(H)
     k = X_arr.shape[1]
+    # Residual variance on n - k degrees of freedom, as R's cooks.distance(lm).
+    mse = np.sum(res ** 2) / (len(res) - k) + 1e-12
     cook = (res ** 2 / (k * mse)) * (h / (1 - h) ** 2)
 
     stats_dict["max_leverage"] = float(np.max(h))
