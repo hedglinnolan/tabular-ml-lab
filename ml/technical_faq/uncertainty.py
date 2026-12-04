@@ -88,7 +88,7 @@ BCA = Entry(
         data=(
             T(("$i$", "$x_i$", r"$\hat\theta_{(i)}$ (mean without row $i$)"),
               *((i, x, j) for i, (x, j) in enumerate(zip(_X, _JACK), start=1)),
-              caption="The statistic is the mean of x, 4"),
+              caption=r"The statistic is the mean: $\hat\theta = \bar x = 4$"),
             T(("$b$", *(str(b) for b in range(1, 11))), (r"$\hat\theta^{*}_{(b)}$", *_BOOT),
               caption="Ten bootstrap replicates, sorted (the app uses 1,000)", align="l" + "r" * 10),
         ),

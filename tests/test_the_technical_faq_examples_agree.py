@@ -116,6 +116,40 @@ def test_no_text_carries_a_stray_escape(e):
         assert not any(ord(c) < 32 and c != "\n" for c in s), (e.anchor, s[:80])
 
 
+_NOT_MARKDOWN = {"code", "r_code", "latex", "math", "anchor", "group", "kind", "name", "obj",
+                 "package", "method", "r_scripts", "pytests", "title", "surfaces", "references"}
+
+
+def _markdown_strings(obj, field=""):
+    """(field, text) for every string the page renders as Markdown with KaTeX."""
+    import dataclasses
+    if isinstance(obj, str):
+        yield field, obj
+    elif dataclasses.is_dataclass(obj):
+        for f in dataclasses.fields(obj):
+            if f.name not in _NOT_MARKDOWN:
+                yield from _markdown_strings(getattr(obj, f.name), f.name)
+    elif isinstance(obj, (tuple, list)):
+        for x in obj:
+            yield from _markdown_strings(x, field)
+
+
+@pytest.mark.parametrize("e", faq.ENTRIES, ids=lambda e: e.anchor)
+def test_inline_math_is_balanced_and_no_symbol_was_dropped(e):
+    """Every `$...$` opens and closes, none is empty, and no plain-text symbol stands in for math.
+
+    A caption or note that ends in ', <number>' is the shape a dropped inline
+    formula leaves behind ('the mean of x, 4' where '$\\hat\\theta = 4$' was meant).
+    """
+    for field, s in _markdown_strings(e):
+        text = re.sub(r"`[^`]*`", "", s)            # code spans are not math
+        assert len(re.findall(r"(?<!\\)\$", text)) % 2 == 0, (e.anchor, field, s[:80])
+        assert not re.search(r"\$\s*\$", text), (e.anchor, field, s[:80])
+        assert not re.search("[̀-ͯ]", s), (e.anchor, field, "a combining accent: write it as LaTeX")
+        if field in ("caption", "data_note", "note", "summary"):
+            assert not re.search(r",\s*-?\d+(\.\d+)?\s*\.?$", s.strip()), (e.anchor, field, s[-60:])
+
+
 def test_the_hand_calculation_is_steps_and_the_data_are_tables():
     for e in EXAMPLES:
         assert e.example.steps and all(isinstance(s.text, str) for s in e.example.steps), e.anchor
