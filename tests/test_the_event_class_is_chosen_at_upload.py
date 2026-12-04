@@ -184,6 +184,8 @@ def test_upload_asks_and_a_change_resets_like_a_target_change():
     assert '+ (f"|event={data_config.event_class}" if data_config.event_class else "")' in page
     assert "event_class=event_class if task_type_final == 'classification' else None" in page
     assert "'event_class': data_config.event_class" in page
+    # Labels stop naming the old event once its split is reset.
+    assert "st.session_state.pop('target_class_encoding', None)" in page
 
 
 def test_train_and_compare_hands_the_event_to_the_split():

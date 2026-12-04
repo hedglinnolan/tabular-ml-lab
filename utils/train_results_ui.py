@@ -1060,10 +1060,12 @@ def _render_details(mr: Dict[str, Any], task_type: str, basis: up.Basis, data_co
                         from sklearn.metrics import average_precision_score
                         from ml.event_class import recorded_event as _recorded_event
                         _ev = _recorded_event()
+                        # The event on its own line: the half-width column cuts
+                        # a longer one-line title.
                         fig = px.area(x=rec, y=prec, labels=dict(x="Recall", y="Precision"),
-                                      title=(f"Precision–recall curve{f' (event: {_ev})' if _ev else ''}, "
-                                             f"pooled (average precision = "
-                                             f"{average_precision_score(yb, pos):.3f})"))
+                                      title=(f"Precision–recall curve, pooled (average precision = "
+                                             f"{average_precision_score(yb, pos):.3f})"
+                                             + (f"<br><sup>Event: {_ev}</sup>" if _ev else "")))
                         fig.add_shape(type="line", x0=0, x1=1, y0=yb.mean(), y1=yb.mean(),
                                       line=dict(dash="dash", color="gray"))
                         fig.update_layout(template="plotly_white", height=320)

@@ -1572,6 +1572,12 @@ if task_mode == "prediction":
             # Keep feature engineering: page-01 selectors operate on the
             # engineered frame, so a re-selection does not invalidate it.
             reset_downstream_results(clear_feature_engineering=False)
+            # The split's record of which class it encoded as 1, and the F1 name
+            # read from it, describe the split just reset; labels must not keep
+            # naming the old event (`ml.event_class.recorded_event`).
+            from ml.eval import F1_LABEL_KEY as _F1_LABEL_KEY
+            st.session_state.pop('target_class_encoding', None)
+            st.session_state.pop(_F1_LABEL_KEY, None)
             _event_changed = (existing_config is not None
                               and existing_config.target_col == target_col
                               and _prev_event != data_config.event_class)
