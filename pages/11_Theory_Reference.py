@@ -686,16 +686,18 @@ Two complementary diagnostics formalize this:
 from the center of all the data, accounting for correlations between features.
 Think of it as: "if I drew a target at the center of the data cloud, how far
 from the bullseye is this observation?" The further out, the more influence it
-has on the fitted line. Leverage values range from 1/n to 1; a common
-rule of thumb flags observations where hᵢᵢ > 2p/n (where p is the number of
-features) as high-leverage points.
+has on the fitted line. Leverage values range from 1/n to 1 and average k/n,
+where k is the number of fitted coefficients: the features plus the intercept.
+A common rule of thumb flags observations where hᵢᵢ > 2k/n, twice the average,
+as high-leverage points. The EDA page's influence diagnostics use this cut-off,
+with k = features + 1.
 
 High leverage alone does not mean an observation is problematic — it may lie far
 from the center but still fall along the regression surface. The concern is when
 high leverage *combines* with a large residual:
 """)
         st.latex(r"""
-        D_i = \frac{(\hat{\mathbf{y}} - \hat{\mathbf{y}}_{(i)})^\top (\hat{\mathbf{y}} - \hat{\mathbf{y}}_{(i)})}{p \cdot \text{MSE}}
+        D_i = \frac{(\hat{\mathbf{y}} - \hat{\mathbf{y}}_{(i)})^\top (\hat{\mathbf{y}} - \hat{\mathbf{y}}_{(i)})}{k \cdot \text{MSE}}
         """)
         st.markdown("""
 **In plain language:** Cook's distance answers "if I delete this one observation
@@ -703,8 +705,10 @@ and refit the model, how much do *all* the predictions move?" It compares two
 sets of predictions — the ones from the full model and the ones from a model fit
 without observation *i*. Large Cook's distance means removing that single observation
 materially changes the model's behavior for everyone else. A large Dᵢ means removing observation *i* substantially shifts the
-regression surface. Common thresholds: Dᵢ > 1 for clear concern, or
-Dᵢ > 4/n as a more sensitive screening criterion.
+regression surface. Here k is the same count of fitted coefficients (features
+plus intercept), and MSE is the residual sum of squares divided by n − k. This
+matches R's `cooks.distance()`. Common thresholds: Dᵢ > 1 for clear concern, or
+Dᵢ > 4/n as a more sensitive screening criterion. The EDA page counts Dᵢ > 1.
 """)
 
         with st.expander("🧮 Interactive: See how one outlier pulls a regression line"):
