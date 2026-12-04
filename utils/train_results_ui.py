@@ -347,6 +347,23 @@ def _matrix_frames(order: List[Dict[str, Any]], mr: Dict[str, Any], task_type: s
     return pd.DataFrame(text, index=idx), pd.DataFrame(status, index=idx), keys
 
 
+#: The model names in the validity matrix: a column of their own in body text,
+#: not the grid's index, which renders in the header's muted gray.
+MODEL_COLUMN = "Model"
+_MODEL_CELL_STYLE = "color: #0f172a; font-weight: 600; background-color: #ffffff;"
+
+
+def _matrix_styler(text: pd.DataFrame, status: pd.DataFrame):
+    """The matrix as shown: the model name first, then one colored cell per check."""
+    shown = text.copy()
+    shown.insert(0, MODEL_COLUMN, list(text.index))
+    shown.index = range(len(shown))
+    styles = status.map(lambda s: _CELL_STYLE.get(s, ""))
+    styles.insert(0, MODEL_COLUMN, _MODEL_CELL_STYLE)
+    styles.index = shown.index
+    return shown.style.apply(lambda _: styles, axis=None)
+
+
 def _selected_cell(event: Any) -> Optional[Tuple[int, str]]:
     try:
         sel = event.selection if hasattr(event, "selection") else event.get("selection", {})
@@ -430,7 +447,7 @@ def _check_figure(key: str, c: Dict[str, Any], label: str):
                                     mode="markers+lines", marker=dict(color=_ACCENT, size=10),
                                     line=dict(color=_ACCENT, width=1), name="fold score")])
         fig.add_hrect(y0=m - 2 * e, y1=m + 2 * e, fillcolor="rgba(148,163,184,0.25)",
-                      line_width=0, annotation_text="±2 SD from fold size alone",
+                      line_width=0, annotation_text="range expected by chance (±2 SD)",
                       annotation_position="top left")
         fig.update_layout(yaxis_title=p.get("metric", ""), showlegend=False)
     elif key in ("cal_slope", "citl") and "mean_predicted" in p:
@@ -468,14 +485,19 @@ def _render_validity(mr: Dict[str, Any], task_type: str, basis: up.Basis,
         f"per parameter and separation read the training rows the model was fitted on. The "
         f"test set is not used. Select a cell to see its plot.")
     text, status, keys = _matrix_frames(order, mr, task_type)
-    styler = text.style.apply(lambda _: status.map(lambda s: _CELL_STYLE.get(s, "")), axis=None)
-    event = st.dataframe(styler, width="stretch", on_select="rerun",
+    styler = _matrix_styler(text, status)
+    event = st.dataframe(styler, width="stretch", on_select="rerun", hide_index=True,
                          selection_mode="single-cell", key="validity_matrix",
                          height=min(35 * (len(keys) + 1) + 3, 460))
     st.caption("✓ pass  ·  ⚠ warn  ·  – does not apply to this kind of model  ·  "
                "? could not be computed (the cell says why)")
 
     picked = _selected_cell(event)
+    if picked is not None and picked[1] == MODEL_COLUMN and 0 <= picked[0] < len(keys):
+        # A model's name: show its first warning, else its first check.
+        cells = _cells(mr[keys[picked[0]]], task_type)
+        first = next((t for k, t in checks if cells[k]["status"] == mv.WARN), checks[0][1])
+        picked = (picked[0], first)
     if picked is None:
         warn = [(i, t) for i, m in enumerate(keys) for k, t in checks
                 if _cells(mr[m], task_type)[k]["status"] == mv.WARN]
@@ -518,6 +540,12 @@ def _render_validity(mr: Dict[str, Any], task_type: str, basis: up.Basis,
 
 # ── 4. coach summary ─────────────────────────────────────────────────────────
 
+def coach_items(items: Sequence[Tuple[str, str]]) -> List[Tuple[str, str]]:
+    """The coach summary as the page shows it: without the performance line,
+    which the performance section already shows once."""
+    return [(k, t) for k, t in items if k != "best"]
+
+
 def _render_coach(task_type: str, basis: up.Basis, order: List[Dict[str, Any]],
                   best: Sequence[str], matrix: Dict[str, Dict[str, Any]], test_open: bool) -> None:
     from ml.model_coach import compose_coach_summary
@@ -526,7 +554,9 @@ def _render_coach(task_type: str, basis: up.Basis, order: List[Dict[str, Any]],
     items = compose_coach_summary(task_type, basis.label, order, best, matrix,
                                   dict(mv.checks_for(task_type)),
                                   label=lambda m: model_label(m, task_type), test_open=test_open)
-    for kind, text in items:
+    # The performance verdict ("first on unseen rows") is shown once, under
+    # the performance table; the coach does not repeat it (decision D13).
+    for kind, text in coach_items(items):
         render_guidance(text, icon=icons.get(kind, "💡"))
 
     try:

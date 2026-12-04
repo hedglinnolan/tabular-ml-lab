@@ -1830,8 +1830,9 @@ def compose_coach_summary(
     if best and clean:
         best_clean = [m for m in best if m in clean]
         if best_clean:
-            out.append(("tradeoff", "The best performer on unseen rows also has no "
-                                    "validity warnings."))
+            out.append(("tradeoff", f"{names(best_clean)}, first on unseen rows, also "
+                                    f"{'has' if len(best_clean) == 1 else 'have'} no "
+                                    f"validity warnings."))
         else:
             b = best[0]
             warned = [check_labels.get(k, k) for k in warned_checks(matrix.get(b, {}))]

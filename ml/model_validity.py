@@ -410,15 +410,19 @@ def fold_stability(y: Any, pred: Any, fold_id: Any,
     plot = {"fold_scores": scores, "folds": [int(f) + 1 for f in folds],
             "pooled_mean": float(np.mean(draws)), "expected_sd": exp_sd,
             "metric": metric_name}
+    # Said in plain words: "chance" is how much the score moves between random
+    # sets of rows the size of a fold, with the same model's predictions.
+    chance = (f"(chance: the spread between random sets of rows the size of a fold; "
+              f"SD {obs_sd:.3g} across folds against {exp_sd:.3g} by chance)")
     if ratio > STABILITY_MAX_RATIO:
-        return Check(key, WARN, f"{ratio:.1f}× fold-size noise",
-                     f"Fold {metric_name} scores spread {ratio:.1f} times more than fold "
-                     f"size alone explains (SD {obs_sd:.3g} against {exp_sd:.3g}): the score "
-                     f"depends on which rows the model trained on.", ratio, plot)
-    return Check(key, PASS, f"{ratio:.1f}× fold-size noise",
-                 f"Fold {metric_name} scores spread {ratio:.1f} times what fold size alone "
-                 f"explains (SD {obs_sd:.3g} against {exp_sd:.3g}); the check warns above "
-                 f"{STABILITY_MAX_RATIO:g}.", ratio, plot)
+        return Check(key, WARN, f"{ratio:.1f}× chance variation",
+                     f"The {metric_name} varies from fold to fold {ratio:.1f} times as much "
+                     f"as it would by chance {chance}: the score depends on which rows the "
+                     f"model trained on.", ratio, plot)
+    return Check(key, PASS, f"{ratio:.1f}× chance variation",
+                 f"The {metric_name} varies from fold to fold {ratio:.1f} times as much as it "
+                 f"would by chance {chance}; the check warns above "
+                 f"{STABILITY_MAX_RATIO:g} times.", ratio, plot)
 
 
 # ── classification: calibration on unseen rows ─────────────────────────────
