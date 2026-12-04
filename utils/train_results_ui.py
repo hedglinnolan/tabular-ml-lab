@@ -937,7 +937,7 @@ def _render_details(mr: Dict[str, Any], task_type: str, basis: up.Basis, data_co
                 from ml.pipeline import get_pipeline_recipe
                 # The row filter is part of the recipe, and it is not on the
                 # fitted object: without the mode the recipe drops the "rows
-                # filtered to NHANES range" line the export keeps.
+                # filtered" line the export keeps.
                 _recipe_cfg = ((st.session_state.get("preprocessing_config_by_model") or {}).get(name)
                                or st.session_state.get("preprocessing_config") or {})
                 st.markdown("**Preprocessing used**")

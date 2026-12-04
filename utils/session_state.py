@@ -966,6 +966,8 @@ def log_methodology(step: str, action: str, details: Optional[Dict[str, Any]] = 
 _STEP_TO_PAGE = {
     'Upload & Audit': '01_Upload_and_Audit',
     'Data Cleaning': '01_Upload_and_Audit',
+    # A finding recorded at upload that changes no data (`utils/hard_limit_card`).
+    'Data Audit': '01_Upload_and_Audit',
     'EDA': '02_EDA',
     'Feature Engineering': '03_Feature_Engineering',
     'Feature Selection': '04_Feature_Selection',
@@ -987,6 +989,7 @@ _STEP_TO_CATEGORY = {
     'Test Set Opened': 'model_selection',
     'Upload & Audit': 'data_quality',
     'Data Cleaning': 'data_quality',
+    'Data Audit': 'data_quality',
     'EDA': 'methodology',
     'Feature Engineering': 'distribution',
     'Feature Selection': 'methodology',

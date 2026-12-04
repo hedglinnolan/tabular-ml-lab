@@ -228,7 +228,7 @@ if _profile:
 
         _probe_result = st.session_state.get("coach_probe_result")
         _coach_picks, _coach_skips, _coach_headline = select_top_picks(
-            _profile, probe=_probe_result)
+            _profile, probe=_probe_result, door="classic")
 
         if _coach_picks:
             with st.container(border=True):
@@ -851,19 +851,34 @@ else:
                 # "Domain-specific range filtering" — the word the pointer uses
                 # appeared nowhere on the page. The help also said "reference
                 # ranges", the register `ml/physiology_reference.py` disavows.
+                # It gated on the p01-p99 band, which puts about 2% of genuine
+                # values outside by construction; it now uses the hard limits.
                 _pg = st.checkbox(
-                    "Plausibility filtering (domain-specific ranges)",
+                    "Plausibility filtering (hard limits)",
                     value=bool(_cfg(_mk, "plausibility_gating", False)),
                     key=f"preprocess_{_mk}_plausibility_gating",
-                    help="Apply domain-specific plausible ranges (e.g., the NHANES p01–p99 improbability band for biomarkers). Values outside the range are clipped or filtered.",
+                    help=("Checks each recognized column against its hard limits, the "
+                          "values no assay reports or no person on record has measured; "
+                          "Upload & Audit lists each limit, its source, and the rows "
+                          "outside it. Values that are abnormal but possible are kept. "
+                          "Clip sets a value outside its limits to missing, to be imputed "
+                          "like any other blank. Remove drops the rows that hold one; "
+                          "while the held-out test set is sealed, its rows are kept. A "
+                          "column the app does not recognize is not checked. Where "
+                          "Upload & Audit calls a column's unit unclear, only values "
+                          "impossible in every unit it could be in are caught, as "
+                          "on that card. "
+                          "Runs only when Unit harmonization is also on, which "
+                          "converts each recognized column to the unit its limits "
+                          "are written in."),
                 )
                 if _pg:
                     _pm = safe_option_index(["clip", "filter"], _cfg(_mk, "plausibility_mode", "clip"), "clip")
                     st.radio(
-                        "Range filter mode",
+                        "Values outside the hard limits",
                         ["clip", "filter"],
                         index=_pm,
-                        format_func=lambda x: "Clip to NaN (keep rows)" if x == "clip" else "Remove out-of-range rows",
+                        format_func=lambda x: "Set to missing (keep rows)" if x == "clip" else "Remove the rows",
                         key=f"preprocess_{_mk}_plausibility_mode",
                         horizontal=True,
                     )
@@ -871,7 +886,11 @@ else:
                     "Unit harmonization",
                     value=bool(_cfg(_mk, "unit_harmonization", False)),
                     key=f"preprocess_{_mk}_unit_harmonization",
-                    help="Auto-detect and convert mixed units (e.g., mg/dL ↔ mmol/L) before modeling.",
+                    help=("Converts each recognized column from the unit the app reads "
+                          "it in (shown on Upload & Audit's hard-limits card) to the "
+                          "unit its reference values use, e.g. glucose in mmol/L to "
+                          "mg/dL. The whole column is converted, so a column that "
+                          "mixes two units is not fixed by this."),
                 )
 
             # ── 5. 🔬 Advanced: Dimensionality Reduction & Feature Engineering ──
@@ -1020,10 +1039,15 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                 df_base = df
 
             any_unit = any(_get(mk, "unit_harmonization", False) for mk in model_keys)
-            unit_overrides = st.session_state.get("unit_overrides", {})
-            unit_config = build_unit_harmonization_config(df_base, numeric_features, unit_overrides) if any_unit else None
+            # Units come from the same inference the Upload & Audit card shows;
+            # Classic has no control for setting one by hand. A column whose
+            # unit is unclear there is not gated here (`unit_clear`).
+            unit_config = build_unit_harmonization_config(df_base, numeric_features) if any_unit else None
             any_plaus = any_unit and any(_get(mk, "plausibility_gating", False) for mk in model_keys)
-            plausibility_bounds = build_plausibility_bounds(numeric_features, unit_config["conversion_factors"]) if (unit_config and any_plaus) else None
+            plausibility_bounds = build_plausibility_bounds(
+                numeric_features, unit_config["conversion_factors"],
+                unit_clear=unit_config.get("unit_clear"),
+                unit_candidates=unit_config.get("unit_candidates")) if (unit_config and any_plaus) else None
 
             def apply_interpretability_overrides(c: Dict[str, Any], imode: str) -> List[str]:
                 notes = []
@@ -1098,12 +1122,13 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                                  if i in set(filtered_df.index) | set(_restored)]]
                         st.info(
                             f"Plausibility filtering removed rows from the training "
-                            f"data only. {len(_restored):,} held-out row(s) were out "
-                            f"of range and have been kept: the sealed test set is "
-                            f"never trimmed to match a training-side decision. If "
-                            f"those values are genuinely impossible rather than "
-                            f"extreme, that is an eligibility criterion and belongs "
-                            f"before the split, on Upload & Audit."
+                            f"data only. {len(_restored):,} held-out row(s) hold a "
+                            f"value outside its hard limits and have been kept: the "
+                            f"sealed test set is never trimmed to match a "
+                            f"training-side decision. Upload & Audit lists those "
+                            f"rows so they can be checked against the source "
+                            f"records; excluding them is an eligibility criterion "
+                            f"and belongs before the split."
                         )
                 _invalidate_on_row_filter_change(filtered_df.index)
                 st.session_state["filtered_data"] = filtered_df

@@ -32,13 +32,14 @@ BUILT = ROOT / "scripts" / "nhanes_bands.json"
 CYCLES = ["2001-2002", "2003-2004", "2005-2006", "2007-2008", "2009-2010",
           "2011-2012", "2013-2014", "2015-2016", "2017-2018"]
 
-# The impossibility band, as it stood before the improbability band was
-# rebuilt. Rebuilding p01/p99 must not move a floor or a ceiling.
+# The impossibility band, as its sources state it
+# (`tests/test_every_hard_limit_names_its_source.py`). Rebuilding p01/p99 must
+# not move a floor or a ceiling.
 FLOORS_AND_CEILINGS = {
-    "glucose": (10, 2000), "bmi": (8, 200), "hba1c": (2.0, 30.0),
-    "cholesterol": (0.3, 40.0), "triglyceride": (5, 10000),
-    "weight": (0.4, 650), "height": (20, 280), "waist": (20, 350),
-    "bp_sys": (40, 300), "bp_di": (15, 220), "kcal": (100, 30000),
+    "glucose": (10, 1456), "bmi": (8, 200), "hba1c": (3.1, 19.5),
+    "cholesterol": (0.25, 25.9), "triglyceride": (9, 4868),
+    "weight": (2.13, 635), "height": (54.6, 272), "waist": (38.1, 350),
+    "bp_sys": (40, 300), "bp_di": (15, 300), "kcal": (0, 30000),
 }
 
 

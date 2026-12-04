@@ -278,8 +278,10 @@ def plausibility_check(
                 "abnormal. Clinical thresholds are informational only."
             ),
             recommended_action=(
-                "Confirm the inferred units in Upload & Audit (unit overrides), then correct "
-                "or filter the rows that remain implausible."
+                "Check the unit Upload & Audit reads each column in (its hard-limits "
+                "card shows the unit and how sure the app is). If one is wrong, convert "
+                "that column in your file and upload it again; the app cannot set a "
+                "unit by hand. Then correct or filter the rows that remain implausible."
             ),
             manuscript_text=manuscript,
             affected_features=list(out_of_range),

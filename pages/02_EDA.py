@@ -377,7 +377,9 @@ except Exception as e:
         cohort_type_final=cohort_type_final, entity_id_final=entity_id_final,
     )
 
-eda_recommendations = recommend_eda(signals)
+# Classic has no plausibility card; the outlier advice sends a suspected entry
+# error to Upload & Audit and the Preprocess filter instead.
+eda_recommendations = recommend_eda(signals, door="classic")
 
 
 # ============================================================================

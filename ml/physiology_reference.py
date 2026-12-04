@@ -12,7 +12,10 @@ a distribution, it is an entry error, and treating both as the same violation
 set means the advisory drowns the repair. So each variable may also carry
 `floor` / `ceiling` — hard bounds, wider than the improbability band by
 construction, outside which the value is a data-entry artifact rather than a
-rare patient.
+rare patient. Each names its source beside it (`floor_source` /
+`ceiling_source`): the reportable range of the NHANES 2017-2018 assay, a
+measurement on record, a data-capture rule, a definition, or, where no source
+could be read, a convention that says so.
 
 The two tiers get different treatments downstream: outside the improbability
 band is advisory and stays advisory; outside the impossibility band gets a
@@ -41,6 +44,36 @@ from urllib.error import URLError, HTTPError
 from ml.clinical_units import CLINICAL_VARIABLES
 
 
+def _limit(basis: str, source: str, url: str, note: str) -> Dict[str, str]:
+    """The source of one hard limit, kept beside the value it supports."""
+    return {"basis": basis, "source": source, "url": url, "note": note}
+
+
+#: What a hard limit may rest on. `convention` is the honest answer when no
+#: source could be read, and its note says why.
+HARD_LIMIT_BASES = ("instrument", "record", "capture rule", "definition",
+                    "convention")
+
+_NHANES_LAB = "https://wwwn.cdc.gov/nchs/data/nhanes/public/2017/labmethods/"
+_GLU_MANUAL = ("NHANES 2017-2018 Laboratory Procedure Manual, Plasma Fasting "
+               "Glucose (GLU_J; Roche/Hitachi cobas c311), section 9")
+_GLU_URL = _NHANES_LAB + "GLU-J-MET-508.pdf"
+_GHB_MANUAL = ("NHANES 2017-2018 Laboratory Procedure Manual, Glycohemoglobin "
+               "(GHB_J; Tosoh G8), Reporting Format")
+_GHB_URL = _NHANES_LAB + "GHB-J-G8-508.pdf"
+_TCHOL_MANUAL = ("NHANES 2017-2018 Laboratory Procedure Manual, Total "
+                 "Cholesterol (TCHOL_J; Roche/Hitachi Cobas 6000), section 9")
+_TCHOL_URL = _NHANES_LAB + "TCHOL-J-MET-508.pdf"
+_TRIG_MANUAL = ("NHANES 2017-2018 Laboratory Procedure Manual, Triglycerides "
+                "(TRIGLY_J; Roche/Hitachi Cobas 6000), section 9")
+_TRIG_URL = _NHANES_LAB + "TRIGLY-J-MET-508.pdf"
+_BPX_DOC = ("NHANES 2017-2018 Blood Pressure (BPX_J) documentation, "
+            "Data Processing and Editing")
+_BPX_URL = "https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/BPX_J.htm"
+_GWR = "https://www.guinnessworldrecords.com/world-records/"
+_NO_SOURCE = "Convention: no published limit could be read"
+
+
 DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
     "version": "nhanes_2001_2018_weighted_p01_p99_v4",
     "source": ("NHANES 2001–2018 (9 cycles), adults aged 20+, non-pregnant, "
@@ -57,36 +90,136 @@ DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
         #   Copied from scripts/nhanes_bands.json, which
         #   scripts/build_nhanes_bands.py writes with its provenance; a test
         #   holds them equal, so change them by rebuilding, not by hand.
-        # floor/ceiling — the impossibility band: incompatible with a living
-        #   person, or with the instrument that produced the number. Deliberately
-        #   generous: this tier proposes a repair, so a false positive here costs
-        #   more than a missed one, and the improbability band still catches
-        #   the merely improbable.
-        "glucose":      {"unit": "mg/dL", "p01": 77.0, "p99": 254.0, "floor": 10,  "ceiling": 2000,
+        # floor/ceiling — the impossibility band: outside what the assay that
+        #   produced the number can report, or outside any measurement of a
+        #   person on record. Each limit names its source beside it, in
+        #   `floor_source` / `ceiling_source`: a `basis` from HARD_LIMIT_BASES,
+        #   the `source`, its `url` and a one-line `note`. A limit no source
+        #   could be read for says `convention` and why.
+        #   `tests/test_every_hard_limit_names_its_source.py` holds each value
+        #   to its source.
+        "glucose":      {"unit": "mg/dL", "p01": 77.0, "p99": 254.0, "floor": 10, "ceiling": 1456,
+                         "floor_source": _limit(
+                             "convention", _NO_SOURCE, "",
+                             "Above the assay's 2 mg/dL limit of detection (GLU_J manual), so a "
+                             "value entered in mmol/L in a mg/dL column is flagged rather than "
+                             "passing as low glucose."),
+                         "ceiling_source": _limit(
+                             "instrument", _GLU_MANUAL, _GLU_URL,
+                             "Analytic range 2-728 mg/dL; above it a two-fold dilution, the "
+                             "maximum, makes 1456 mg/dL the highest reportable result."),
                          "aliases": ["blood_glucose", "serum_glucose", "plasma_glucose",
                                      "fasting_glucose", "glucose_mgdl", "glu", "lbxglu"]},
         "bmi":          {"unit": "kg/m²", "p01": 18.0, "p99": 50.3, "floor": 8,    "ceiling": 200,
+                         "floor_source": _limit(
+                             "convention", _NO_SOURCE, "",
+                             "BMI is computed from weight and height, so no assay range "
+                             "applies, and no published lower limit for it could be read."),
+                         "ceiling_source": _limit(
+                             "convention", _NO_SOURCE, "",
+                             "BMI is computed from weight and height, and the heaviest people "
+                             "on record are not reported with a measured BMI."),
                          "aliases": ["body_mass_index", "bmxbmi"]},
-        "hba1c":        {"unit": "%",     "p01": 4.5, "p99": 10.0, "floor": 2.0,  "ceiling": 30.0,
+        "hba1c":        {"unit": "%",     "p01": 4.5, "p99": 10.0, "floor": 3.1,  "ceiling": 19.5,
+                         "floor_source": _limit(
+                             "instrument", _GHB_MANUAL, _GHB_URL,
+                             "Linearity limits were 3.1-19.5% as of 1 March 2017; results "
+                             "outside them are reported as < or >, not as values."),
+                         "ceiling_source": _limit(
+                             "instrument", _GHB_MANUAL, _GHB_URL,
+                             "Linearity limits were 3.1-19.5% as of 1 March 2017; results "
+                             "outside them are reported as < or >, not as values."),
                          "aliases": ["a1c", "hemoglobin_a1c", "glycated_hemoglobin",
                                      "hgba1c", "lbxgh"]},
-        "cholesterol":  {"unit": "mmol/L", "p01": 2.95, "p99": 7.99, "floor": 0.3, "ceiling": 40.0,
+        "cholesterol":  {"unit": "mmol/L", "p01": 2.95, "p99": 7.99, "floor": 0.25, "ceiling": 25.9,
+                         "floor_source": _limit(
+                             "instrument", _TCHOL_MANUAL, _TCHOL_URL,
+                             "Clinically reportable range 10-1000 mg/dL; 10 mg/dL is 0.26 "
+                             "mmol/L (divided by 38.67), rounded down."),
+                         "ceiling_source": _limit(
+                             "instrument", _TCHOL_MANUAL, _TCHOL_URL,
+                             "Clinically reportable range 10-1000 mg/dL; 1000 mg/dL is 25.86 "
+                             "mmol/L (divided by 38.67), rounded up."),
                          "aliases": ["total_cholesterol", "chol", "tc", "lbxtc"]},
-        "triglyceride": {"unit": "mg/dL", "p01": 31.0, "p99": 511.0, "floor": 5,  "ceiling": 10000,
+        "triglyceride": {"unit": "mg/dL", "p01": 31.0, "p99": 511.0, "floor": 9,  "ceiling": 4868,
+                         "floor_source": _limit(
+                             "instrument", _TRIG_MANUAL, _TRIG_URL,
+                             "The technical range of the triglyceride assay is 9-885 mg/dL."),
+                         "ceiling_source": _limit(
+                             "instrument", _TRIG_MANUAL, _TRIG_URL,
+                             "Values above 885 mg/dL are diluted 1:5.5 by the analyzer, giving "
+                             "a reportable range to 4868 mg/dL."),
                          "aliases": ["triglycerides", "trig", "tg", "lbxtr"]},
-        "weight":       {"unit": "kg",    "p01": 46.2, "p99": 149.0, "floor": 0.4, "ceiling": 650,
+        "weight":       {"unit": "kg",    "p01": 46.2, "p99": 149.0, "floor": 2.13, "ceiling": 635,
+                         "floor_source": _limit(
+                             "record", "Guinness World Records, Lightest person "
+                                       "(Lucia Xarate, 1889)",
+                             _GWR + "67485-lightest-person",
+                             "Weighed 2.13 kg at age 17, the lightest person Guinness lists."),
+                         "ceiling_source": _limit(
+                             "record", "Guinness World Records, Heaviest man ever "
+                                       "(Jon Brower Minnoch, 1978)",
+                             _GWR + "heaviest-man",
+                             "Estimated by his physician at more than 635 kg, the heaviest "
+                             "person on record."),
                          "aliases": ["body_weight", "wt", "weight_kg", "bmxwt"]},
-        "height":       {"unit": "cm",    "p01": 147.0, "p99": 191.1, "floor": 20, "ceiling": 280,
+        "height":       {"unit": "cm",    "p01": 147.0, "p99": 191.1, "floor": 54.6, "ceiling": 272,
+                         "floor_source": _limit(
+                             "record", "Guinness World Records, Shortest man ever "
+                                       "(Chandra Bahadur Dangi, 2012)",
+                             _GWR + "67521-shortest-man-ever",
+                             "Measured 54.6 cm in 2012, the shortest adult Guinness has "
+                             "verified."),
+                         "ceiling_source": _limit(
+                             "record", "Guinness World Records, Tallest man ever "
+                                       "(Robert Wadlow, 1940)",
+                             _GWR + "tallest-man-ever",
+                             "Measured 272 cm in 1940, the tallest person in medical history."),
                          "aliases": ["standing_height", "ht", "height_cm", "bmxht"]},
-        "waist":        {"unit": "cm",    "p01": 68.7, "p99": 144.7, "floor": 20,  "ceiling": 350,
+        "waist":        {"unit": "cm",    "p01": 68.7, "p99": 144.7, "floor": 38.1, "ceiling": 350,
+                         "floor_source": _limit(
+                             "record", "Guinness World Records, Smallest waist on a living "
+                                       "person (Cathie Jung, 1999)",
+                             _GWR + "smallest-waist-living-person",
+                             "38.1 cm corseted (53.34 cm uncorseted), the smallest waist on "
+                             "record."),
+                         "ceiling_source": _limit(
+                             "convention", _NO_SOURCE, "",
+                             "Guinness no longer publishes a largest-waist record online and "
+                             "no other source could be read."),
                          "aliases": ["waist_circumference", "waist_cm", "bmxwaist"]},
         "bp_sys":       {"unit": "mmHg",  "p01": 92.0, "p99": 180.0, "floor": 40,  "ceiling": 300,
+                         "floor_source": _limit(
+                             "convention", _NO_SOURCE, "",
+                             "NHANES's capture rules bound systolic pressure only from above, "
+                             "and no published floor could be read."),
+                         "ceiling_source": _limit(
+                             "capture rule", _BPX_DOC, _BPX_URL,
+                             "\"Systolic BP and maximum inflation level cannot be greater "
+                             "than 300 mmHg.\""),
                          "aliases": ["systolic", "systolic_bp", "sbp", "bp_systolic",
                                      "bpxsy1"]},
-        "bp_di":        {"unit": "mmHg",  "p01": 43.33, "p99": 99.34, "floor": 15, "ceiling": 220,
+        "bp_di":        {"unit": "mmHg",  "p01": 43.33, "p99": 99.34, "floor": 15, "ceiling": 300,
+                         "floor_source": _limit(
+                             "convention", _NO_SOURCE, "",
+                             "NHANES records a diastolic of 0, which the band build treats as "
+                             "missing, and no published floor above 0 could be read."),
+                         "ceiling_source": _limit(
+                             "capture rule", _BPX_DOC, _BPX_URL,
+                             "\"Systolic blood pressure must be greater than diastolic BP\" and "
+                             "\"Systolic BP ... cannot be greater than 300 mmHg\", so a diastolic "
+                             "reading stays below 300 mmHg."),
                          "aliases": ["diastolic", "diastolic_bp", "dbp", "bp_diastolic",
                                      "bpxdi1"]},
-        "kcal":         {"unit": "kcal",  "p01": 549.0, "p99": 5314.0, "floor": 100, "ceiling": 30000,
+        "kcal":         {"unit": "kcal",  "p01": 549.0, "p99": 5314.0, "floor": 0, "ceiling": 30000,
+                         "floor_source": _limit(
+                             "definition", "Definition: an energy intake cannot be negative", "",
+                             "NHANES 2001-2018 holds day-one recalls of 0 kcal coded reliable, "
+                             "so 0 itself is not flagged."),
+                         "ceiling_source": _limit(
+                             "convention", _NO_SOURCE, "",
+                             "No published maximum for one day's recalled intake could be read; "
+                             "Willett's cutoffs mark implausible habitual intake, not one day."),
                          "aliases": ["energy", "calories", "kilocalories", "energy_kcal",
                                      "dr1tkcal"]},
     },
@@ -330,6 +463,25 @@ def get_impossibility_band(reference: Dict[str, Any],
     if not floor < ceiling:
         return None
     return floor, ceiling, var_data["unit"]
+
+
+def get_hard_limit_sources(reference: Dict[str, Any],
+                           var_key: str) -> Optional[Dict[str, Dict[str, str]]]:
+    """Where the floor and the ceiling come from, or None when not recorded.
+
+    Returns ``{"floor": {...}, "ceiling": {...}}``, each with `basis`, `source`,
+    `url` and `note`, exactly as the bundle holds them beside the values. A
+    reference fetched from `NHANES_REFERENCE_URL` may carry limits without
+    sources; that reads as None, never as a source this module made up.
+    """
+    var_data = reference.get("variables", {}).get(var_key)
+    if not var_data:
+        return None
+    floor_src = var_data.get("floor_source")
+    ceiling_src = var_data.get("ceiling_source")
+    if not isinstance(floor_src, dict) or not isinstance(ceiling_src, dict):
+        return None
+    return {"floor": dict(floor_src), "ceiling": dict(ceiling_src)}
 
 
 def impossibility_contains_improbability(reference: Dict[str, Any],
