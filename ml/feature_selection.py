@@ -255,7 +255,8 @@ STABILITY_SCREEN_NOTE = (
     "A lasso with one fixed penalty is fitted to many random halves of the rows "
     "(100 by default). A feature is kept if the lasso chooses it in at least a "
     "set share of the halves (60% by default). The screen does not control false "
-    "selections, so a feature unrelated to the outcome can pass."
+    "selections, so a feature unrelated to the outcome can pass. In simulations "
+    "it often let such features through (Theory Reference, Selection Methods)."
 )
 
 

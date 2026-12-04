@@ -1975,48 +1975,53 @@ set — which is why the **Feature Selection** page still offers it, but no long
 ticks it for you. (PROBAST: Wolff et al., *Ann Intern Med* 2019; Harrell,
 *Regression Modeling Strategies*, 2nd ed.)
 """)
-        section("Stability Selection (Bootstrap Method)")
+        section("Stability-Selection Screen (Selection Frequency)")
         st.markdown(f"""
-Stability selection addresses a fundamental question: *how confident should we be
-that a feature's selection isn't an accident of this particular sample?*
-{cite("Meinshausen & Bühlmann, 2010")}
+Stability selection asks a fair question: *would the lasso pick this feature again
+in a different sample?* {cite("Meinshausen & Bühlmann, 2010")}
 
-The algorithm is elegantly simple:
+The app answers it with a **selection-frequency screen**:
 
-1. Repeatedly draw random subsamples (typically 50% of the data, 100 times).
-2. Run LASSO on each subsample.
-3. For each feature, compute the **selection probability** — the fraction of
-   subsamples in which it was selected (had a non-zero coefficient).
-4. Keep features whose selection probability exceeds a threshold (default: 60%).
-
-A feature selected in 90 out of 100 subsamples is almost certainly carrying real
-signal. A feature selected in 15 out of 100 may have been an artifact of
-a particular data split.
+1. Draw a random half of the rows, 100 times (you can change the number).
+2. Fit a lasso to each half, with one fixed penalty. For a categorical outcome the
+   fit is an L1-penalized logistic regression; with three or more classes, a
+   feature counts as chosen if any class uses it.
+3. For each feature, count the share of halves in which the lasso chose it.
+4. Keep the features chosen in at least 60% of the halves (you can change this).
 """, unsafe_allow_html=True)
         st.latex(r"""
         \hat{\Pi}_j = \frac{1}{B} \sum_{b=1}^{B} \mathbf{1}\left[|\hat{\beta}_j^{(b)}| > 0\right]
         """)
         st.markdown("""
-Here *Π̂_j* is the selection probability for feature *j*, *B* is the number of
-bootstrap subsamples, and *β̂_j^(b)* is the LASSO coefficient for feature *j*
-in subsample *b*. The indicator function counts how many times LASSO selected
-this feature across all subsamples.
+Here *Π̂_j* is the share for feature *j*, *B* is the number of random halves, and
+*β̂_j^(b)* is the lasso coefficient for feature *j* in half *b*.
 
-Stability selection provides *error control guarantees*: the expected number of
-falsely selected features is bounded, regardless of the distribution of the data
-or the number of features. This makes it particularly valuable in high-dimensional
-settings where other methods may be unreliable.
+**What the screen does not do.** Meinshausen and Bühlmann's stability selection
+tunes the penalty in each half and sets the threshold so that the expected number
+of false selections stays below a bound. The app's screen does neither. Its penalty
+is fixed and its 60% threshold is a convention, so it does not control false
+selections. A feature unrelated to the outcome can pass it, and often does.
 
-**Tradeoff:** Stability selection is computationally expensive (B × LASSO fits) and
-can be conservative — it tends to select fewer features than other methods, favoring
-precision over recall.
+**How often.** We simulated data sets with 100 or 400 rows and 10 or 50 features,
+three of them related to the outcome. For a numeric outcome with a standard
+deviation near 1, every unrelated feature passed the 60% threshold. For a
+two-class or three-class outcome, 28% to 100% of the unrelated features passed,
+depending on the number of rows and features. At least one unrelated feature
+passed in every simulated data set. For a numeric
+outcome the result also depends on the outcome's units: the same data recorded in
+units ten times smaller let far fewer unrelated features through.
+
+**How to read it.** A feature chosen in few halves is fragile: the lasso picks it in
+some samples and not in others. A feature chosen in most halves is not thereby shown
+to be related to the outcome. Read the shares as a check on how stable the lasso is
+on your data, not as a test.
 """)
         section("Consensus Approach")
         st.markdown("""
 Because each selection method has different blind spots, the app runs multiple
 methods and reports the **consensus** — features selected across methods. A feature
 that survives LASSO's geometric sparsity, RFE's greedy importance ranking,
-univariate statistical testing, *and* stability selection's bootstrap resampling
+univariate statistical testing, *and* the stability-selection screen's random halves
 has passed four fundamentally different filters. This provides much stronger
 evidence of genuine signal than any single method alone.
 

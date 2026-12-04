@@ -19,6 +19,7 @@ from utils.storyline import render_breadcrumb, render_page_navigation
 from utils.theme import inject_custom_css, render_guidance, render_reviewer_concern, render_step_indicator, render_sidebar_workflow
 from utils.table_export import table
 from data_processor import get_numeric_columns
+from ml.feature_selection import STABILITY_SCREEN_NOTE
 
 init_session_state()
 
@@ -78,7 +79,9 @@ invalidates the p-values of the model you fit on the survivors. Stepwise selecti
 objection — unstable variable sets, biased coefficients, and confidence intervals with wrong
 coverage. The preferred routes are pre-specifying predictors on clinical grounds, or a penalized
 fit (LASSO, ridge, elastic net) that shrinks rather than testing and dropping — and LASSO is
-itself unstable in small samples, which is what Stability Selection is here to show you.
+itself unstable in small samples, which is what the stability-selection screen is here to show you.
+That screen counts how often a lasso picks each feature across random halves of your rows. It
+does not control false selections, so a feature unrelated to the outcome can pass it.
 (PROBAST: Wolff et al., *Ann Intern Med* 2019. Harrell, *Regression Modeling Strategies*, 2nd ed.)
 
 Nothing here is taken away by that: these methods are the right tool for high-dimensional
@@ -267,15 +270,17 @@ with col2:
         "high-dimensional discovery, where the survivors are hypotheses rather than a predictor set — "
         "so tick it if that is what you are doing (Wolff et al., *Ann Intern Med* 2019)."
     )
-    run_stability = st.checkbox("Stability Selection", value=False,
-                                help="Runs LASSO on many random subsamples. Features selected consistently are most robust. Slower but very reliable.")
+    run_stability = st.checkbox("Stability Selection (frequency screen)", value=False,
+                                help=STABILITY_SCREEN_NOTE)
 
 # Advanced settings
 with st.expander("⚙️ Advanced Settings", expanded=False):
     cv_folds = st.slider("Cross-validation folds", 3, 10, 5, key="fs_cv_folds")
     fdr_alpha = st.number_input("FDR significance level (α)", 0.01, 0.20, 0.05, 0.01, key="fs_alpha")
-    stability_threshold = st.slider("Stability selection threshold", 0.3, 0.9, 0.6, 0.05, key="fs_stability_thresh")
-    n_stability_bootstrap = st.slider("Stability bootstrap resamples", 50, 200, 100, key="fs_n_bootstrap")
+    stability_threshold = st.slider("Stability screen: share of random halves a feature must be chosen in",
+                                    0.3, 0.9, 0.6, 0.05, key="fs_stability_thresh")
+    n_stability_bootstrap = st.slider("Stability screen: number of random halves", 50, 200, 100,
+                                      key="fs_n_bootstrap")
     random_seed = st.session_state.get("random_seed", 42)
 
 # ============================================================================
@@ -380,7 +385,7 @@ if st.button("🔍 Run Feature Selection", type="primary"):
                 st.warning(f"⚠️ Univariate screening could not run: {_explain_method_failure(e)}")
 
         elif method == "stability":
-            status.text(f"Running stability selection ({n_stability_bootstrap} bootstraps × {n_features} features)...")
+            status.text(f"Running the stability-selection screen ({n_stability_bootstrap} random halves × {n_features} features)...")
             try:
                 result = stability_selection(
                     X, y, numeric_features, task_type,
@@ -565,12 +570,12 @@ if results:
                     import plotly.express as px
                     probs = result.details["selection_probabilities"]
                     prob_df = pd.DataFrame([
-                        {"Feature": f, "Selection Probability": p}
+                        {"Feature": f, "Share of random halves": p}
                         for f, p in sorted(probs.items(), key=lambda x: -x[1])
                     ])
                     fig = px.bar(
-                        prob_df, x="Feature", y="Selection Probability",
-                        title="Stability Selection Probabilities",
+                        prob_df, x="Feature", y="Share of random halves",
+                        title="How often the lasso chose each feature",
                     )
                     fig.add_hline(
                         y=stability_threshold, line_dash="dash", line_color="red",
@@ -580,6 +585,7 @@ if results:
                     st.plotly_chart(fig)
                 except Exception:
                     pass
+                st.caption(STABILITY_SCREEN_NOTE)
 
     # Consensus features
     st.header("Consensus Features")

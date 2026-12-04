@@ -444,11 +444,28 @@ def _feature_selection_method_label(method: str) -> str:
         'univariate': 'univariate screening',
         'f_regression': 'univariate screening',
         'mutual_info': 'mutual information screening',
-        'stability': 'stability selection',
-        'stability_selection': 'stability selection',
+        'stability': 'a stability-selection screen',
+        'stability_selection': 'a stability-selection screen',
     }
     key = str(method or '').strip().lower()
     return labels.get(key, str(method or '').strip())
+
+
+# What the app's stability-selection screen is, for a Methods section that
+# names it (ml/feature_selection.py `stability_selection`). It is not
+# Meinshausen & Bühlmann's error-controlled stability selection.
+STABILITY_SCREEN_METHODS_SENTENCE = (
+    " The stability-selection screen fitted a lasso (an L1-penalized logistic "
+    "regression for a categorical outcome) with one fixed penalty to random halves "
+    "of the training rows, and kept the features the fit chose in at least a set "
+    "share of the halves; it does not control the number of false selections, so "
+    "features unrelated to the outcome can pass it."
+)
+
+
+def _names_stability_screen(methods) -> bool:
+    return any(str(m or '').strip().lower() in ('stability', 'stability_selection')
+               for m in (methods or []))
 
 
 def _consensus_threshold_clause(
@@ -885,7 +902,8 @@ def generate_methods_section(
     # Priority: use the LAST "Feature Selection Applied" entry (consensus or manual
     # override), supplemented by the analysis run details from "Feature Selection".
     feature_selection_logged = False
-    
+    fs_methods_named: List[str] = []
+
     # 1. Check what was actually applied (may be consensus or manual override)
     applied_entries = logged_steps.get('Feature Selection Applied', [])
     analysis_entries = logged_steps.get('Feature Selection', [])
@@ -914,6 +932,7 @@ def generate_methods_section(
                          if analysis_methods_completed is not None
                          else analysis_methods)
         methods_str = _oxford_join(_feature_selection_method_label(method_name) for method_name in methods_named)
+        fs_methods_named = list(methods_named or [])
 
         if method == 'manual' and n_selected is not None:
             # Manual override — report it as such
@@ -1000,6 +1019,7 @@ def generate_methods_section(
             n_after = details.get('n_features_after')
             methods = details.get('methods', [])
             methods_str = _oxford_join(_feature_selection_method_label(method_name) for method_name in methods)
+            fs_methods_named = list(methods or [])
             if n_before and n_after:
                 if n_before == n_after:
                     if methods_str:
@@ -1019,6 +1039,10 @@ def generate_methods_section(
                 feature_selection_logged = True
                 break
     
+    # A Methods section that names the stability-selection screen says what it is.
+    if feature_selection_logged and _names_stability_screen(fs_methods_named):
+        sections.append(STABILITY_SCREEN_METHODS_SENTENCE)
+
     # Only fall back to parameter if no log entries exist
     if not feature_selection_logged and feature_selection_method:
         sections.append(f" Feature selection was performed using {feature_selection_method}.")
