@@ -831,7 +831,9 @@ else:
                     _out_help = {
                         "none": "No outlier treatment. Appropriate for tree models or when outliers are real data points.",
                         "percentile": "Clips values outside specified percentiles (e.g., 1st–99th). Simple and effective.",
-                        "mad": "Median Absolute Deviation. Flags values beyond k × MAD from the median. More robust than z-score.",
+                        "mad": ("Caps each value farther than k × 1.4826 × MAD from the median at that bound "
+                                "(1.4826 × MAD estimates the SD for normal data). No row is removed. "
+                                "More robust than a z-score rule."),
                     }
                     _v = _cfg(_mk, "numeric_outlier_treatment", "none")
                     _idx = safe_option_index(_out_options, _v, "none")
@@ -840,14 +842,14 @@ else:
                         _out_options,
                         index=_idx,
                         key=f"preprocess_{_mk}_numeric_outlier_treatment",
-                        format_func=lambda x: {"none": "None", "percentile": "Percentile clipping", "mad": "MAD-based removal"}[x],
+                        format_func=lambda x: {"none": "None", "percentile": "Percentile clipping", "mad": "MAD-based capping"}[x],
                     )
                     st.caption(f"ℹ️ {_out_help.get(_ot, '')}")
                     if _ot == "percentile":
                         st.number_input("Lower percentile", 0.0, 0.1, 0.01, key=f"preprocess_{_mk}_outlier_lower_q")
                         st.number_input("Upper percentile", 0.9, 1.0, 0.99, key=f"preprocess_{_mk}_outlier_upper_q")
                     elif _ot == "mad":
-                        st.number_input("MAD threshold (k)", 2.0, 6.0, 3.5, key=f"preprocess_{_mk}_outlier_mad_threshold", help="Values beyond k × MAD from the median are treated as outliers. 3.5 is a common default.")
+                        st.number_input("MAD threshold (k)", 2.0, 6.0, 3.5, key=f"preprocess_{_mk}_outlier_mad_threshold", help="Values farther than k × 1.4826 × MAD from the median are capped at that bound. 3.5 is a common default.")
                 else:
                     _ot = "none"
             with _c_out2:
@@ -1379,7 +1381,7 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
             _outlier = _first_cfg.get("numeric_outlier_treatment", "none")
             _outlier_label = {"none": "no explicit outlier treatment",
                               "percentile": "percentile-based winsorization",
-                              "mad": "MAD-based outlier clipping"}.get(_outlier, _outlier)
+                              "mad": "MAD-based capping"}.get(_outlier, _outlier)
             _transform = _first_cfg.get("numeric_power_transform", "none")
             if _first_cfg.get("numeric_log_transform"):
                 _transform = "log1p"
