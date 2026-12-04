@@ -170,7 +170,9 @@ class TestEveryExportSurfaceStatesIt:
         import inspect
         import ml.latex_report as lr
         src = inspect.getsource(lr)
-        i = src.index('Sample size of')
+        # The sentence is `ml.sample_size_claim`'s now, gated as the markdown
+        # report gates it; the restriction rides in with `cohort_column`.
+        i = src.index('_size_claim(')
         window = src[max(0, i - 700):i + 400]
         assert "cohort_column" in window, (
             "a restricted sample must not be listed as a plain strength")

@@ -1283,22 +1283,29 @@ def generate_latex_report(
     
         # Auto-fill methodological strengths from what we know
         strength_items = []
-        if analysis_n > 0:
+        # `AUDIT-022`, as the markdown report applies it: the sample size is a
+        # Strength only when the data-sufficiency check rated it favorably;
+        # otherwise the same sentence goes under Limitations. The export page
+        # computes the claim once and carries it in the manuscript context, so
+        # both documents say the same thing. Without it no sufficiency verdict
+        # is known here, and a count with no verdict is not a strength.
+        size_claim = (manuscript_context or {}).get('sample_size_claim')
+        if size_claim is None and analysis_n > 0:
             from utils.workflow_provenance import get_provenance as _gp
             try:
                 _up = getattr(_gp(), "upload", None)
             except Exception:
                 _up = None
-            # The cohort with its partition (owner decision, Dec 2026), and —
-            # listing a restricted sample as a plain strength invites the reader
-            # to treat it as the study's size — the group it is a sample of.
-            from ml.sample_size_claim import cohort_population as _cohort_population
-            strength_items.append(
-                "Sample size of " + _cohort_population(
-                    analysis_n,
-                    getattr(_up, "cohort_column", "") if _up is not None else "",
-                    getattr(_up, "cohort_value", "") if _up is not None else "",
-                    train_n=n_train, val_n=n_val, test_n=n_test))
+            from ml.sample_size_claim import sample_size_claim as _size_claim
+            _c = _size_claim(
+                analysis_n,
+                cohort_column=getattr(_up, "cohort_column", "") if _up is not None else "",
+                cohort_value=getattr(_up, "cohort_value", "") if _up is not None else "",
+                train_n=n_train, val_n=n_val, test_n=n_test)
+            size_claim = ({'text': _c.text, 'is_strength': _c.is_strength}
+                          if _c is not None else None)
+        if size_claim and size_claim.get('is_strength'):
+            strength_items.append(_escape_latex(size_claim['text']))
         if bootstrap_results:
             strength_items.append("Bootstrap confidence intervals for uncertainty quantification")
         if explainability_summary:
@@ -1324,6 +1331,12 @@ def generate_latex_report(
 
 \paragraph{Limitations}
 """)
+        if size_claim and not size_claim.get('is_strength'):
+            # Corrected, not deleted: the count stays in the document.
+            sections.append(r"\begin{itemize}")
+            sections.append(f"\\item {_escape_latex(size_claim['text'])}")
+            sections.append(r"\end{itemize}")
+            sections.append("")
         sections.append(_escape_latex(limitations))
     
         sections.append(r"""

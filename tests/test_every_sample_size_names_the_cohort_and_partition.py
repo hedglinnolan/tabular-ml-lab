@@ -55,8 +55,9 @@ def test_a_restricted_cohort_names_its_group_before_the_partition():
 
 def test_the_report_passes_the_split_to_the_strengths_sentence():
     src = (ROOT / "pages" / "10_Report_Export.py").read_text(encoding="utf-8")
-    block = src[src.index("_claim = _size_claim("):]
-    block = block[:block.index("if _claim is not None and _claim.is_strength")]
+    block = src[src.index("def _export_sample_size_claim("):]
+    block = block[block.index("claim = _size_claim("):]
+    block = block[:block.index("if claim is None")]
     for kw in ("train_n=", "val_n=", "test_n="):
         assert kw in block, kw
 
@@ -126,6 +127,101 @@ def test_the_latex_results_and_strengths_state_the_cohort_and_partition():
     assert f"The analysis included {PHRASE_950}." in latex
     assert f"Sample size of {PHRASE_950}" in latex
     assert "participants were included in the analysis" not in latex
+
+
+def _section(latex, start, end):
+    i = latex.index(start)
+    return latex[i:latex.index(end, i)]
+
+
+def test_latex_lists_the_sample_size_as_a_strength_only_when_the_check_rated_it():
+    claim = sample_size_claim(950, sufficiency="adequate", train_n=700, val_n=150, test_n=100)
+    ctx = {"population_counts": {"upload_total": 1000, "analysis_total": 950},
+           "sample_size_claim": {"text": claim.text, "is_strength": claim.is_strength}}
+    latex = _latex(manuscript_context=ctx)
+    strengths = _section(latex, r"\paragraph{Strengths}", r"\paragraph{Limitations}")
+    limitations = _section(latex, r"\paragraph{Limitations}", r"\subsection{Conclusion}")
+    assert f"Sample size of {PHRASE_950}" in strengths
+    assert "Sample size of" not in limitations
+
+
+def test_latex_moves_an_unfavorable_sample_size_to_limitations_as_the_report_does():
+    claim = sample_size_claim(950, sufficiency="critical", train_n=700, val_n=150, test_n=100)
+    ctx = {"population_counts": {"upload_total": 1000, "analysis_total": 950},
+           "sample_size_claim": {"text": claim.text, "is_strength": claim.is_strength}}
+    latex = _latex(manuscript_context=ctx)
+    strengths = _section(latex, r"\paragraph{Strengths}", r"\paragraph{Limitations}")
+    limitations = _section(latex, r"\paragraph{Limitations}", r"\subsection{Conclusion}")
+    assert "Sample size of" not in strengths
+    assert f"Sample size of {PHRASE_950}" in limitations
+    assert "not claimed as a methodological strength" in limitations
+
+
+def test_latex_without_a_sufficiency_verdict_makes_no_strength_claim():
+    latex = _latex()   # no claim in the context: no check is known to have run
+    strengths = _section(latex, r"\paragraph{Strengths}", r"\paragraph{Limitations}")
+    limitations = _section(latex, r"\paragraph{Limitations}", r"\subsection{Conclusion}")
+    assert "Sample size of" not in strengths
+    assert "No sample-size criterion was evaluated" in limitations
+
+
+def test_both_exports_read_one_claim_from_the_manuscript_context():
+    src = (ROOT / "pages" / "10_Report_Export.py").read_text(encoding="utf-8")
+    ctx_fn = src[src.index("def _build_manuscript_context("):]
+    ctx_fn = ctx_fn[:ctx_fn.index("\ndef ")]
+    assert "'sample_size_claim': _export_sample_size_claim(" in ctx_fn
+    assert "_claim_d = manuscript_context.get('sample_size_claim')" in src
+    assert "manuscript_context=_cached_bundle['manuscript_context']" in src
+
+
+def test_the_ai_context_states_the_cohort_and_labels_the_rows_of_the_result():
+    from utils.llm_ui import build_llm_context
+    ctx = build_llm_context("residuals", "r=0.1", sample_size=100,
+                            cohort_phrase=PHRASE_950)
+    assert f"Study sample size: {PHRASE_950}." in ctx
+    assert "Rows behind this result: 100" in ctx
+    assert "n=100" not in ctx
+
+
+def test_the_session_context_sends_the_cohort_not_the_working_table_rows(monkeypatch):
+    import streamlit as st
+    from types import SimpleNamespace
+    import utils.workflow_provenance as wp
+    from utils import llm_ui
+
+    monkeypatch.setattr(wp, "get_provenance",
+                        lambda: SimpleNamespace(split=SimpleNamespace(
+                            train_n=700, val_n=150, test_n=100)))
+    st.session_state["working_df"] = pd.DataFrame({"x": range(5000)})
+    try:
+        ctx = llm_ui.gather_session_context()
+    finally:
+        del st.session_state["working_df"]
+    assert ctx.get("cohort_phrase") == PHRASE_950
+    assert "sample_size" not in ctx, "the working table's row count is not the sample size"
+
+
+def test_before_the_split_the_session_context_states_the_sealed_partition(monkeypatch):
+    import numpy as np
+    import streamlit as st
+    from types import SimpleNamespace
+    import utils.workflow_provenance as wp
+    import utils.session_state as ss
+    import utils.test_lockbox as lb
+    from utils import llm_ui
+
+    df = pd.DataFrame({"y": np.r_[np.arange(950.0), [np.nan] * 50], "x": 1.0})
+    monkeypatch.setattr(wp, "get_provenance", lambda: SimpleNamespace(split=None))
+    monkeypatch.setattr(ss, "get_data", lambda: df)
+    monkeypatch.setattr(lb, "train_row_mask",
+                        lambda idx: pd.Series(np.arange(len(idx)) >= 100, index=idx))
+    st.session_state["data_config"] = SimpleNamespace(target_col="y")
+    try:
+        phrase = llm_ui.session_cohort_phrase()
+    finally:
+        del st.session_state["data_config"]
+    assert phrase == ("950 observations with a recorded outcome in the analysis cohort: "
+                      "850 training and validation combined and 100 test")
 
 
 def test_the_fallback_methods_text_states_the_cohort_and_partition():

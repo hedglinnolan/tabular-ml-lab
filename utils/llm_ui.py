@@ -257,6 +257,55 @@ def _build_system_prompt(plot_type: str) -> str:
 # Session context gatherer
 # ============================================================================
 
+def session_cohort_phrase() -> str:
+    """The analysis cohort and its partition for this session, or "".
+
+    Through `ml.sample_size_claim`, as every stated sample size. A recorded
+    split is the cohort, as the report and the manuscript count it. Before the
+    split, the cohort is the rows with a recorded outcome and the partition is
+    the sealed test rows against the rest, as the EDA page states it.
+    """
+    import streamlit as st
+    import pandas as pd
+    from ml.sample_size_claim import cohort_partition_phrase, split_cohort_phrase
+
+    try:
+        from utils.workflow_provenance import get_provenance
+        split = get_provenance().split
+    except Exception:
+        split = None
+    if split is not None:
+        phrase = split_cohort_phrase(getattr(split, "train_n", None),
+                                     getattr(split, "val_n", None),
+                                     getattr(split, "test_n", None))
+        if phrase:
+            return phrase
+
+    try:
+        from utils.session_state import get_data
+        df = get_data()
+    except Exception:
+        df = None
+    if df is None or not hasattr(df, "index") or len(df) == 0:
+        return ""
+    data_config = st.session_state.get("data_config")
+    target = getattr(data_config, "target_col", None)
+    if target and target in df.columns:
+        cohort_mask = df[target].notna()
+    else:
+        cohort_mask = pd.Series(True, index=df.index)
+    cohort_n = int(cohort_mask.sum())
+    if cohort_n == 0:
+        return ""
+    try:
+        from utils.test_lockbox import train_row_mask
+        test_n = int((cohort_mask & ~train_row_mask(df.index)).sum())
+    except Exception:
+        test_n = 0
+    return cohort_partition_phrase(cohort_n, test_n=test_n,
+                                   with_outcome=cohort_n < len(df))
+
+
 def gather_session_context() -> Dict[str, Any]:
     """Pull all available analysis context from Streamlit session state.
 
@@ -281,10 +330,12 @@ def gather_session_context() -> Dict[str, Any]:
         if hasattr(data_config, "feature_cols") and data_config.feature_cols:
             ctx["feature_names"] = list(data_config.feature_cols)
 
-    # Sample size from working dataframe
-    df = st.session_state.get("working_df")
-    if df is not None and hasattr(df, "__len__"):
-        ctx["sample_size"] = len(df)
+    # The study's sample size: the analysis cohort and its partition (owner
+    # decision, Dec 2026). This sent `len(working_df)` as "n", so an
+    # interpretation could quote the uploaded row count as the sample size.
+    cohort = session_cohort_phrase()
+    if cohort:
+        ctx["cohort_phrase"] = cohort
 
     # Accumulated EDA findings
     eda_results = st.session_state.get("eda_results", {})
@@ -447,12 +498,17 @@ def build_llm_context(
     eda_insights: Optional[List[str]] = None,
     preprocessing_config: Optional[Dict[str, Any]] = None,
     model_family: Optional[str] = None,
+    cohort_phrase: Optional[str] = None,
 ) -> str:
     """Build structured context for LLM interpretation.
 
     Separates FOCAL context (the specific result to interpret) from BACKGROUND
     context (project state that helps the LLM be specific). The LLM should
     interpret the focal result, using background to ground its advice.
+
+    `cohort_phrase` is the study's sample size: the analysis cohort and its
+    partition (`session_cohort_phrase`). `sample_size` is only the number of
+    rows behind this one result, and is labelled as such.
     """
     parts = []
 
@@ -485,12 +541,19 @@ def build_llm_context(
     if task_type:
         context_bits.append(f"Task: {task_type}")
     if sample_size is not None:
-        context_bits.append(f"n={sample_size:,}")
+        context_bits.append(f"Rows behind this result: {sample_size:,}")
     domain = data_domain_hint or (_infer_domain_hint(feature_names) if feature_names else "")
     if domain:
         context_bits.append(f"Domain: {domain}")
     if context_bits:
         bg_parts.append(" | ".join(context_bits))
+    if cohort_phrase:
+        # The one sample size the study has. A bare "n=" here was the row
+        # count of the working table, and an interpretation would repeat it.
+        bg_parts.append(
+            f"Study sample size: {cohort_phrase}. If you state the study's "
+            f"sample size, quote this exactly, with its partition; the rows "
+            f"behind this result are not the sample size.")
 
     # Dataset profile
     if dataset_profile:
