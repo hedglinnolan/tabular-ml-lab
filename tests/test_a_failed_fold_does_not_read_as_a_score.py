@@ -117,7 +117,7 @@ def test_the_clean_path_numbers_are_bit_for_bit_what_they_were():
                                    task_type='regression')
     expected = -cross_val_score(LinearRegression(), X, y,
                                 cv=KFold(n_splits=5, shuffle=True, random_state=42),
-                                scoring='neg_mean_squared_error')
+                                scoring='neg_root_mean_squared_error')
     assert res['scores'].tolist() == expected.tolist()
     assert res['mean'] == float(np.mean(expected))
     # The spread is the sample SD of the folds, as R's sd() is.
@@ -286,7 +286,7 @@ def test_train_and_compare_does_not_hand_a_nan_to_the_results_table():
                       "# Boxplot of CV scores")
     assert "fold_failures" in block, "the table cannot tell a dead fold from a score"
     assert "'Folds Scored'" in block, "no denominator column"
-    assert "'Mean Score': '—' if _failed" in block, (
+    assert "f'Mean CV {_cv_metric}': '—' if _failed" in block, (
         "the mean is still printed unguarded, so a NaN still reads as a score")
 
 

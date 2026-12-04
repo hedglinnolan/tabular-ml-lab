@@ -1703,7 +1703,18 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         # footnote below states what is missing and why
         # (`ml.eval.cv_fold_disclosure`).
         from ml.eval import describe_fold_failures as _describe_fold_failures
-        report_lines.append("| Model | Mean Score | Std Dev | Folds Scored |")
+        # The metric the folds were scored on; a session saved before CV
+        # recorded it says so rather than guess.
+        _cv_metric, _cv_definition = "score (metric not recorded)", None
+        for _r in model_results.values():
+            if (_r.get('cv_results') or {}).get('metric'):
+                _cv_metric = _r['cv_results']['metric']
+                _cv_definition = _r['cv_results'].get('metric_definition')
+                break
+        if _cv_definition:
+            report_lines.append(f"Mean CV {_cv_metric} is {_cv_definition}.")
+            report_lines.append("")
+        report_lines.append(f"| Model | Mean CV {_cv_metric} | SD across folds | Folds Scored |")
         report_lines.append("|-------|------------|---------|--------------|")
         _cv_incomplete = []
         for name, results in model_results.items():
