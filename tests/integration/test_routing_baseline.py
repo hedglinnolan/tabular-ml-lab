@@ -88,17 +88,40 @@ LEAKY_BASELINE = ROOT / "docs" / "turbotab" / "data" / "routing-baseline-leaky.j
 #
 # This file's stamp is a plain commit again: the tree was verified clean with
 # `git status --porcelain`, so `L67`'s `+wt` convention applies and is not needed.
-ADJUDICATED = ROOT / "docs" / "turbotab" / "data" / "routing-baseline-l68.json"
+#
+# **`plausibility-preset`: Classic asks how strict the plausibility band is.**
+# `pages/02_EDA.py` gained the preset control `plausibility_preset_choice`
+# ("Flag a column when its share of values outside the band is above"), an
+# owner decision. It renders on messy-clinic and longitudinal, the two datasets
+# with a column the band reads, and settles no inventory key, so it scores as
+# irrelevant: +1 `questions_asked` and +1 `irrelevant_questions` on each,
+# nothing removed, nothing re-keyed, `required_decisions` and `coverage`
+# unmoved. Measured at `a663b7bf`, ruled by the owner, and recorded in
+# `VALUE_CHECK_ADJUDICATION.md` §"Classic asks how strict the plausibility band is".
+#
+# **`event-class`: Classic asks which class is the event.** Upload & Audit asks
+# "Which class is the event?" beside the target of a two-class outcome
+# (`event_class_choice__<target>`), and all four datasets have one: +1 and +1
+# again on every dataset. The question settles `repair::positive_class__<target>`,
+# but `_map_to_requirement` credits only the target selectbox and repair
+# buttons, so it scores as irrelevant and `coverage` does not move. Crediting it
+# would move a pre-registered metric and is left to the owner. Measured at
+# `7b96fddf`; recorded in `VALUE_CHECK_ADJUDICATION.md` §"Classic asks which
+# class is the event".
+ADJUDICATED = ROOT / "docs" / "turbotab" / "data" / "routing-baseline-event-class.json"
 # The measurements this one superseded, oldest first. Kept named so the chain of
 # re-measurements is readable rather than implied by filenames —
-# l9 → l9c → l61 → l66 → l67 → l68. A list rather than one constant per link
-# because the chain is now six long and `_PRIOR_PRIOR_PRIOR` is not a name.
+# l9 → l9c → l61 → l66 → l67 → l68 → plausibility-preset → event-class. A list
+# rather than one constant per link because the chain is eight long and
+# `_PRIOR_PRIOR_PRIOR` is not a name.
 ADJUDICATED_SUPERSEDED = [
     ROOT / "docs" / "turbotab" / "data" / "routing-baseline-l9.json",
     ROOT / "docs" / "turbotab" / "data" / "routing-baseline-l9c.json",
     ROOT / "docs" / "turbotab" / "data" / "routing-baseline-l61.json",
     ROOT / "docs" / "turbotab" / "data" / "routing-baseline-l66.json",
     ROOT / "docs" / "turbotab" / "data" / "routing-baseline-l67.json",
+    ROOT / "docs" / "turbotab" / "data" / "routing-baseline-l68.json",
+    ROOT / "docs" / "turbotab" / "data" / "routing-baseline-plausibility-preset.json",
 ]
 
 # What the adjudication permits the two references to disagree about, and by
@@ -137,24 +160,27 @@ ADJUDICATED_SUPERSEDED = [
 # **`L68`.** `DRIVE-067`'s working-table review adds repair buttons, and the
 # mapper fix above lets four of them cover the requirements they settle.
 #
-# `messy-clinic.irrelevant_questions` HAS NO ENTRY, and its absence is the
-# entry: at `l68` it reads 25, which is exactly the frozen pre-registered value
-# it has not equalled since `l9`. It went 25 → 24 → 18 → 19 → 25 through four
-# unrelated causes and landed back where it started. A reader diffing only the
-# frozen file against `l68` would conclude the metric never moved; the
-# adjudication note enumerates all four movements so that coincidence cannot be
-# read as stability.
+# `messy-clinic.irrelevant_questions` had no entry at `l68`, and its absence was
+# the entry: it read 25, exactly the frozen pre-registered value, after going
+# 25 → 24 → 18 → 19 → 25 through four unrelated causes. The plausibility preset
+# took it to 26 and the event question to 27, so it has an entry again; the
+# adjudication note keeps all six movements so the earlier coincidence cannot
+# be read as stability.
+# **`plausibility-preset` and `event-class`** move the count rows only, by the
+# per-dataset amounts in the comments: preset +1 on messy-clinic and
+# longitudinal, event question +1 on all three.
 ADJUDICATED_DELTAS = {
     ("messy-clinic", "required_decisions"): (9, 10),
-    ("messy-clinic", "questions_asked"): (34, 35),         # L68 (L67 was 29)
+    ("messy-clinic", "questions_asked"): (34, 37),         # event-class (preset 36, L68 35)
+    ("messy-clinic", "irrelevant_questions"): (25, 27),    # event-class (preset 26, L68 25)
     ("messy-clinic", "coverage"): (0.1111, 0.5),           # L68 — 1/10 → 5/10
     ("longitudinal", "required_decisions"): (1, 2),
-    ("longitudinal", "questions_asked"): (32, 28),         # L67, unmoved at L68
-    ("longitudinal", "irrelevant_questions"): (31, 26),    # L67, unmoved at L68
+    ("longitudinal", "questions_asked"): (32, 30),         # event-class (preset 29, L67 28)
+    ("longitudinal", "irrelevant_questions"): (31, 28),    # event-class (preset 27, L67 26)
     ("longitudinal", "coverage"): (1.0, 0.5),
     ("wide-assay", "required_decisions"): (1, 2),          # L61
-    ("wide-assay", "questions_asked"): (31, 27),           # L68 (L67 was 26)
-    ("wide-assay", "irrelevant_questions"): (30, 25),      # L68 (L67 was 24)
+    ("wide-assay", "questions_asked"): (31, 28),           # event-class (L68 27)
+    ("wide-assay", "irrelevant_questions"): (30, 26),      # event-class (L68 25)
     ("wide-assay", "coverage"): (1.0, 0.5),                # L61
 }
 
@@ -194,11 +220,12 @@ ADJUDICATED_KEY_DELTAS = {
 # second drift cannot hide inside the first* — and it is worth saying plainly
 # that the leaky half did not have it before `L61` and nothing said so.
 LEAKY_ADJUDICATED = (ROOT / "docs" / "turbotab" / "data"
-                     / "routing-baseline-leaky-l68.json")
+                     / "routing-baseline-leaky-event-class.json")
 LEAKY_SUPERSEDED = [
     ROOT / "docs" / "turbotab" / "data" / "routing-baseline-leaky-l61.json",
     ROOT / "docs" / "turbotab" / "data" / "routing-baseline-leaky-l66.json",
     ROOT / "docs" / "turbotab" / "data" / "routing-baseline-leaky-l67.json",
+    ROOT / "docs" / "turbotab" / "data" / "routing-baseline-leaky-l68.json",
 ]
 
 # L66 moved this dataset for the same cause as the three above — main's
@@ -210,10 +237,14 @@ LEAKY_SUPERSEDED = [
 # working-table surface `DRIVE-067` opened, so it and longitudinal are the two
 # datasets that are byte-identical to their l67 predecessor — which is also the
 # evidence that the mapper fix could not reach anything it should not.
+# The plausibility preset does not move it either (no column the band reads; a
+# reading at `a663b7bf` is identical to `leaky-l68`, so it gets no link). The
+# event question does: `sepsis` has two classes, so +1 and +1, as on the three
+# datasets above.
 LEAKY_DELTAS = {
     ("leaky-sepsis", "required_decisions"): (1, 2),
-    ("leaky-sepsis", "questions_asked"): (31, 26),         # L67, unmoved at L68
-    ("leaky-sepsis", "irrelevant_questions"): (30, 24),    # L67, unmoved at L68
+    ("leaky-sepsis", "questions_asked"): (31, 27),         # event-class (L67 26)
+    ("leaky-sepsis", "irrelevant_questions"): (30, 25),    # event-class (L67 24)
     ("leaky-sepsis", "coverage"): (1.0, 0.5),
 }
 
@@ -783,7 +814,8 @@ def test_the_leaky_reference_differs_from_the_frozen_one_only_as_ruled():
 def test_the_chain_of_re_measurements_is_readable_rather_than_implied():
     """Every superseded reading is still on disk and still named.
 
-    `l9 → l9c → l61 → l66 → l67 → l68`, and the leaky file's own chain beside it. The rule this
+    `l9 → l9c → l61 → l66 → l67 → l68 → plausibility-preset → event-class`,
+    and the leaky file's own chain beside it. The rule this
     keeps is the one `VALUE_CHECK_ADJUDICATION.md` sets: *the frozen artifact is
     not edited, both readings are preserved in data, the ruling is published.*
     A chain implied by filenames alone is one a later loop can break by writing

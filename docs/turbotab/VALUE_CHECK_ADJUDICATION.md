@@ -1455,3 +1455,88 @@ Not settled:
 - **A correction that narrows the gap you are trying to demonstrate gets banked on discovery.**
   Not deferred to a tidier loop. The tidier loop is the one where the flattering number survives
   another release.
+
+# Classic asks how strict the plausibility band is
+
+**Eighth adjudication, ruled by the owner.** Classic's own UI moved again, as at `L66` and `L67`.
+
+## What happened
+
+`pages/02_EDA.py` gained a preset control for the plausibility band, keyed
+`plausibility_preset_choice`: *"Flag a column when its share of values outside the band is
+above"*. It is an owner decision about the analysis, so it is a question, and it settles no
+inventory key, so it scores as irrelevant.
+
+## Every difference, enumerated
+
+**Added on messy-clinic and longitudinal:** `plausibility_preset_choice`. It renders only where a
+column is read against the band, so wide-assay and leaky-sepsis do not show it.
+
+**Removed: nothing. Re-keyed: nothing.**
+
+| dataset | `questions_asked` | `irrelevant_questions` |
+|---|---|---|
+| messy-clinic | 35 → **36** | 25 → **26** |
+| longitudinal | 28 → **29** | 26 → **27** |
+| wide-assay | 27 (unmoved) | 25 (unmoved) |
+| leaky-sepsis | 26 (unmoved) | 24 (unmoved) |
+
+`required_decisions`, `coverage` and `findings_driven` are unchanged, and the required-decision
+inventories are identical key for key.
+
+**Measured at `a663b7bf`**, tree clean, via `scripts/remeasure_routing_baseline.py` with and
+without `--leaky`, written to `routing-baseline-plausibility-preset.json`. The leaky reading is
+identical to `leaky-l68`, so the leaky chain gets no link. Every earlier reading and both frozen
+files are unedited.
+
+## The ruling
+
+**Accepted by the owner.** One question in, counted as noise, exactly as `L67` was.
+
+# Classic asks which class is the event
+
+**Ninth adjudication.** Classic's UI moved for the third time running, and this time the new
+question is one the inventory already requires.
+
+## What happened
+
+Upload & Audit asks *"Which class is the event?"* beside the target when the target has two
+classes (`event_class_choice__<target>`). The split encodes the chosen class as 1, so F1,
+precision, recall, average precision and calibration are about that class instead of the label
+that sorts last.
+
+## Every difference, enumerated
+
+**Added on all four datasets:** `event_class_choice__outcome` (messy-clinic, longitudinal),
+`event_class_choice__responder` (wide-assay), `event_class_choice__sepsis` (leaky-sepsis).
+
+**Removed: nothing. Re-keyed: nothing.**
+
+| dataset | `questions_asked` | `irrelevant_questions` |
+|---|---|---|
+| messy-clinic | 36 → **37** | 26 → **27** |
+| wide-assay | 27 → **28** | 25 → **26** |
+| longitudinal | 29 → **30** | 27 → **28** |
+| leaky-sepsis | 26 → **27** | 24 → **25** |
+
+`required_decisions`, `coverage` and `findings_driven` are unchanged, and the inventories are
+identical key for key.
+
+**Measured at `7b96fddf`**, tree clean, via `scripts/remeasure_routing_baseline.py` with and
+without `--leaky`, written to `routing-baseline-event-class.json` and
+`routing-baseline-leaky-event-class.json`.
+
+## What the reading understates
+
+The question settles `repair::positive_class__<target>`, the "which level is the event" decision
+that `L9c` and `L60-A` added to every inventory and that Classic did not ask until now
+(`target-positive-class` was `guided-only`). `_map_to_requirement` credits only the target
+selectbox and repair buttons, so the question scores as irrelevant and Classic's coverage stays
+where it was. Crediting it would move `coverage`, a pre-registered metric, on all four datasets.
+That is left to the owner and is not done here.
+
+## The ruling
+
+**Recorded as measured; the owner has not ruled on it yet.** The event-class feature was approved;
+this entry records what it does to the measurement so the drift guard passes, and names the
+coverage question above as open.
