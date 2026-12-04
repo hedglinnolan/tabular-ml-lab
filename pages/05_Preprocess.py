@@ -27,6 +27,7 @@ from ml.pipeline import (
     REFERENCE_LEVEL_RULE,
     onehot_drop_for,
     scaling_from_recipe,
+    smart_default_scaling,
 )
 from ml.model_registry import get_registry
 from data_processor import get_numeric_columns
@@ -551,7 +552,8 @@ if use_smart_defaults:
     st.markdown("**Auto-detected settings:**")
     auto_cols = st.columns(3)
     with auto_cols[0]:
-        st.markdown(f"- Scaling: **{_auto_scaling}**" + (" *(outliers detected)*" if _eda_outliers else ""))
+        st.markdown(f"- Scaling: **{_auto_scaling}**" + (" *(outliers detected)*" if _eda_outliers else "")
+                    + "; **none** for tree models")
         st.markdown(f"- Imputation: **{_auto_imputation}**")
     with auto_cols[1]:
         st.markdown(f"- Missing indicators: **{'Yes' if _auto_missing_indicators else 'No'}**")
@@ -603,7 +605,8 @@ def _scale_decision(model_key: str, data_choice: str) -> Dict[str, Any]:
 if use_smart_defaults:
     # Smart defaults: auto-upgrade scaling for models the recipe table requires it for
     for _mk in (selected_models if selected_models else ["default"]):
-        st.session_state[f"preprocess_{_mk}_numeric_scaling"] = _scale_decision(_mk, _auto_scaling)["effective"]
+        st.session_state[f"preprocess_{_mk}_numeric_scaling"] = _scale_decision(
+            _mk, smart_default_scaling(_mk, _auto_scaling, registry_prep))["effective"]
         st.session_state[f"preprocess_{_mk}_numeric_imputation"] = _auto_imputation
         st.session_state[f"preprocess_{_mk}_numeric_missing_indicators"] = _auto_missing_indicators
         st.session_state[f"preprocess_{_mk}_numeric_outlier_treatment"] = _auto_outlier
@@ -979,7 +982,7 @@ if use_smart_defaults and selected_models:
     _summary_cols = st.columns(min(len(selected_models), 4))
     for _si, _sm in enumerate(selected_models):
         with _summary_cols[_si % len(_summary_cols)]:
-            _sd = _scale_decision(_sm, _auto_scaling)
+            _sd = _scale_decision(_sm, smart_default_scaling(_sm, _auto_scaling, registry_prep))
             _needs_scale = bool(_sd["required"])
             _effective_scaling = _sd["effective"]
             st.markdown(f"""

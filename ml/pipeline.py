@@ -148,6 +148,36 @@ NUMERIC_IMPUTATION_COST = {
     ),
 }
 
+#: Registry groups whose models split on thresholds. Rescaling a numeric column
+#: cannot change where a tree splits it, so Smart Defaults give these models no
+#: scaling ("tree models → minimal preprocessing", as the Preprocess page says).
+TREE_MODEL_GROUPS = frozenset({"Trees", "Boosting"})
+
+
+def is_tree_model(model_key: str, registry: Optional[Dict[str, Any]] = None) -> bool:
+    """Whether the registry files `model_key` under a tree group."""
+    if registry is None:
+        try:
+            from ml.model_registry import get_registry
+            registry = get_registry()
+        except Exception:
+            return False
+    spec = (registry or {}).get(model_key)
+    return getattr(spec, "group", None) in TREE_MODEL_GROUPS
+
+
+def smart_default_scaling(model_key: str, data_choice: str,
+                          registry: Optional[Dict[str, Any]] = None) -> str:
+    """The scaling Smart Defaults choose where the recipe table requires none.
+
+    'none' for a tree model; otherwise `data_choice` (robust scaling when the EDA
+    found outliers, standard otherwise), so linear models such as the GLM keep
+    their scaling. Where the recipe table does require a scaler, its row wins
+    (`scaling_from_recipe`); this is only the fallback it is folded into.
+    """
+    return "none" if is_tree_model(model_key, registry) else data_choice
+
+
 #: Linear models fitted without a penalty (the Huber GLM's default alpha is 0).
 #: With an intercept, one-hot columns for EVERY level of a categorical feature
 #: sum to the intercept column, so the design matrix is singular and the level

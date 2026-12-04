@@ -2725,8 +2725,8 @@ Evaluation chapter).
             "The app offers Random Forest, Extra Trees, Histogram Gradient Boosting, "
             "XGBoost, and LightGBM in both regression and classification variants. "
             "None of these models needs feature scaling, and scaling does not change their "
-            "predictions; Smart Defaults on the Preprocess page still scale them and one-hot "
-            "encode categorical features for every model. TreeSHAP is used for explainability "
+            "predictions, so Smart Defaults on the Preprocess page leave them unscaled. "
+            "Categorical features are still one-hot encoded for every model. TreeSHAP is used for explainability "
             "(fast exact Shapley values for tree models), and permutation importance is shown "
             "rather than Gini importance."
         )
@@ -3339,11 +3339,12 @@ spectrum from transparent to opaque, and the right position depends on your audi
 
         app_connection(
             "Smart Defaults give standard scaling to every model that needs it: the penalized "
-            "linear models, LDA, KNN, SVM and the neural network. Every other model (the "
-            "trees, the GLM, GLM (Huber), Naive Bayes) gets robust scaling when the EDA found "
+            "linear models, LDA, KNN, SVM and the neural network. Tree models get no scaling. "
+            "The GLM, GLM (Huber) and Naive Bayes get robust scaling when the EDA found "
             "outliers and standard scaling otherwise; for these models scaling changes no "
-            "predictions, though it does change the units of the GLM's coefficients. You can "
-            "override any setting under Advanced."
+            "predictions, but it sets the units of the GLM's coefficients: per standard "
+            "deviation under standard scaling, per interquartile range under robust scaling. "
+            "You can override any setting under Advanced."
         )
 
         references([
