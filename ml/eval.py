@@ -102,10 +102,12 @@ def calculate_regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict
 #
 # The positive class is the label that sorts LAST. That is the rule the rest
 # of the app already follows: `ml/splits.py` encodes a text outcome with
-# LabelEncoder, which sorts, so class 1 is `classes[-1]`; an outcome the user
-# encoded on Upload & Audit (`ml/binary_text.apply_positive_class`) has the
-# event as 1; and every `predict_proba(...)[:, 1]` reads the column of the
-# larger label because scikit-learn sorts `classes_`.
+# LabelEncoder, which sorts, so class 1 is `classes[-1]`; and every
+# `predict_proba(...)[:, 1]` reads the column of the larger label because
+# scikit-learn sorts `classes_`. Classic has no control for naming the event
+# (`ml/binary_text.apply_positive_class` is reached only from TurboTab), so
+# for a text outcome that rule is an alphabetical choice — 'control' over
+# 'case' — and `f1_label` says so rather than present it as the event.
 #
 # The metrics dicts keep the key 'F1'; what the user reads is `f1_label`,
 # recorded per session by Train & Compare under F1_LABEL_KEY.
@@ -135,17 +137,34 @@ def f1_metric(y_true, y_pred, classes=None) -> float:
                           zero_division=0))
 
 
-def f1_label(classes, positive_name: Optional[str] = None) -> str:
-    """`F1 (positive class: yes)` for two classes, `Macro F1` for more.
+def f1_label(classes, positive_name: Optional[str] = None,
+             target: Optional[str] = None,
+             assigned_by: Optional[str] = None) -> str:
+    """`F1 (positive class: diabetes = 1)` for two classes, `Macro F1` for more.
 
     `positive_name` is what to call the positive class when the encoded value
     is not its name (a text outcome encoded 0/1); default: the label itself.
+    `target` names the outcome so the label reads as an event. `assigned_by`
+    is the split's record of how the classes were encoded; when it says
+    alphabetical, the label says the positive class was chosen alphabetically,
+    because nothing in Classic lets the user name the event. Two numeric codes
+    other than 0/1 say the larger value was taken.
     """
     cls = np.unique(np.asarray(classes))
     if len(cls) > 2:
         return MACRO_F1_LABEL
     name = positive_name if positive_name is not None else cls[-1]
-    return f"F1 (positive class: {name})"
+    event = f"{target} = {name}" if target else f"{name}"
+    basis = ""
+    if assigned_by and "alphabetical" in str(assigned_by).lower():
+        basis = ", chosen alphabetically"
+    elif positive_name is None:
+        values = cls.tolist()
+        if all(isinstance(v, str) for v in values):
+            basis = ", chosen alphabetically"
+        elif not {0, 1}.issuperset(values):
+            basis = ", the larger value"
+    return f"F1 (positive class: {event}{basis})"
 
 
 def f1_display_name(default: str = "F1") -> str:

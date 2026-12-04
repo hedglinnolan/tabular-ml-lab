@@ -1863,7 +1863,8 @@ def quick_probe_baselines(
         # its original level, as Train & Compare does.
         _f1_pos = ((split.class_encoding or {}).get('positive_class')
                    if len(_f1_classes) == 2 else None)
-        _f1_name = f1_label(_f1_classes, _f1_pos)
+        _f1_name = f1_label(_f1_classes, _f1_pos, target=target,
+                            assigned_by=(split.class_encoding or {}).get('assigned_by'))
         f1_const = f1_metric(y_test, constant_pred, classes=_f1_classes)
         results.append({
             'Model': 'Constant (Majority)',

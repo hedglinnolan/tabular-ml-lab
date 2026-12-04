@@ -111,7 +111,8 @@ def test_the_eda_probe_names_its_f1():
     tables = [f[1] for f in result.get("figures", []) if f[0] == "table"]
     cols = set().union(*[set(t.columns) for t in tables]) if tables else set()
     assert "F1 (weighted)" not in cols
-    assert "F1 (positive class: yes)" in cols
+    # 'yes' is class 1 because it sorts after 'no', and the label says so.
+    assert "F1 (positive class: y = yes, chosen alphabetically)" in cols
 
 
 def _source(*parts):

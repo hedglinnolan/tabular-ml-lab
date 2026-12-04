@@ -641,7 +641,8 @@ if st.button("Prepare Splits", type="primary"):
         # What "F1" means for this outcome, named once for every surface that
         # prints it (`ml.eval.f1_label`): the positive class's F1 for two
         # classes, macro F1 for more. The positive class is the encoded label
-        # that sorts last; a text outcome is named by its original level.
+        # that sorts last; a text outcome is named by its original level, and
+        # the label says when that level was chosen alphabetically.
         from ml.eval import F1_LABEL_KEY as _F1_LABEL_KEY, f1_label as _f1_label
         if task_type_final == 'classification':
             _f1_classes_all = np.unique(np.concatenate(
@@ -650,7 +651,9 @@ if st.button("Prepare Splits", type="primary"):
             _f1_pos_name = ((_split.class_encoding or {}).get('positive_class')
                             if len(_f1_classes_all) == 2 else None)
             st.session_state['f1_classes'] = _f1_classes_all.tolist()
-            st.session_state[_F1_LABEL_KEY] = _f1_label(_f1_classes_all, _f1_pos_name)
+            st.session_state[_F1_LABEL_KEY] = _f1_label(
+                _f1_classes_all, _f1_pos_name, target=target_col,
+                assigned_by=(_split.class_encoding or {}).get('assigned_by'))
         else:
             st.session_state.pop('f1_classes', None)
             st.session_state.pop(_F1_LABEL_KEY, None)
