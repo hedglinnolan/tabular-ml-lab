@@ -155,13 +155,15 @@ def test_the_manuscript_metric_list_and_latex_header_name_the_class(labeled_sess
 
 
 def test_the_coach_names_the_class_without_moving_its_threshold(labeled_session):
-    from ml.model_coach import _detect_prefer_simpler
-    results = {'logreg': {'metrics': {'F1': 0.78}}, 'lgbm_clf': {'metrics': {'F1': 0.80}}}
-    f = _detect_prefer_simpler(results, 'classification', tolerance=0.05)
+    # The detector this used to exercise (prefer-simpler) was retired in K7;
+    # the overfitting finding is the coach's remaining F1 sentence, used when a
+    # model gives no probabilities and so no AUC.
+    from ml.model_coach import _detect_overfit
+    results = {'svc': {'metrics': {'F1': 0.60}, 'train_metrics': {'F1': 0.90}}}
+    f = _detect_overfit(results, 'classification', gap_threshold=0.10)
     assert len(f) == 1 and labeled_session in f[0]['finding']
-    # 0.70 vs 0.80 is 12.5% worse: outside the unchanged 5% tolerance.
-    far = {'logreg': {'metrics': {'F1': 0.70}}, 'lgbm_clf': {'metrics': {'F1': 0.80}}}
-    assert _detect_prefer_simpler(far, 'classification', tolerance=0.05) == []
+    near = {'svc': {'metrics': {'F1': 0.85}, 'train_metrics': {'F1': 0.90}}}
+    assert _detect_overfit(near, 'classification', gap_threshold=0.10) == []
 
 
 def test_train_and_compare_records_the_label_and_names_its_columns():

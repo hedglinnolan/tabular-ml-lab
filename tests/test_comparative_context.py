@@ -9,7 +9,6 @@ Tests cover:
 from ml.model_coach import (
     run_post_training_diagnostics,
     _detect_overfit,
-    _detect_prefer_simpler,
 )
 
 
@@ -30,7 +29,7 @@ def test_overfit_detected_regression():
     assert 'overfitting' in findings[0]['finding'].lower()
     meta = findings[0]['metadata']
     assert meta['train_score'] == 0.95
-    assert meta['test_score'] == 0.27
+    assert meta['unseen_score'] == 0.27
     assert meta['gap'] > 0.10
 
 
@@ -145,8 +144,8 @@ def test_diagnostics_includes_overfit():
     assert overfit_findings[0]['metadata']['model_key'] == 'xgb_reg'
 
 
-def test_diagnostics_overfit_and_prefer_simpler_coexist():
-    """Both overfit and prefer-simpler can trigger simultaneously."""
+def test_diagnostics_overfit_fires_without_the_retired_prefer_simpler():
+    """The overfit finding fires; the retired prefer-simpler rule does not."""
     results = {
         'ridge': {
             'metrics': {'RMSE': 0.42, 'R2': 0.55},
@@ -159,7 +158,7 @@ def test_diagnostics_overfit_and_prefer_simpler_coexist():
     }
     findings = run_post_training_diagnostics(results, 'regression', tolerance=0.05)
     ids = [f['id'] for f in findings]
-    assert 'train_prefer_simpler' in ids
+    assert 'train_prefer_simpler' not in ids
     assert 'train_overfit_xgb_reg' in ids
 
 
@@ -179,7 +178,7 @@ def test_overfit_metadata_fields():
     assert 'model_key' in meta
     assert 'model_name' in meta
     assert 'train_score' in meta
-    assert 'test_score' in meta
+    assert 'unseen_score' in meta
     assert 'gap' in meta
     assert 'metric_name' in meta
     assert meta['metric_name'] == 'R²'

@@ -742,6 +742,9 @@ def reset_data_dependent_state():
     # exist and seed settings chosen for other data.
     st.session_state.pop("cohort_replay_pending", None)
     st.session_state.pop("cohort_decisions_pending", None)
+    # The models marked for the paper were marked on the old data's results
+    # (`utils.paper_marks.MARKS_KEY`, a decision that otherwise survives resets).
+    st.session_state.pop("paper_marks", None)
     st.session_state.selected_features = []
     # Re-seed to the same default as init_session_state, not to False: a new
     # dataset returns the user to the shipped default, and the shipped default
@@ -967,12 +970,19 @@ _STEP_TO_PAGE = {
     'Feature Selection Applied': '04_Feature_Selection',
     'Preprocessing': '05_Preprocess',
     'Model Training': '06_Train_and_Compare',
+    # `utils.paper_marks`: the marks are recorded before the test set is
+    # opened, and both entries belong to page 06, so a cohort switch archives
+    # them with the group they were made in (`cohorts._branch_methodology_entries`).
+    'Models Marked for the Paper': '06_Train_and_Compare',
+    'Test Set Opened': '06_Train_and_Compare',
     'Explainability': '07_Explainability',
     'Sensitivity Analysis': '08_Sensitivity_Analysis',
     'Statistical Validation': '09_Hypothesis_Testing',
 }
 
 _STEP_TO_CATEGORY = {
+    'Models Marked for the Paper': 'model_selection',
+    'Test Set Opened': 'model_selection',
     'Upload & Audit': 'data_quality',
     'Data Cleaning': 'data_quality',
     'EDA': 'methodology',

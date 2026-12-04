@@ -1,0 +1,230 @@
+"""Marking models for the paper, and opening the test set for those models only.
+
+Owner decision D14. Training no longer reads the test set at all. After the
+performance, validity and coach sections, the researcher marks the models
+the paper will report, and only then are the test rows read — for the marked
+models and no others. The decision log records the marks BEFORE the first test
+row is touched, and records the opening after it, so the order is a fact in the
+record rather than a promise on the screen.
+
+THE MARKS ARE A DECISION, NOT A RESULT. A cohort run is "same question,
+different people" (`utils/cohorts.py`): the next group inherits the choices and
+refits every number. So the marks live under `MARKS_KEY`, a key no cascade
+stage produces — it survives `reset_downstream_results` and is never archived
+with a branch — and each group's model results carry their own record of what
+was opened for them (`model_results[m]['test_opened']`, a branch key), so a
+restored group shows its own openings, not the latest group's marks. The marks
+are offered to the next group only while the question is the same (target,
+task, data), the same rule `cohorts.completed_runs` applies to banked runs.
+
+Every function that touches the session reads it through `_state()`, so the
+decision logic runs headless in tests.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+#: The decision as last recorded. Not a branch key (see the module note).
+MARKS_KEY = "paper_marks"
+#: Methodology-log steps. Additive (not in `log_methodology`'s REPLACE_STEPS),
+#: so a second opening is a second entry rather than an overwrite.
+STEP_MARKED = "Models Marked for the Paper"
+STEP_OPENED = "Test Set Opened"
+#: Where the open is attributed on the lockbox chip.
+OPEN_SOURCE = "Train & Compare"
+
+
+def _state():
+    try:
+        import streamlit as st
+    except ImportError:                                     # pragma: no cover
+        return {}
+    return st.session_state
+
+
+def _question() -> List[str]:
+    """(target, task, data fingerprint) as things stand now."""
+    s = _state()
+    dc = s.get("data_config")
+    return [str(getattr(dc, "target_col", "") or ""),
+            str(getattr(dc, "task_type", "") or ""),
+            str(s.get("_raw_data_fingerprint", ""))]
+
+
+def _group_label() -> str:
+    try:
+        from utils.cohorts import active_cohort
+        run = active_cohort()
+    except Exception:
+        run = None
+    return f"{run['column']} = {run['label']}" if run else ""
+
+
+def opened_models(model_results: Dict[str, Dict[str, Any]]) -> List[str]:
+    """Models whose test metrics exist in THIS group, in result order."""
+    return [k for k, v in (model_results or {}).items()
+            if isinstance(v, dict) and v.get("test_opened")]
+
+
+def opened_results(model_results: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The results that carry test metrics — the only ones a report may print."""
+    return {k: v for k, v in (model_results or {}).items()
+            if isinstance(v, dict) and v.get("test_opened")}
+
+
+def carried_marks(trained: Sequence[str]) -> Tuple[List[str], str]:
+    """The marks last recorded, restricted to `trained`, and the group they came from.
+
+    Empty when nothing was recorded or the question has changed since.
+    """
+    rec = _state().get(MARKS_KEY)
+    if not isinstance(rec, dict) or list(rec.get("question") or []) != _question():
+        return [], ""
+    keep = [m for m in (rec.get("models") or []) if m in set(trained)]
+    return keep, str(rec.get("group") or "")
+
+
+def _names(models: Sequence[str], label: Callable[[str], str]) -> str:
+    names = [label(m) for m in models]
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + f" and {names[-1]}"
+
+
+def _default_log(step: str, action: str, details: Dict[str, Any]) -> None:
+    from utils.session_state import log_methodology
+    log_methodology(step=step, action=action, details=details)
+
+
+def _default_record_open(source: str) -> None:
+    from utils.test_lockbox import record_lockbox_open
+    record_lockbox_open(source)
+
+
+def _dense(a: Any) -> Any:
+    return a.toarray() if hasattr(a, "toarray") else a
+
+
+def open_test_set(
+    models: Sequence[str],
+    model_results: Dict[str, Dict[str, Any]],
+    trained_models: Dict[str, Any],
+    pipelines: Dict[str, Any],
+    X_test: Any,
+    y_test: Any,
+    task_type: str,
+    *,
+    basis_label: str,
+    y_test_original: Any = None,
+    target_transformer: Any = None,
+    classes: Any = None,
+    label: Callable[[str], str] = lambda m: str(m).upper(),
+    carried_from: str = "",
+    log: Optional[Callable[[str, str, Dict[str, Any]], None]] = None,
+    record_open: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
+    """Record the marks, then score the marked models on the test set.
+
+    The order is the contract and the tests pin it:
+      1. `log(STEP_MARKED, ...)` — the decision, before any test row is read;
+      2. each marked model is scored on the test rows;
+      3. `record_open(OPEN_SOURCE)` once, after the first held-out metric
+         exists — one opening per press of the button, however many models it
+         scores, and none if nothing could be scored (`SWEEP-008`);
+      4. `log(STEP_OPENED, ...)` naming what was opened.
+    Unmarked models are never scored. Returns {'marked', 'opened', 'errors'}.
+    """
+    log = log or _default_log
+    record_open = record_open or _default_record_open
+    marked = [m for m in models if m in trained_models and m in model_results]
+    if not marked:
+        return {"marked": [], "opened": [], "errors": {}}
+    group = _group_label()
+    stamp = datetime.now().isoformat(timespec="seconds")
+    already = opened_models(model_results)
+    log(STEP_MARKED,
+        f"Before the test set was opened, {_names(marked, label)} "
+        f"{'was' if len(marked) == 1 else 'were'} marked for the paper after reviewing "
+        f"performance on the {basis_label} and the validity checks"
+        + (f", carried from the {carried_from} run" if carried_from else "")
+        + (f" ({group})" if group else "") + ".",
+        {"action_type": "model_marking", "marked_models": list(marked),
+         "selection_basis": basis_label, "carried_from": carried_from or None,
+         "group": group or None, "previously_opened": list(already), "at": stamp})
+    _state()[MARKS_KEY] = {"models": list(marked), "group": group, "question": _question(),
+                           "at": stamp}
+
+    from ml.eval import (calculate_classification_metrics, calculate_regression_metrics,
+                         regression_scoring_disclosure)
+    opened: List[str] = []
+    errors: Dict[str, str] = {}
+    _opened_this_run = False
+    y_eval = y_test_original if (task_type == "regression" and target_transformer is not None
+                                 and y_test_original is not None) else y_test
+    for m in marked:
+        try:
+            pipe = pipelines.get(m)
+            if pipe is None:
+                raise RuntimeError("no fitted preprocessing pipeline for this model")
+            model = trained_models[m]
+            Xt = _dense(pipe.transform(X_test))
+            pred = np.asarray(model.predict(Xt))
+            proba = None
+            scoring = None
+            if task_type == "regression":
+                if target_transformer is not None:
+                    pred = (np.expm1(pred) if target_transformer == "log1p"
+                            else target_transformer.inverse_transform(pred.reshape(-1, 1)).ravel())
+                metrics = calculate_regression_metrics(y_eval, pred)
+                scoring = regression_scoring_disclosure(y_eval, pred)
+            else:
+                if hasattr(model, "supports_proba") and model.supports_proba():
+                    proba = model.predict_proba(Xt)
+                metrics = calculate_classification_metrics(y_test, pred, proba, classes=classes)
+        except Exception as exc:
+            errors[m] = f"{type(exc).__name__}: {exc}"
+            continue
+        # The held-out number exists now: this is where the opening is counted.
+        if not _opened_this_run:
+            record_open(OPEN_SOURCE)
+            _opened_this_run = True
+        model_results[m].update({
+            "metrics": metrics, "test_scoring": scoring,
+            "y_test": np.asarray(y_eval), "y_test_pred": pred, "y_test_proba": proba,
+            "test_opened": {"at": stamp, "basis": basis_label, "group": group,
+                            "carried_from": carried_from or None},
+        })
+        opened.append(m)
+    if opened:
+        log(STEP_OPENED,
+            f"The test set was opened for {_names(opened, label)}"
+            + (f" ({group})" if group else "") + "; no other model was scored on it.",
+            {"action_type": "test_set_opening", "opened_models": list(opened),
+             "not_scored": [k for k in model_results if k not in opened and k not in already],
+             "group": group or None, "at": stamp, "errors": dict(errors)})
+    return {"marked": marked, "opened": opened, "errors": errors}
+
+
+def cohort_metrics(model_results: Dict[str, Dict[str, Any]], marks: Sequence[str],
+                   rows: Sequence[Dict[str, Any]], task_type: str, basis_short: str,
+                   label: Callable[[str], str] = lambda m: str(m).upper()) -> Dict[str, Any]:
+    """What a cohort run banks for the cross-group table: each marked model,
+    cross-validation first and the test set second.
+
+    `rows` are `ml.unseen_performance.performance_rows`. A test value is None
+    (printed "—") until the test set has been opened for that model in this group.
+    """
+    from ml.unseen_performance import PRIMARY
+    primary, _ = PRIMARY[task_type]
+    test_key = "RMSE" if task_type == "regression" else "ROC-AUC"
+    by = {r["model"]: r for r in rows}
+    out: Dict[str, Any] = {"Marked for the paper": ", ".join(label(m) for m in marks) or "none yet"}
+    for m in marks:
+        out[f"{label(m)} {primary}, {basis_short}"] = (by.get(m) or {}).get("primary")
+        res = model_results.get(m) or {}
+        test_val = (res.get("metrics") or {}).get(test_key) if res.get("test_opened") else None
+        out[f"{label(m)} {primary}, test"] = float(test_val) if test_val is not None else None
+    return out
