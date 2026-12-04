@@ -56,7 +56,7 @@ def test_stability_selection(regression_data):
     X, y, features = regression_data
     result = stability_selection(
         X, y, features, "regression",
-        n_bootstrap=30, threshold=0.4,
+        n_bootstrap=30, cutoff=0.75,
     )
     assert isinstance(result, FeatureSelectionResult)
     assert result.method == "Stability Selection"

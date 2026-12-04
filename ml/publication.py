@@ -455,6 +455,40 @@ def _feature_selection_method_label(method: str) -> str:
     return labels.get(key, str(method or '').strip())
 
 
+def stability_methods_sentence(params: Optional[Dict[str, Any]] = None) -> str:
+    """What stability selection did, for a Methods section that names it.
+
+    `params` is what pages/04 logs under the Feature Selection step's
+    'stability' key (q, cutoff, pfer_bound, n_subsamples). Without them the
+    sentence names the procedure and the bound without numbers.
+    """
+    p = params or {}
+    q, cutoff, bound = p.get('q'), p.get('cutoff'), p.get('pfer_bound')
+    n_sub = p.get('n_subsamples') or 100
+    if q and cutoff and bound is not None:
+        return (
+            f" Stability selection (Meinshausen and Bühlmann, 2010) fitted the lasso (an "
+            f"L1-penalized logistic or multinomial regression for a categorical outcome) to "
+            f"{n_sub} random halves of the training rows, each time until {q} features had "
+            f"entered, and kept the features selected in at least {cutoff:.0%} of the "
+            f"halves; by the Meinshausen-Bühlmann bound, the expected number of kept "
+            f"features unrelated to the outcome is at most {float(f'{bound:.3g}'):g}."
+        )
+    return (
+        " Stability selection (Meinshausen and Bühlmann, 2010) fitted the lasso (an "
+        "L1-penalized logistic or multinomial regression for a categorical outcome) to "
+        "random halves of the training rows, each time until a fixed number of features "
+        "had entered, and kept the features selected in at least a set share of the "
+        "halves, which bounds the expected number of kept features unrelated to the "
+        "outcome."
+    )
+
+
+def _names_stability(methods) -> bool:
+    return any(str(m or '').strip().lower() in ('stability', 'stability_selection')
+               for m in (methods or []))
+
+
 def _consensus_threshold_clause(
     threshold: Optional[int],
     n_completed: Optional[int],
@@ -862,11 +896,17 @@ def generate_methods_section(
     # Priority: use the LAST "Feature Selection Applied" entry (consensus or manual
     # override), supplemented by the analysis run details from "Feature Selection".
     feature_selection_logged = False
-    
+    fs_methods_named: List[str] = []
+
     # 1. Check what was actually applied (may be consensus or manual override)
     applied_entries = logged_steps.get('Feature Selection Applied', [])
     analysis_entries = logged_steps.get('Feature Selection', [])
-    
+    # The parameters of the last stability selection run, for its sentence.
+    stability_params = None
+    for _ae in analysis_entries:
+        if (_ae.get('details') or {}).get('stability'):
+            stability_params = _ae['details']['stability']
+
     if applied_entries:
         # Use the LAST applied entry (manual override supersedes consensus)
         applied = applied_entries[-1]
@@ -891,6 +931,7 @@ def generate_methods_section(
                          if analysis_methods_completed is not None
                          else analysis_methods)
         methods_str = _oxford_join(_feature_selection_method_label(method_name) for method_name in methods_named)
+        fs_methods_named = list(methods_named or [])
 
         if method == 'manual' and n_selected is not None:
             # Manual override — report it as such
@@ -977,6 +1018,7 @@ def generate_methods_section(
             n_after = details.get('n_features_after')
             methods = details.get('methods', [])
             methods_str = _oxford_join(_feature_selection_method_label(method_name) for method_name in methods)
+            fs_methods_named = list(methods or [])
             if n_before and n_after:
                 if n_before == n_after:
                     if methods_str:
@@ -996,6 +1038,11 @@ def generate_methods_section(
                 feature_selection_logged = True
                 break
     
+    # A Methods section that names stability selection states q, the cutoff
+    # and the error bound.
+    if feature_selection_logged and _names_stability(fs_methods_named):
+        sections.append(stability_methods_sentence(stability_params))
+
     # Only fall back to parameter if no log entries exist
     if not feature_selection_logged and feature_selection_method:
         sections.append(f" Feature selection was performed using {feature_selection_method}.")
