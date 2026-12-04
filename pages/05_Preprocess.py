@@ -840,19 +840,31 @@ else:
                 # "Domain-specific range filtering" — the word the pointer uses
                 # appeared nowhere on the page. The help also said "reference
                 # ranges", the register `ml/physiology_reference.py` disavows.
+                # It gated on the p01-p99 band, which puts about 2% of genuine
+                # values outside by construction; it now uses the hard limits.
                 _pg = st.checkbox(
-                    "Plausibility filtering (domain-specific ranges)",
+                    "Plausibility filtering (hard limits)",
                     value=bool(_cfg(_mk, "plausibility_gating", False)),
                     key=f"preprocess_{_mk}_plausibility_gating",
-                    help="Apply domain-specific plausible ranges (e.g., the NHANES p01–p99 improbability band for biomarkers). Values outside the range are clipped or filtered.",
+                    help=("Checks each recognized column against its hard limits, the "
+                          "values no assay reports or no person on record has measured; "
+                          "Upload & Audit lists each limit, its source, and the rows "
+                          "outside it. Values that are abnormal but possible are kept. "
+                          "Clip sets a value outside its limits to missing, to be imputed "
+                          "like any other blank. Remove drops the rows that hold one; "
+                          "while the held-out test set is sealed, its rows are kept. A "
+                          "column the app "
+                          "does not recognize is not checked. Runs only when Unit "
+                          "harmonization is also on, which converts each recognized "
+                          "column to the unit its limits are written in."),
                 )
                 if _pg:
                     _pm = safe_option_index(["clip", "filter"], _cfg(_mk, "plausibility_mode", "clip"), "clip")
                     st.radio(
-                        "Range filter mode",
+                        "Values outside the hard limits",
                         ["clip", "filter"],
                         index=_pm,
-                        format_func=lambda x: "Clip to NaN (keep rows)" if x == "clip" else "Remove out-of-range rows",
+                        format_func=lambda x: "Set to missing (keep rows)" if x == "clip" else "Remove the rows",
                         key=f"preprocess_{_mk}_plausibility_mode",
                         horizontal=True,
                     )
@@ -1087,12 +1099,13 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                                  if i in set(filtered_df.index) | set(_restored)]]
                         st.info(
                             f"Plausibility filtering removed rows from the training "
-                            f"data only. {len(_restored):,} held-out row(s) were out "
-                            f"of range and have been kept: the sealed test set is "
-                            f"never trimmed to match a training-side decision. If "
-                            f"those values are genuinely impossible rather than "
-                            f"extreme, that is an eligibility criterion and belongs "
-                            f"before the split, on Upload & Audit."
+                            f"data only. {len(_restored):,} held-out row(s) hold a "
+                            f"value outside its hard limits and have been kept: the "
+                            f"sealed test set is never trimmed to match a "
+                            f"training-side decision. Upload & Audit lists those "
+                            f"rows so they can be checked against the source "
+                            f"records; excluding them is an eligibility criterion "
+                            f"and belongs before the split."
                         )
                 _invalidate_on_row_filter_change(filtered_df.index)
                 st.session_state["filtered_data"] = filtered_df

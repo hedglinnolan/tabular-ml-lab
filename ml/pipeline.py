@@ -29,7 +29,7 @@ from sklearn.base import BaseEstimator, TransformerMixin
 from ml.feature_steps import create_pca_step, KMeansFeatures
 from ml.preprocess_operators import UnitHarmonizer, PlausibilityGate, OutlierCapping, plausibility_row_mask
 from ml.clinical_units import infer_unit, CLINICAL_VARIABLES
-from ml.physiology_reference import load_reference_bundle, match_variable_key, get_improbability_band
+from ml.physiology_reference import load_reference_bundle, match_variable_key, get_impossibility_band
 
 
 class AppendedKMeansFeatures(BaseEstimator, TransformerMixin):
@@ -276,7 +276,15 @@ def build_plausibility_bounds(
     numeric_features: List[str],
     conversion_factors: List[float]
 ) -> Dict[str, Any]:
-    """Build NHANES-based plausibility bounds aligned to numeric_features."""
+    """The hard limits (impossibility band) aligned to numeric_features.
+
+    Not the NHANES p01-p99 improbability band: that band puts about 2% of
+    genuine values outside it by construction, so gating on it clipped or
+    removed real measurements (an HbA1c above 10%), which is the "excluding
+    abnormal values removes the sickest patients" error. A value outside the
+    hard limits is one no assay reports or no person on record has measured.
+    An unrecognized column, or one with no limits recorded, gets None.
+    """
     reference_bundle = load_reference_bundle()
     nhanes_ref = reference_bundle["nhanes"]
     lower_bounds = []
@@ -285,15 +293,15 @@ def build_plausibility_bounds(
 
     for col, factor in zip(numeric_features, conversion_factors):
         var_key = match_variable_key(col, nhanes_ref)
-        improbability = get_improbability_band(nhanes_ref, var_key) if var_key else None
-        if improbability:
-            improbable_low, improbable_high, improbable_unit = improbability
-            lower_bounds.append(improbable_low)
-            upper_bounds.append(improbable_high)
+        hard = get_impossibility_band(nhanes_ref, var_key) if var_key else None
+        if hard:
+            floor, ceiling, unit = hard
+            lower_bounds.append(floor)
+            upper_bounds.append(ceiling)
             bounds_by_feature[col] = {
-                "lower": improbable_low,
-                "upper": improbable_high,
-                "unit": improbable_unit
+                "lower": floor,
+                "upper": ceiling,
+                "unit": unit
             }
         else:
             lower_bounds.append(None)
@@ -314,7 +322,9 @@ def apply_plausibility_filter(
     plausibility_bounds: Dict[str, Any],
     unit_conversion_factors: Optional[List[float]] = None,
 ) -> pd.DataFrame:
-    """Keep the rows whose plausibility-gated numeric columns are in NHANES range.
+    """Keep the rows with no gated value outside its hard limits.
+
+    A missing value is not outside a limit, so it does not remove its row.
 
     The returned frame keeps the row labels it came in with. Those labels are
     identities here, not decoration: the test-set lockbox seals a set of labels
@@ -641,7 +651,7 @@ def _describe_recipe_step(step_name: str, t: Any) -> str:
     if step_name == 'unit_harmonize':
         return "Unit harmonization"
     if step_name == 'plausibility_gate':
-        return "Plausibility gate (NHANES)"
+        return "Plausibility gate (hard limits; a value outside them is set to missing)"
     if step_name == 'imputer':
         return _describe_imputer(t)
     if step_name == 'log':
@@ -676,7 +686,7 @@ def get_pipeline_recipe(pipeline: Pipeline, plausibility_mode: Optional[str] = N
 
     Args:
         pipeline: sklearn Pipeline
-        plausibility_mode: If 'filter', note that rows were filtered to NHANES range before pipeline.
+        plausibility_mode: If 'filter', note that rows with a value outside its hard limits were removed before the pipeline.
 
     Returns:
         String description of pipeline. Every transformer block and every step
@@ -684,7 +694,7 @@ def get_pipeline_recipe(pipeline: Pipeline, plausibility_mode: Optional[str] = N
     """
     steps = []
     if plausibility_mode == "filter":
-        steps.append("Plausibility: rows filtered to NHANES range (before pipeline).")
+        steps.append("Plausibility: rows filtered out where a value is outside its hard limits (before pipeline).")
 
     preprocessor = pipeline.named_steps.get('preprocessor')
     if preprocessor is not None and hasattr(preprocessor, 'transformers_'):

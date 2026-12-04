@@ -3255,7 +3255,7 @@ Poor performance may be due to:
                     st.caption(f"Pipeline for **{name.upper()}**")
                     # The row filter is part of the recipe, and it is not on the
                     # fitted object: without the mode this recipe silently drops
-                    # the "rows filtered to NHANES range" line the export keeps.
+                    # the "rows filtered" line the export keeps.
                     _recipe_cfg = ((st.session_state.get("preprocessing_config_by_model") or {}).get(name)
                                    or st.session_state.get("preprocessing_config") or {})
                     st.code(
