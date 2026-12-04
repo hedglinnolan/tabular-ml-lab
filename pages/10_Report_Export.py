@@ -2496,6 +2496,8 @@ if table1_bundle.get("table1_df_local") is not None:
             st.caption("**Automatic tests used:** " + ", ".join(
                 f"{var}: {test}" for var, test in table1_metadata["tests_used"].items()
             ))
+        if table1_metadata.get("test_rule_note"):
+            st.caption(table1_metadata["test_rule_note"])
         if custom_tests:
             st.info(f"✅ {len(custom_tests)} custom statistical test(s) attached")
             for test in custom_tests:

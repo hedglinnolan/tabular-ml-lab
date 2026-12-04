@@ -3015,6 +3015,8 @@ with st.expander("📄 Table 1 — Publication Summary", expanded=False):
             st.caption("**Tests used:** " + ", ".join(
                 f"{var}: {test}" for var, test in table1_metadata["tests_used"].items()
             ))
+        if table1_metadata.get("test_rule_note"):
+            st.caption(table1_metadata["test_rule_note"])
 
         ex1, ex2 = st.columns(2)
         with ex1:
