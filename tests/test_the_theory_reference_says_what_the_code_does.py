@@ -283,3 +283,78 @@ def test_ratio_and_binning_cautions_match_the_page_and_the_evidence():
     assert "skips a ratio whose denominator contains a zero" in text
     assert "ratios control for a confounding variable" not in text
     assert "that represent genuine regime changes" not in text
+
+
+# ── Model Families ───────────────────────────────────────────────────────────
+
+def MF() -> str:
+    return _chapter("render_model_families")
+
+
+def test_the_model_groups_are_the_train_pages():
+    from ml.model_registry import get_registry
+    groups = {spec.group for spec in get_registry().values()}
+    assert groups == {"Linear", "Trees", "Boosting", "Distance", "Margin",
+                      "Probabilistic", "Neural Net"}
+    text = MF()
+    assert ("seven groups: Linear, Trees, Boosting, Distance, Margin, Probabilistic "
+            "and Neural Net") in text
+    assert "organizes models into six families" not in text
+
+
+def test_logistic_regression_is_penalized_and_the_glm_is_not():
+    from ml.model_registry import get_registry
+    from models.glm import GLMWrapper
+    reg = get_registry()
+    assert reg["logreg"].default_params["C"] == 1.0
+    assert np.isinf(GLMWrapper(task_type="classification").model.C)
+    text = MF()
+    assert "the model named **Logistic Regression** is penalized" in text
+    assert "**GLM (logistic)** is the unpenalized maximum-likelihood fit" in text
+    assert "It has no Poisson or Gamma family." in text
+
+
+def test_odds_ratios_are_not_called_comparable_across_studies():
+    text = MF()
+    assert "because they are interpretable and comparable across studies" not in text
+    assert "(non-collapsibility)" in text
+
+
+def test_the_forest_feature_subset_is_scikit_learns_default():
+    from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+    from models.rf import RFWrapper
+    assert RandomForestRegressor().max_features == 1.0
+    assert RandomForestClassifier().max_features == "sqrt"
+    assert "max_features" not in _source("models", "rf.py")
+    assert RFWrapper(task_type="regression").model.max_features == 1.0
+    text = MF()
+    assert "(typically √p for classification, p/3 for regression)" not in text
+    assert "takes √p for classification but all p for regression by default" in text
+
+
+def test_the_tree_callout_does_not_claim_preprocessing_is_skipped():
+    from ml.model_registry import get_registry
+    from ml.pipeline import scaling_from_recipe
+    # No scaling is required, so Smart Defaults fall back to the data's choice.
+    assert scaling_from_recipe("rf", get_registry())["applied"] is None
+    text = MF()
+    assert "the coaching layer skips those preprocessing steps automatically" not in text
+    assert "categorical features are split by subset membership" not in text
+
+
+def test_naive_bayes_is_not_called_well_calibrated():
+    text = MF()
+    assert "well-calibrated, fast baseline" not in text
+    assert "Naive Bayes probabilities are often poorly calibrated" in text
+
+
+def test_the_network_takeaway_cites_evidence_not_round_numbers():
+    text = MF()
+    assert "(n > 5,000)" not in text
+    assert "(Grinsztajn et al., 2022)" in text
+
+
+def test_scaling_is_not_said_to_leave_every_linear_model_unchanged():
+    text = MF()
+    assert "Unlike linear models (where scaling only affects coefficient" not in text
+    assert "It also changes the predictions of penalized linear models" in text

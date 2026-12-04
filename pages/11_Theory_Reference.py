@@ -2281,8 +2281,10 @@ steps that respects the train/test boundary.
 
 def render_model_families():
     intro(
-        "Tabular ML Lab organizes models into six families based on their "
-        "mathematical assumptions. Understanding these families is the key to "
+        "Train &amp; Compare lists its models in seven groups: Linear, Trees, Boosting, "
+        "Distance, Margin, Probabilistic and Neural Net. This chapter covers trees and "
+        "boosting together, so it has six tabs, one for each family of mathematical "
+        "assumptions. Understanding these families is the key to "
         "understanding <em>why</em> the app recommends different preprocessing "
         "for different models — and why a choice that helps one model can hurt another."
     )
@@ -2423,7 +2425,8 @@ Ordinary Least Squares (OLS) criterion:
         st.markdown("""
 The closed-form solution on the right exists when **XᵀX** is invertible — which
 requires that no feature is a perfect linear combination of others (no perfect
-collinearity) and that there are at least as many observations as features (n ≥ p).
+collinearity) and that there are at least as many observations as coefficients
+(n ≥ p + 1 with an intercept).
 """)
 
         section("Regularization: Ridge, LASSO, Elastic Net")
@@ -2458,12 +2461,16 @@ zeroing out coefficients one by one. This makes LASSO a simultaneous estimator a
 feature selector: it automatically identifies which features to keep and which to
 discard.
 
-**Elastic Net** combines both penalties: α·‖β‖₁ + (1−α)·‖β‖₂², where α controls
-the mix between L1 (sparsity) and L2 (stability). When α = 1, it reduces to LASSO;
-when α = 0, to Ridge. Elastic Net is often the best default for real-world data
+**Elastic Net** combines both penalties: λ·[r·‖β‖₁ + (1 − r)·‖β‖₂²], where r
+controls the mix between L1 (sparsity) and L2 (stability). When r = 1, it reduces to
+LASSO; when r = 0, to Ridge. Elastic Net is a common default for real-world data
 because it handles correlated features better than pure LASSO — instead of
 arbitrarily selecting one from a group of correlated features, it tends to keep
 the group together and shrink their coefficients jointly.
+
+**Names in the app:** as in scikit-learn, the penalty strength λ is called *alpha*
+for Ridge, Lasso and ElasticNet, and the mix r is *l1_ratio*. For Logistic Regression
+the setting is *C*, the inverse of the strength (larger C, weaker penalty).
 """)
 
         section("Logistic Regression")
@@ -2489,33 +2496,45 @@ a one-unit increase in x_j. The log-odds (or logit) is:
         st.latex(r"""
         \log \frac{P(Y=1 \mid \mathbf{x})}{1 - P(Y=1 \mid \mathbf{x})} = \mathbf{x}^\top \boldsymbol{\beta}
         """)
-        st.markdown("""
+        st.markdown(f"""
 This shows why logistic regression is "linear" — the log-odds is a linear function
 of the features, even though the probability itself is nonlinear. The exponentiated
 coefficient exp(β_j) gives the **odds ratio**: the factor by which the odds multiply
 for a one-unit increase in x_j. An odds ratio of 1.5 means the odds of the positive
-class are 50% higher for each additional unit of x_j. Clinicians and epidemiologists
-work with odds ratios directly because they are interpretable and comparable across
-studies.
-""")
+class are 50% higher for each additional unit of x_j. Odds ratios are widely reported
+in clinical and epidemiological work, with two cautions. An odds ratio is close to a
+risk ratio only when the outcome is rare. And odds ratios from models with different
+covariates are not directly comparable: adding a covariate that predicts the outcome
+changes the odds ratio even when it is not a confounder (non-collapsibility).
+{cite("Greenland et al., 1999")}
+
+**In this app**, the model named **Logistic Regression** is penalized: it uses an L2
+penalty with C = 1 by default, so its coefficients are shrunk toward zero and its odds
+ratios toward 1. **GLM (logistic)** is the unpenalized maximum-likelihood fit, as R's
+`glm` gives. It warns when the predictors separate the classes perfectly, because the
+maximum-likelihood coefficients then do not exist.
+""", unsafe_allow_html=True)
 
         section("Generalized Linear Models (GLM) and Huber Regression")
         st.markdown("""
 **GLMs** extend linear regression to non-normal response distributions (Poisson for
 counts, Gamma for positive continuous data, Binomial for proportions) through a
 link function that connects the linear predictor to the expected response. Logistic
-regression is a special case (binomial GLM with logit link).
+regression is a special case (binomial GLM with logit link). The app's **GLM** model
+offers two of these families, both unpenalized: ordinary least squares (Gaussian) for
+a continuous outcome and logistic (binomial) for a categorical one. It has no Poisson
+or Gamma family.
 
-**Huber regression** replaces the squared loss with a hybrid loss that is quadratic
-for small residuals and linear for large ones, providing robustness to outliers
-while retaining the interpretability of linear coefficients (see the Outliers
-section in Chapter 1 for the loss function).
+**Huber regression** (listed as **GLM (Huber)**) replaces the squared loss with a
+hybrid loss that is quadratic for small residuals and linear for large ones, providing
+robustness to outlying outcome values while retaining the interpretability of linear
+coefficients (see the Outliers tab of the Data Quality chapter for the loss function).
 """)
 
         section("Assumptions and When Linear Models Fail")
         st.markdown("""
 Linear models assume:
-1. **Linearity** — the true relationship between features and response is additive.
+1. **Linearity** — the mean of the response is a linear function of the features: each feature's effect is a straight line, and the effects add up.
 2. **Independence** — observations are independent of each other.
 3. **Homoscedasticity** — the variance of residuals is constant across the range of predictions.
 4. **No perfect collinearity** — no feature is a perfect linear combination of others.
@@ -2527,15 +2546,18 @@ When these assumptions are violated, the model may still predict well but
 coefficient interpretations and p-values become unreliable.
 """)
         app_connection(
-            "The app offers Ridge, LASSO, Elastic Net, Logistic Regression, GLM, and "
-            "Huber regression in the linear family. The coaching layer recommends "
-            "regularization when collinearity or high dimensionality is detected, and "
-            "suggests Huber when outliers are prevalent."
+            "The linear group on <strong>Train &amp; Compare</strong> holds Ridge Regression, "
+            "Lasso Regression and ElasticNet Regression (continuous outcomes), Logistic "
+            "Regression (penalized, categorical outcomes), GLM (OLS/Logistic, unpenalized) "
+            "and GLM (Huber). The coaching layer recommends regularization when collinearity "
+            "or high dimensionality is detected, and suggests Huber when the outcome has "
+            "many outliers."
         )
 
         references([
             "James, G., Witten, D., Hastie, T., & Tibshirani, R. (2021). *An Introduction to Statistical Learning* (2nd ed.), §3, §6.2. Springer.",
             "Hastie, T., Tibshirani, R., & Friedman, J. (2009). *The Elements of Statistical Learning* (2nd ed.), §3, §4.4. Springer.",
+            "Greenland, S., Robins, J.M., & Pearl, J. (1999). Confounding and collapsibility in causal inference. *Statistical Science*, 14(1), 29–46.",
         ])
 
     # ── Tree-Based ───────────────────────────────────────────────────────────
@@ -2580,8 +2602,8 @@ are determined by rank order, not magnitude.
 This means:
 - **Scaling is irrelevant** — trees don't use distances between feature values.
 - **Skewness doesn't matter** — the split is the same whether the feature is normal or heavily skewed.
-- **Outliers have minimal effect** — an extreme value just ends up in its own leaf or a small group.
-- **Mixed feature types are handled naturally** — categorical features are split by subset membership, numerical by threshold.
+- **Outliers in a feature have minimal effect** — an extreme value just ends up in its own leaf or a small group. (An extreme *outcome* value still pulls the mean of its leaf.)
+- **Mixed feature types** — in principle a tree can split a categorical feature by group membership. In this app every model, trees included, receives the encoded columns from Preprocess (one-hot by default).
 """)
 
         section("Random Forest: Bagging + Feature Randomization")
@@ -2592,13 +2614,17 @@ two mechanisms: {cite("Breiman, 2001")}
 
 1. **Bagging (bootstrap aggregating):** Train many trees, each on a different
    bootstrap sample (random sample with replacement) of the data. Average their
-   predictions. By the law of large numbers, the average of many noisy-but-unbiased
-   estimators has lower variance than any single one.
+   predictions. Averaging many noisy trees lowers the variance; how much depends on
+   how correlated the trees are.
 
 2. **Feature randomization:** At each split, only a random subset of features is
-   considered (typically √p for classification, p/3 for regression). This *decorrelates*
-   the trees — without it, every tree would make the same first split on the
-   strongest feature, and the trees would be too similar for averaging to help.
+   considered. This *decorrelates* the trees — without it, every tree would make the
+   same first split on the strongest feature, and the trees would be too similar for
+   averaging to help. The classic defaults, used by R's randomForest, are √p features
+   for classification and p/3 for regression. scikit-learn, which this app uses,
+   takes √p for classification but all p for regression by default, so for a
+   continuous outcome the app's Random Forest differs from tree to tree only through
+   the bootstrap samples.
 """, unsafe_allow_html=True)
 
         section("Gradient Boosting: Sequential Error Correction")
@@ -2664,18 +2690,20 @@ in impurity across all splits that use a given feature. It is fast to compute bu
 biased toward high-cardinality features and features with many possible split points.
 
 **Permutation importance** randomly shuffles a feature's values across observations
-and measures how much the model's performance degrades. It is more reliable but
-slower, and it correctly attributes importance to features that matter for
-prediction rather than just for node purity.
+and measures how much the model's performance degrades. It is slower, and it measures
+importance for prediction rather than for node purity. It has its own weakness:
+correlated features share importance (see the SHAP & Feature Importance tab of the
+Evaluation chapter).
 """)
 
         app_connection(
             "The app offers Random Forest, Extra Trees, Histogram Gradient Boosting, "
             "XGBoost, and LightGBM in both regression and classification variants. "
-            "None of these models require feature scaling or one-hot encoding — the "
-            "coaching layer skips those preprocessing steps automatically. TreeSHAP "
-            "is used for explainability (fast exact Shapley values for tree models), "
-            "and permutation importance is used rather than Gini importance."
+            "None of these models needs feature scaling, and scaling does not change their "
+            "predictions; Smart Defaults on the Preprocess page still scale them and one-hot "
+            "encode categorical features for every model. TreeSHAP is used for explainability "
+            "(fast exact Shapley values for tree models), and permutation importance is shown "
+            "rather than Gini importance."
         )
 
         references([
@@ -2768,22 +2796,25 @@ The app applies several regularization techniques:
   to increase, indicating the model is starting to memorize training noise.
 """)
         takeaway(
-            "For tabular data with n < 1,000, neural networks rarely outperform "
-            "well-tuned gradient boosting. Consider them when you have abundant data "
-            "(n > 5,000) or when the relationship between features and target is highly "
-            "nonlinear and interactions are complex."
+            "On typical tabular data, well-tuned tree ensembles such as gradient boosting "
+            "usually match or beat neural networks, even with around 10,000 rows "
+            "(Grinsztajn et al., 2022). With a few hundred rows, a network is rarely the "
+            "right first choice."
         )
 
         app_connection(
-            "The app trains a PyTorch MLP with configurable hidden layers, dropout, "
-            "learning rate, and epochs. It shows training curves (loss over epochs) "
-            "and applies early stopping automatically. SHAP values are computed using "
-            "the kernel method, which is model-agnostic but slower than the linear "
-            "or tree-specific SHAP methods."
+            "The app trains a PyTorch MLP with configurable hidden layers, layer width, "
+            "activation (ReLU by default), dropout, learning rate, weight decay and epochs. "
+            "It shows training curves (loss over epochs) and stops early when the validation "
+            "loss has not improved for 30 epochs (the default patience). It is not "
+            "cross-validated: it runs its own validation loop, so when cross-validation is on, "
+            "its validity checks on Train &amp; Compare read 'not computed'. SHAP values are computed using the kernel "
+            "method, which is model-agnostic but slower than the linear or tree-specific SHAP methods."
         )
 
         references([
             "James, G., Witten, D., Hastie, T., & Tibshirani, R. (2021). *An Introduction to Statistical Learning* (2nd ed.), §10. Springer.",
+            "Grinsztajn, L., Oyallon, E., & Varoquaux, G. (2022). Why do tree-based models still outperform deep learning on typical tabular data? *Advances in Neural Information Processing Systems*, 35 (Datasets and Benchmarks Track).",
             "Hornik, K., Stinchcombe, M., & White, H. (1989). Multilayer feedforward networks are universal approximators. *Neural Networks*, 2(5), 359–366.",
             "Goodfellow, I., Bengio, Y., & Courville, A. (2016). *Deep Learning*, Ch. 6–8. MIT Press.",
         ])
@@ -2806,8 +2837,9 @@ KNN is the simplest non-parametric method. To predict for a new observation **x*
 3. For regression: average their responses. For classification: take a majority vote.
 
 There is no training phase — the algorithm stores the entire training set and does
-all its work at prediction time (a "lazy learner"). The only hyperparameter is *k*,
-which controls the bias-variance tradeoff:
+all its work at prediction time (a "lazy learner"). The main hyperparameter is *k*
+(the app also lets you weight neighbors by their distance), and *k* controls the
+bias-variance tradeoff:
 """)
         st.latex(r"""
         \hat{y}(\mathbf{x}) = \frac{1}{k} \sum_{i \in \mathcal{N}_k(\mathbf{x})} y_i
@@ -2818,7 +2850,7 @@ Here 𝒩_k(**x**) is the set of *k* indices of training observations closest to
 - **Small k (e.g., k = 1):** The decision boundary is highly flexible, conforming
   to every local variation in the data. Low bias, high variance. Prone to overfitting.
 - **Large k (e.g., k = n):** The prediction is the global average — a horizontal line.
-  High bias, zero variance. Underfits completely.
+  High bias, very low variance. Underfits completely.
 """)
 
         with st.expander("🧮 Interactive: The bias-variance tradeoff — watch underfitting become overfitting"):
@@ -2896,24 +2928,25 @@ dominate the distance calculation and feature A will be effectively ignored.
 
 This is why **feature scaling is critical** for KNN. Standardizing all features to
 zero mean and unit variance puts them on an equal footing in the distance
-calculation. Unlike linear models (where scaling only affects coefficient
-magnitude, not predictions), scaling fundamentally changes which neighbors are
-selected — and therefore changes the predictions themselves.
+calculation. In an unpenalized linear model, scaling changes the coefficients' units
+but not the predictions. In KNN it changes which neighbors are selected — and
+therefore the predictions themselves. (It also changes the predictions of penalized
+linear models, which is why Ridge and LASSO are fitted on standardized features.)
 """)
 
         section("The Curse of Dimensionality (Revisited)")
         st.markdown("""
-KNN suffers uniquely from the curse of dimensionality (discussed in Chapter 1).
-In high dimensions, all points become approximately equidistant, so the concept
-of "nearest neighbor" loses meaning. The practical threshold depends on the data,
-but KNN typically struggles when p > 20 unless the data lies on a low-dimensional
-manifold.
+KNN suffers badly from the curse of dimensionality (see the Sample Size tab of the
+Data Quality chapter). In high dimensions, all points become approximately
+equidistant, so the concept of "nearest neighbor" loses meaning. The practical limit
+depends on the data: KNN struggles more as p grows, unless the data lie close to a
+low-dimensional surface.
 """)
 
         app_connection(
-            "The app offers KNN for both regression and classification. The coaching "
-            "layer recommends standard scaling for KNN pipelines and warns when the "
-            "feature space is high-dimensional. SHAP values use the kernel method."
+            "The app offers KNN for both regression and classification. Smart Defaults give "
+            "KNN standard scaling, and the coaching layer warns when the feature space is "
+            "high-dimensional. SHAP values use the kernel method."
         )
 
         references([
@@ -2926,8 +2959,8 @@ manifold.
         st.markdown(f"""
 Support Vector Machines (SVMs) find the decision boundary that maximizes the
 *margin* — the distance between the boundary and the closest data points from
-each class. This geometric approach produces models that generalize well,
-especially in high-dimensional spaces. {cite("ISLR, §9")}
+each class. A wide margin acts as a form of regularization, which often helps SVMs
+generalize, including when there are many features. {cite("ISLR, §9")}
 """, unsafe_allow_html=True)
 
         section("The Maximum Margin Classifier")
@@ -2949,9 +2982,9 @@ The margin width is 2/‖**w**‖ — maximizing it means finding the **w** with
 smallest norm that still correctly classifies all points.
 
 The observations that lie exactly on the margin boundaries (**w**ᵀ**x** + b = ±1)
-are the **support vectors** — they alone determine the decision boundary. All other
-training points could be moved or removed without changing the model, which is a
-form of built-in robustness.
+are the **support vectors** — they alone determine the decision boundary. Every other
+training point could be moved or removed without changing the model, as long as it
+stays outside the margin.
 
 For data that is *not* linearly separable, the **soft margin** formulation allows
 some violations by introducing slack variables ξ_i and a penalty parameter *C*
@@ -3082,8 +3115,9 @@ Probabilistic models excel in specific situations:
 - **Very small samples** — Naive Bayes has very few parameters to estimate
   (just means and variances per class), so it can work with remarkably little data.
 - **Many classes** — Naive Bayes scales gracefully to multi-class problems.
-- **Baseline comparison** — They provide a well-calibrated, fast baseline against
-  which to measure more complex models.
+- **Baseline comparison** — They provide a fast baseline against which to measure
+  more complex models. Naive Bayes probabilities are often poorly calibrated, pushed
+  toward 0 and 1, so check calibration before reading them as risks.
 - **Text-like data** — Naive Bayes is the classical baseline for document classification.
 
 They struggle when:
@@ -3097,7 +3131,8 @@ They struggle when:
             "The app offers Gaussian Naive Bayes and LDA. The coaching layer warns "
             "when features show strong non-normality (which violates both models' "
             "assumptions) and recommends these models primarily as baselines or for "
-            "very small samples where more complex models would overfit."
+            "very small samples where more complex models would overfit. SHAP is not "
+            "available for Gaussian Naive Bayes; LDA uses the linear SHAP method."
         )
 
         references([
