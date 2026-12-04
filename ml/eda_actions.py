@@ -1282,7 +1282,8 @@ def influence_diagnostics(
         stats_dict["n_high_leverage"] = None
         warnings.append(
             f"High-leverage points were not counted: the usual 2k/n cut-off is "
-            f"{lev_threshold:.2f} at {k - 1:,} predictors and {len(X_arr):,} "
+            f"{lev_threshold:.2f} with k = {k:,} fitted coefficients ({k - 1:,} "
+            f"predictors plus the intercept) and n = {len(X_arr):,} "
             f"observations, and leverage cannot exceed 1, so no observation can "
             f"cross it. Max leverage was {stats_dict['max_leverage']:.4f}."
         )

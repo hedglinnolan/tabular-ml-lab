@@ -376,8 +376,10 @@ def build_eda_full_results_context(result: Dict[str, Any], action_id: str) -> st
                         bits.append(f"{c}={v:.1f}")
                 if bits:
                     lines.append("  VIF: " + "; ".join(bits))
+        # leverage_threshold is 2k/n with k = features + 1 (intercept
+        # included); n_high_leverage counts h above it, n_high_cooks D > 1.
         for k in ("shapiro_p", "shapiro_stat", "max_leverage", "max_cooks",
-                   "n_high_leverage", "n_high_cooks"):
+                   "leverage_threshold", "n_high_leverage", "n_high_cooks"):
             if k in stats and stats[k] is not None:
                 v = stats[k]
                 if isinstance(v, (int, float)):
