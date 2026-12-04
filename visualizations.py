@@ -136,14 +136,17 @@ def plot_bland_altman(
     """
     Bland–Altman plot: agreement between two measurement methods.
     x = (a + b) / 2 (mean), y = a - b (difference).
-    Shows mean difference and limits of agreement (mean ± 1.96 * std).
+    Shows mean difference and limits of agreement (mean ± 1.96 * SD), with the
+    sample SD (n − 1) over the complete pairs, as ml.eval.analyze_bland_altman.
     """
-    a = np.asarray(a).ravel()
-    b = np.asarray(b).ravel()
+    a = np.asarray(a, dtype=float).ravel()
+    b = np.asarray(b, dtype=float).ravel()
+    valid = np.isfinite(a) & np.isfinite(b)
+    a, b = a[valid], b[valid]
     mean_ab = (a + b) / 2
     diff = a - b
-    mean_diff = float(np.nanmean(diff))
-    std_diff = float(np.nanstd(diff))
+    mean_diff = float(np.mean(diff))
+    std_diff = float(np.std(diff, ddof=1))
     loa_low = mean_diff - 1.96 * std_diff
     loa_high = mean_diff + 1.96 * std_diff
 
