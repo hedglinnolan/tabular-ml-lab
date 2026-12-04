@@ -35,9 +35,9 @@ UNIVARIATE_SCREENING = Entry(
     verification=(
         "`tests/r/hypothesis_tests_reference.R` and `tests/r/multiplicity_reference.R` check the "
         "tests and `p.adjust('BH')`; `tests/test_screening_does_not_rank_class_codes.py` holds the "
-        "choice of test. The worked example is checked by hand and in R."),
+        "choice of test. R reproduces the worked example."),
     rows=(TableRow("univariate_screening (pearsonr, spearmanr, kruskal; multipletests fdr_bh)", "SciPy 1.18.0; statsmodels 0.14.6",
-                   "R 4.6.0 cor.test and p.adjust('BH') (worked example hand = live = R); tests/test_screening_does_not_rank_class_codes.py"),),
+                   "R 4.6.0 cor.test and p.adjust('BH') (worked example agrees with R 4.6.0); tests/test_screening_does_not_rank_class_codes.py"),),
     r_scripts=("tests/r/multiplicity_reference.R",),
     pytests=("tests/test_screening_does_not_rank_class_codes.py", "tests/test_feature_selection.py"),
     references=("Benjamini Y, Hochberg Y. J R Stat Soc B 1995;57:289-300.",),
@@ -99,10 +99,10 @@ STABILITY_SELECTION = Entry(
     verification=(
         "`tests/r/stability_selection_reference.R` reruns the half-sampling and per-half-sample "
         "selections in base R and `tests/test_stability_selection_counts_match_r.py` pins the "
-        "counts. The worked example checks the error-bound arithmetic against `stabs`'s formula "
+        "counts. R reproduces the worked example's error-bound arithmetic from `stabs`'s formula "
         "and the at-or-above rule."),
     rows=(TableRow("stability_selection (ml/feature_selection.py)", "custom (application code) using scikit-learn lasso",
-                   "R 4.6.0 base-R lasso on the same half-samples (tests/r/stability_selection_reference.R), pinned in tests/test_stability_selection_counts_match_r.py; error bound per stabs::stabsel_parameters (worked example hand = live = R)"),),
+                   "R 4.6.0 base-R lasso on the same half-samples (tests/r/stability_selection_reference.R), pinned in tests/test_stability_selection_counts_match_r.py; error bound per stabs::stabsel_parameters (worked example agrees with R 4.6.0)"),),
     r_scripts=("tests/r/stability_selection_reference.R",),
     pytests=("tests/test_stability_selection_counts_match_r.py",),
     conventions=(

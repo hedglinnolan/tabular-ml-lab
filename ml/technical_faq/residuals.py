@@ -40,7 +40,7 @@ RESIDUAL_SUMMARIES = Entry(
         "written in base R, `cor()`), pinned by `tests/test_residual_statistics_match_r.py`; the "
         "SD by `tests/test_standard_deviations_use_n_minus_1.py`."),
     rows=(TableRow("analyze_residuals, analyze_residuals_extended", "custom (application code, ml/eval.py) using NumPy and SciPy 1.18.0",
-                   "R 4.6.0 quantile(type = 7), sd(), cor(), e1071 type-1 skewness in base R (tests/r/residual_statistics_reference.R), pinned in tests/test_residual_statistics_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 quantile(type = 7), sd(), cor(), e1071 type-1 skewness in base R (tests/r/residual_statistics_reference.R), pinned in tests/test_residual_statistics_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/residual_statistics_reference.R", "tests/r/sample_sd_reference.R"),
     pytests=("tests/test_residual_statistics_match_r.py", "tests/test_standard_deviations_use_n_minus_1.py"),
     conventions=(
@@ -124,7 +124,7 @@ RESIDUALS_BY_BIN = Entry(
         "`tests/test_residual_stratification.py` pin the per-bin numbers (largest difference "
         "2.8e-17)."),
     rows=(TableRow("analyze_residuals_stratified, analyze_pred_vs_actual", "custom (application code, ml/eval.py)",
-                   "R 4.6.0 quantile(type = 7) + cut(right = FALSE) (tests/r/residual_statistics_reference.R), pinned in tests/test_residual_statistics_match_r.py, tests/test_residual_stratification.py; worked example hand = live = R"),),
+                   "R 4.6.0 quantile(type = 7) + cut(right = FALSE) (tests/r/residual_statistics_reference.R), pinned in tests/test_residual_statistics_match_r.py, tests/test_residual_stratification.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/residual_statistics_reference.R",),
     pytests=("tests/test_residual_statistics_match_r.py", "tests/test_residual_stratification.py"),
     conventions=(
@@ -198,7 +198,7 @@ BLAND_ALTMAN = Entry(
         "definition, in base R; `tests/test_bland_altman_uses_the_sample_sd.py` pins it "
         "(difference 0)."),
     rows=(TableRow("analyze_bland_altman (ml/eval.py); plot_bland_altman (visualizations.py)", "custom (application code)",
-                   "R 4.6.0 mean(d) +/- 1.96 sd(d), the BlandAltmanLeh definition (tests/r/bland_altman_reference.R), pinned in tests/test_bland_altman_uses_the_sample_sd.py; worked example hand = live = R"),),
+                   "R 4.6.0 mean(d) +/- 1.96 sd(d), the BlandAltmanLeh definition (tests/r/bland_altman_reference.R), pinned in tests/test_bland_altman_uses_the_sample_sd.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/bland_altman_reference.R",),
     pytests=("tests/test_bland_altman_uses_the_sample_sd.py",),
     conventions=(

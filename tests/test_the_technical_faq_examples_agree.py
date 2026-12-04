@@ -1,16 +1,16 @@
-"""Every Technical FAQ worked example agrees three ways: hand, live, and R.
+"""Every Technical FAQ worked example agrees with R, and its steps arrive at the same numbers.
 
 For each entry in `ml/technical_faq`, the snippet shown on the Theory Reference
 page is run here exactly as the page runs it, and every number it produces is
 held to
 
-* the hand calculation written in the registry as arithmetic, and
+* the number the worked steps arrive at, written in the registry as arithmetic, and
 * R 4.6.0's value for the entry's R code, pinned in
   `ml/technical_faq/r_values.json` by running `tests/r/technical_faq_examples.R`
   (`Rscript --vanilla`; see `scripts/export_verification_table.py --pin`).
 
 R is not needed to run this file. It also holds the bold numbers in each
-hand calculation to the values, the committed R script and verification table
+worked steps to the values, the committed R script and verification table
 to what the registry writes, and the registry's anchors to the page's links.
 """
 import math
@@ -45,14 +45,14 @@ def live():
 
 
 @pytest.mark.parametrize("e", EXAMPLES, ids=lambda e: e.anchor)
-def test_hand_equals_live(e, live):
+def test_the_steps_arrive_at_the_live_output(e, live):
     res = live[e.anchor]
     for v in e.example.values:
         assert v.name in res, f"{e.anchor}: the snippet does not produce {v.name!r}"
-        if v.hand is None:
+        if v.derived is None:
             continue
         got = float(res[v.name])
-        assert _close(got, float(v.hand), v.tol), (e.anchor, v.name, got, v.hand)
+        assert _close(got, float(v.derived), v.tol), (e.anchor, v.name, got, v.derived)
 
 
 @pytest.mark.parametrize("e", EXAMPLES, ids=lambda e: e.anchor)
@@ -66,10 +66,10 @@ def test_live_equals_r(e, live):
         assert _close(got, pins[v.name], tol), (e.anchor, v.name, got, pins[v.name])
 
 
-def test_every_entry_has_a_worked_example_checked_by_hand():
+def test_every_entry_has_a_worked_example_with_steps():
     for e in faq.ENTRIES:
         assert e.example is not None, e.anchor
-        assert any(v.hand is not None for v in e.example.values), e.anchor
+        assert any(v.derived is not None for v in e.example.values), e.anchor
 
 
 def test_the_pins_and_the_values_name_the_same_numbers():
@@ -84,17 +84,17 @@ _NUMBER = re.compile(r"(?<![A-Za-z_])-?\d+(?:\.\d+)?")
 
 
 @pytest.mark.parametrize("e", EXAMPLES, ids=lambda e: e.anchor)
-def test_the_hand_steps_print_the_numbers_they_claim(e):
-    """Each hand-checked value appears, rounded as printed, in some step of the hand calculation."""
+def test_the_steps_print_the_numbers_they_claim(e):
+    """Each value the steps derive appears, rounded as printed, in some step."""
     shown = []
     for step in e.example.steps:
         for s in _NUMBER.findall(step.text + " " + step.math):
             shown.append((float(s), len(s.split(".")[1]) if "." in s else 0))
     for v in e.example.values:
-        if v.hand is None:
+        if v.derived is None:
             continue
-        assert any(abs(b - v.hand) <= 0.5 * 10 ** (-d) + 1e-9 for b, d in shown), (
-            f"{e.anchor}: no step of the hand calculation shows {v.name} = {v.hand}")
+        assert any(abs(b - v.derived) <= 0.5 * 10 ** (-d) + 1e-9 for b, d in shown), (
+            f"{e.anchor}: no step shows {v.name} = {v.derived}")
 
 
 def _strings(obj):
@@ -150,7 +150,7 @@ def test_inline_math_is_balanced_and_no_symbol_was_dropped(e):
             assert not re.search(r",\s*-?\d+(\.\d+)?\s*\.?$", s.strip()), (e.anchor, field, s[-60:])
 
 
-def test_the_hand_calculation_is_steps_and_the_data_are_tables():
+def test_the_worked_steps_are_steps_and_the_data_are_tables():
     for e in EXAMPLES:
         assert e.example.steps and all(isinstance(s.text, str) for s in e.example.steps), e.anchor
         assert e.example.data, e.anchor
@@ -185,9 +185,15 @@ def test_the_r_script_is_what_the_registry_writes():
 def test_the_verification_table_is_what_the_registry_writes():
     sys.path.insert(0, str(ROOT / "scripts"))
     import export_verification_table as ex
+    import csv
+    import io
     out = ROOT / ex.DEFAULT_OUT
-    assert (out / "verification_table.csv").read_text(encoding="utf-8") == ex.table_csv()
+    # The Markdown table is committed; the CSV (the repository ignores *.csv) is
+    # written beside it on demand and must carry the same rows.
     assert (out / "verification_table.md").read_text(encoding="utf-8") == ex.table_markdown()
+    rows = list(csv.reader(io.StringIO(ex.table_csv())))
+    assert tuple(rows[0]) == ex.COLUMNS
+    assert [tuple(r) for r in rows[1:]] == list(ex.table_rows())
 
 
 def _faq_link_targets(path: Path):

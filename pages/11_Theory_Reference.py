@@ -196,7 +196,7 @@ st.markdown(
 <div class="guidance-card">
 <strong>How every number is computed:</strong> the <a href="#technical-faq">Technical FAQ</a>
 at the end of every chapter documents each number the app reports, with a worked example you
-can check by hand and in R.
+can check step by step and in R.
 </div>
 """,
     unsafe_allow_html=True,

@@ -11,7 +11,7 @@ This package is the single source for three things that must agree:
   `r_values.json`.
 
 `tests/test_the_technical_faq_examples_agree.py` runs every worked example and
-holds its live output equal to the hand calculation and to R.
+holds its live output equal to R 4.6.0 and to the numbers its steps show.
 """
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ _R_HEADER = """\
 # Technical FAQ worked examples, reproduced in R.
 #
 # WRITTEN BY scripts/export_verification_table.py FROM ml/technical_faq; do not
-# edit by hand. Each block is the R code shown under one worked example on the
+# edit it directly. Each block is the R code shown under one worked example on the
 # Theory Reference page. Run with R 4.6.0 (base R and recommended packages):
 #
 #   Rscript --vanilla tests/r/technical_faq_examples.R

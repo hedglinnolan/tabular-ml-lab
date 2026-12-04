@@ -3,17 +3,18 @@
 Each entry documents one number, or one family of numbers, that the app
 reports, in the order a package help page uses: what is computed, by which
 function with which arguments, what it means, how it was checked, where
-conventions differ, and a worked example small enough to do by hand.
+conventions differ, and a worked example small enough to follow step by step.
 
 Everything a reader checks is structured rather than written into prose:
 formulas are LaTeX (`Formula`), example data are tables (`Table`), and the
-hand calculation is a list of one-line steps, each with its formula and the
-number it gives (`Step`). The page renders the LaTeX with KaTeX.
+worked steps are a list of one-line derivations, each with its formula and the
+number it gives (`Step`). The steps show the arithmetic so a reader can check it
+with a calculator; the independent check is R. The page renders the LaTeX with KaTeX.
 
 The worked example is code, not a picture of code: `Example.code` is the
 snippet shown on the page, and the page runs that same string to print the
-live output. `Value` holds, for each number the example produces, the hand
-calculation as arithmetic and the name under which R 4.6.0's result is pinned
+live output. `Value` holds, for each number the example produces, the value
+the steps derive, written as arithmetic, and the name under which R 4.6.0's result is pinned
 in `r_values.json`. `tests/test_the_technical_faq_examples_agree.py` runs every
 snippet and holds the live output to both.
 """
@@ -55,7 +56,7 @@ class Table:
 
 @dataclass(frozen=True)
 class Step:
-    """One line of a hand calculation: a few words, then the formula and its number."""
+    """One line of the worked steps: a few words, then the formula and its number."""
     text: str
     math: str = ""
 
@@ -65,23 +66,23 @@ class Value:
     """One number of a worked example.
 
     `name` is its key in the snippet's `result` dict and in `r_values.json`.
-    `hand` is the hand calculation written as arithmetic; it is None only for
+    `derived` is the number the worked steps arrive at, written as arithmetic; it is None only for
     a supplementary value the page shows beside a convention note (for
-    example a published example too large to enumerate by hand), and then the
+    example a published example too large to enumerate in steps), and then the
     value is still held to R. `tol` is the relative tolerance for both
     comparisons; `r_tol` overrides it for R where R's own algorithm stops
     early (it is stated beside the value). `label` is Markdown.
     """
     name: str
     label: str
-    hand: Optional[float]
+    derived: Optional[float]
     tol: float = 1e-9
     r_tol: Optional[float] = None
 
 
 @dataclass(frozen=True)
 class Example:
-    """A worked example: tiny data, the app's code, the hand steps, and R."""
+    """A worked example: tiny data, the app's code, the worked steps, and R."""
     data: Tuple[Table, ...]
     code: str
     steps: Tuple[Step, ...]

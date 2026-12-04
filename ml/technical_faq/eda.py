@@ -41,7 +41,7 @@ HARD_LIMITS = Entry(
         "`tests/test_the_hard_limits_card_is_brief.py` hold the flagging and the card."),
     rows=(TableRow("read_hard_limits (ml/hard_limits.py); floor/ceiling bundle (ml/physiology_reference.py)",
                    "custom (reference data with cited sources)",
-                   "each limit checked against its source document (tests/test_every_hard_limit_names_its_source.py); flagging rule tests/test_impossible_values_are_flagged_at_upload.py; worked example hand = live = R"),),
+                   "each limit checked against its source document (tests/test_every_hard_limit_names_its_source.py); flagging rule tests/test_impossible_values_are_flagged_at_upload.py; worked example agrees with R 4.6.0"),),
     pytests=("tests/test_every_hard_limit_names_its_source.py", "tests/test_impossible_values_are_flagged_at_upload.py"),
     example=Example(
         data=(column("glucose (mg/dL)", (90, 5, 110, 2000, 130, 95, 102, 88)),),
@@ -99,9 +99,9 @@ PLAUSIBILITY_BAND = Entry(
         "weights; `tests/test_the_plausibility_cutoff_has_presets.py` holds the presets."),
     rows=(TableRow("weighted_percentile, round_outward (scripts/build_nhanes_bands.py); p01/p99 bundle (ml/physiology_reference.py)",
                    "custom (reference data from NHANES 2001-2018 public-use files)",
-                   "bundle held to the build output and the percentile definition to R quantile(type = 1) (tests/test_the_improbability_band_is_nhanes_percentiles.py); worked example hand = live = R"),
+                   "bundle held to the build output and the percentile definition to R quantile(type = 1) (tests/test_the_improbability_band_is_nhanes_percentiles.py); worked example agrees with R 4.6.0"),
           TableRow("plausibility_check (ml/eda_actions.py); PLAUSIBILITY_PRESETS, plausibility_band_exceeded (ml/physiology_reference.py)",
-                   "rule (application code)", "tests/test_the_plausibility_cutoff_has_presets.py; worked example hand = live = R")),
+                   "rule (application code)", "tests/test_the_plausibility_cutoff_has_presets.py; worked example agrees with R 4.6.0")),
     pytests=("tests/test_the_improbability_band_is_nhanes_percentiles.py", "tests/test_the_plausibility_cutoff_has_presets.py"),
     conventions=(
         Convention("Weighted versus unweighted percentiles",
@@ -188,9 +188,9 @@ MISSINGNESS_SCREEN = Entry(
         "`chisq.test` and `t.test`, and the q-values with `p.adjust(p, 'BH')`, including tied "
         "p-values; `tests/test_eda_diagnostics_match_r.py` pins them (largest difference "
         "3.3e-16). The Wilcoxon path is the rank-sum test checked in its own entry."),
-    rows=(TableRow("missingness_target_association with hand-written Benjamini-Hochberg (ml/eda_actions.py)",
+    rows=(TableRow("missingness_target_association with Benjamini-Hochberg written out in NumPy (ml/eda_actions.py)",
                    "custom (application code) using SciPy 1.18.0 tests",
-                   "R 4.6.0 fisher.test/chisq.test/t.test and p.adjust('BH') (tests/r/missingness_screen_reference.R), pinned in tests/test_eda_diagnostics_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 fisher.test/chisq.test/t.test and p.adjust('BH') (tests/r/missingness_screen_reference.R), pinned in tests/test_eda_diagnostics_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/missingness_screen_reference.R",),
     pytests=("tests/test_eda_diagnostics_match_r.py",),
     conventions=(
@@ -284,9 +284,9 @@ MUTUAL_INFORMATION = Entry(
     verification=(
         "A library call, checked against scikit-learn's documentation and Ross (2014); "
         "`tests/test_mutual_information_says_when_it_falls_back.py` holds the complete-case "
-        "handling. The worked example reproduces the estimate by hand and in base R."),
+        "handling. The worked example reproduces the estimate in base R."),
     rows=(TableRow("sklearn.feature_selection.mutual_info_classif / mutual_info_regression (n_neighbors=3, random_state=42)", "scikit-learn 1.9.0",
-                   "documentation check against Ross (2014); tests/test_mutual_information_says_when_it_falls_back.py; worked example hand = live = R"),),
+                   "documentation check against Ross (2014); tests/test_mutual_information_says_when_it_falls_back.py; worked example agrees with R 4.6.0"),),
     pytests=("tests/test_mutual_information_says_when_it_falls_back.py",),
     conventions=(
         Convention("Small classes make scikit-learn's estimate depend on rounding",
@@ -304,7 +304,7 @@ MUTUAL_INFORMATION = Entry(
     example=Example(
         data=(T(("Class 0: $x_i$", "$d_i$", "$m_i$", "Class 1: $x_i$", "$d_i$", "$m_i$"),
                 *(r for r in zip(_MI_X0, _MI_D0, _MI_M0, _MI_X1, _MI_D1, _MI_M1)),
-                caption="Sixteen rows, eight per class; the d and m columns are the hand calculation's first step",
+                caption="Sixteen rows, eight per class; the d and m columns are the first step below",
                 align="rrrrrr"),),
         code=(
             "import numpy as np\n"
@@ -363,7 +363,7 @@ LEVERAGE_COOK = Entry(
         "`tests/test_cooks_distance_matches_r.py` pin them; `tests/test_the_leverage_rule_says_k.py` "
         "holds the $2k/n$ rule."),
     rows=(TableRow("influence_diagnostics (ml/eda_actions.py)", "custom (application code) using scikit-learn and NumPy",
-                   "R 4.6.0 hatvalues(lm), cooks.distance(lm) (tests/r/influence_reference.R, tests/r/leverage_rule_reference.R), pinned in tests/test_eda_diagnostics_match_r.py, tests/test_cooks_distance_matches_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 hatvalues(lm), cooks.distance(lm) (tests/r/influence_reference.R, tests/r/leverage_rule_reference.R), pinned in tests/test_eda_diagnostics_match_r.py, tests/test_cooks_distance_matches_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/influence_reference.R", "tests/r/leverage_rule_reference.R"),
     pytests=("tests/test_eda_diagnostics_match_r.py", "tests/test_cooks_distance_matches_r.py", "tests/test_the_leverage_rule_says_k.py"),
     conventions=(
@@ -437,7 +437,7 @@ VIF = Entry(
         "the `car::vif` definition, in base R; `tests/test_eda_diagnostics_match_r.py` pins them "
         "(largest difference 7.1e-15)."),
     rows=(TableRow("multicollinearity_vif (ml/eda_actions.py); vif_availability (ml/regime.py)", "custom (application code) using scikit-learn",
-                   "R 4.6.0 1/(1 - R^2) via lm and diag(solve(cor(X))), the car::vif definition (tests/r/vif_reference.R), pinned in tests/test_eda_diagnostics_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 1/(1 - R^2) via lm and diag(solve(cor(X))), the car::vif definition (tests/r/vif_reference.R), pinned in tests/test_eda_diagnostics_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/vif_reference.R",),
     pytests=("tests/test_eda_diagnostics_match_r.py", "tests/test_a_refused_diagnostic_does_not_read_as_a_result.py"),
     conventions=(
@@ -526,7 +526,7 @@ RESIDUAL_NORMALITY = Entry(
         "same median filling; `tests/test_eda_diagnostics_match_r.py` pins $W$ and $p$ (largest "
         "difference 2.7e-19). Both use Royston's algorithm AS R94."),
     rows=(TableRow("normality_residuals (ml/eda_actions.py) with scipy.stats.shapiro", "custom (application code) using SciPy 1.18.0",
-                   "R 4.6.0 shapiro.test(residuals(lm())) (tests/r/residual_normality_reference.R), pinned in tests/test_eda_diagnostics_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 shapiro.test(residuals(lm())) (tests/r/residual_normality_reference.R), pinned in tests/test_eda_diagnostics_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/residual_normality_reference.R",),
     pytests=("tests/test_eda_diagnostics_match_r.py",),
     conventions=(
@@ -595,7 +595,7 @@ CLUSTERING_STABILITY = Entry(
         "`mclust::adjustedRandIndex` definition) and the permutation $p$ in base R; "
         "`tests/test_clustering_statistics_match_r.py` pins them (largest difference 1.8e-17)."),
     rows=(TableRow("seed_stability, sweep_k (ml/clustering.py); adjusted_rand_score, silhouette_score, KMeans", "custom (application code) using scikit-learn 1.9.0",
-                   "R 4.6.0 ARI from table()/choose() (mclust definition) and (1 + b)/(1 + m) (tests/r/clustering_reference.R), pinned in tests/test_clustering_statistics_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 ARI from table()/choose() (mclust definition) and (1 + b)/(1 + m) (tests/r/clustering_reference.R), pinned in tests/test_clustering_statistics_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/clustering_reference.R",),
     pytests=("tests/test_clustering_statistics_match_r.py", "tests/test_clustering.py"),
     conventions=(
@@ -632,7 +632,7 @@ CLUSTERING_STABILITY = Entry(
             Value("mean ARI", "Mean ARI", (1 + 2 * _ARI) / 3), Value("min ARI", "Minimum ARI", _ARI),
         ),
         note=("The app refits k-means for each seed; the example starts from the labelings so the "
-              "agreement score can be followed by hand."),
+              "agreement score can be followed step by step."),
     ),
 )
 
@@ -664,7 +664,7 @@ CLUSTERING_OUTCOME = Entry(
         "squares) and `tests/r/cramers_v_reference.R`; `tests/test_clustering_statistics_match_r.py` "
         "and `tests/test_cramers_v_uses_the_uncorrected_chi_square.py` pin them."),
     rows=(TableRow("target_association, _cramers_v (ml/clustering.py)", "custom (application code) using SciPy 1.18.0",
-                   "R 4.6.0 chisq.test, kruskal.test, aov sums of squares, DescTools CramerV definition (tests/r/clustering_reference.R, tests/r/cramers_v_reference.R), pinned in tests/test_clustering_statistics_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 chisq.test, kruskal.test, aov sums of squares, DescTools CramerV definition (tests/r/clustering_reference.R, tests/r/cramers_v_reference.R), pinned in tests/test_clustering_statistics_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/clustering_reference.R", "tests/r/cramers_v_reference.R"),
     pytests=("tests/test_clustering_statistics_match_r.py", "tests/test_cramers_v_uses_the_uncorrected_chi_square.py"),
     conventions=(

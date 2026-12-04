@@ -66,7 +66,7 @@ BCA = Entry(
         "difference 8.9e-15). The same script prints `boot::boot.ci(type = 'bca')` for "
         "contrast."),
     rows=(TableRow("bootstrap_metric, _bca_constants, _bca_ci, _jackknife_values", "custom (application code, ml/bootstrap.py)",
-                   "R 4.6.0 Efron-Tibshirani BCa in base R on the app's replicates, boot::boot.ci for contrast (tests/r/bca_reference.R), pinned in tests/test_bca_uses_the_full_jackknife.py; worked example hand = live = R"),),
+                   "R 4.6.0 Efron-Tibshirani BCa in base R on the app's replicates, boot::boot.ci for contrast (tests/r/bca_reference.R), pinned in tests/test_bca_uses_the_full_jackknife.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/bca_reference.R",),
     pytests=("tests/test_bca_uses_the_full_jackknife.py", "tests/test_bootstrap.py"),
     conventions=(
@@ -166,7 +166,7 @@ SEED_SENSITIVITY = Entry(
         "`tests/test_standard_deviations_use_n_minus_1.py` pin them."),
     rows=(TableRow("_seed_summary_table (pages/08); sensitivity_summary_table, sensitivity_random_seeds (ml/sensitivity.py)",
                    "custom (application code; pandas)",
-                   "R 4.6.0 mean()/sd()/range() (tests/r/sample_sd_reference.R), pinned in tests/test_seed_sensitivity_summary_matches_r.py, tests/test_standard_deviations_use_n_minus_1.py; worked example hand = live = R"),),
+                   "R 4.6.0 mean()/sd()/range() (tests/r/sample_sd_reference.R), pinned in tests/test_seed_sensitivity_summary_matches_r.py, tests/test_standard_deviations_use_n_minus_1.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/sample_sd_reference.R",),
     pytests=("tests/test_seed_sensitivity_summary_matches_r.py", "tests/test_standard_deviations_use_n_minus_1.py"),
     conventions=(

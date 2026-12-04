@@ -41,10 +41,10 @@ REGRESSION_METRICS = Entry(
     verification=(
         "`tests/r/library_metrics_reference.R` computes the four numbers in base R and "
         "`tests/test_library_metrics_match_r.py` pins them (largest difference 0). The "
-        "worked example below is checked the same way: hand, live and R agree."),
+        "worked example below is held to R the same way."),
     rows=(TableRow("calculate_regression_metrics (mean_absolute_error, mean_squared_error, r2_score; numpy.median)",
                    SKL + "; NumPy",
-                   "R 4.6.0 base-R formulas (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 base-R formulas (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/library_metrics_reference.R",),
     pytests=("tests/test_library_metrics_match_r.py",),
     conventions=(
@@ -119,7 +119,7 @@ ACCURACY_LOG_LOSS = Entry(
         "absent from the test rows), pinned by `tests/test_library_metrics_match_r.py` and "
         "`tests/test_log_loss_knows_its_classes.py`."),
     rows=(TableRow("calculate_classification_metrics (accuracy_score, log_loss)", SKL,
-                   "R 4.6.0 base-R formulas (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py and tests/test_log_loss_knows_its_classes.py; worked example hand = live = R"),),
+                   "R 4.6.0 base-R formulas (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py and tests/test_log_loss_knows_its_classes.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/library_metrics_reference.R",),
     pytests=("tests/test_library_metrics_match_r.py", "tests/test_log_loss_knows_its_classes.py"),
     conventions=(
@@ -189,7 +189,7 @@ F1_SCORE = Entry(
         "in base R; `tests/test_library_metrics_match_r.py` and "
         "`tests/test_f1_means_the_positive_class.py` pin them."),
     rows=(TableRow("f1_metric (f1_score, average='binary' with pos_label, or 'macro')", SKL,
-                   "R 4.6.0 base-R 2TP/(2TP+FP+FN) and macro mean (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py, tests/test_f1_means_the_positive_class.py; worked example hand = live = R"),),
+                   "R 4.6.0 base-R 2TP/(2TP+FP+FN) and macro mean (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py, tests/test_f1_means_the_positive_class.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/library_metrics_reference.R",),
     pytests=("tests/test_library_metrics_match_r.py", "tests/test_f1_means_the_positive_class.py"),
     conventions=(
@@ -263,7 +263,7 @@ ROC_AUC = Entry(
         "one-vs-rest mean in base R; `tests/test_library_metrics_match_r.py` and "
         "`tests/test_one_pr_auc_and_one_multiclass_auc.py` pin them."),
     rows=(TableRow("calculate_classification_metrics (roc_auc_score; multi_class='ovr', average='macro')", SKL,
-                   "R 4.6.0 Mann-Whitney pair count and macro one-vs-rest mean (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 Mann-Whitney pair count and macro one-vs-rest mean (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/library_metrics_reference.R",),
     pytests=("tests/test_library_metrics_match_r.py", "tests/test_one_pr_auc_and_one_multiclass_auc.py"),
     conventions=(
@@ -349,7 +349,7 @@ AVERAGE_PRECISION = Entry(
         "`tests/test_library_metrics_match_r.py` and "
         "`tests/test_one_pr_auc_and_one_multiclass_auc.py` pin it."),
     rows=(TableRow("calculate_classification_metrics (average_precision_score)", SKL,
-                   "R 4.6.0 base-R step sum (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 base-R step sum (tests/r/library_metrics_reference.R), pinned in tests/test_library_metrics_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/library_metrics_reference.R",),
     pytests=("tests/test_library_metrics_match_r.py", "tests/test_one_pr_auc_and_one_multiclass_auc.py"),
     conventions=(
@@ -441,7 +441,7 @@ CV_SUMMARIES = Entry(
         "definitions. The worked example is checked against base R."),
     rows=(TableRow("performance_rows, differences_from_best (ml/unseen_performance.py); cv_fold_differences (ml/eval.py)",
                    "custom (application code)",
-                   "R 4.6.0 mean()/sd()/range() (tests/r/model_validity_reference.R; worked example hand = live = R); tests/test_fold_scores_get_no_p_values.py"),
+                   "R 4.6.0 mean()/sd()/range() (tests/r/model_validity_reference.R; worked example agrees with R 4.6.0); tests/test_fold_scores_get_no_p_values.py"),
           TableRow("perform_cross_validation (KFold, StratifiedKFold, GroupKFold, StratifiedGroupKFold, TimeSeriesSplit)", SKL,
                    "documentation check of fold construction; tests/test_cv_strategies.py, tests/test_cv_keeps_out_of_fold_predictions.py"),
           TableRow("validation_gap_interval (percentile bootstrap, 1,000 resamples, seed 0)", "custom (application code)",

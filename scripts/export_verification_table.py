@@ -65,7 +65,7 @@ def table_markdown() -> str:
         "# Verification table",
         "",
         "Written by `scripts/export_verification_table.py` from `ml/technical_faq`, the registry "
-        "the Technical FAQ on the Theory Reference page renders. Do not edit by hand.",
+        "the Technical FAQ on the Theory Reference page renders. Do not edit it directly.",
         "",
         "| " + " | ".join(COLUMNS) + " |",
         "|" + "---|" * len(COLUMNS),

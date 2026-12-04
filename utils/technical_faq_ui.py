@@ -5,9 +5,10 @@ anchor, a one-line summary, and two collapsed toggles. The first holds what is
 computed (display formulas, rendered by KaTeX), by which function, what it
 means, how it was checked, where conventions differ, and references. The
 second, the worked example, runs only when opened. It shows, in this order:
-the data as small tables, the app's code, the hand calculation as numbered
-one-line steps, the R code, and a table of the live output beside the hand
-result and R 4.6.0's value.
+the data as small tables, the app's code, the steps as numbered one-line
+derivations a reader can check with a calculator, the R code, and a table of the
+live output beside the value the steps arrive at and R 4.6.0's value. R is the
+independent check; the steps show the arithmetic.
 
 Other pages link to an entry with `utils.faq_links.render_faq_link`; the link's
 `?faq=<anchor>` opens that entry's details here.
@@ -137,7 +138,7 @@ def _render_table(t: Table) -> None:
 
 
 def steps_markdown(steps) -> str:
-    """The hand calculation as a numbered list, one line per step."""
+    """The worked steps as a numbered list, one line per step."""
     lines = []
     for i, s in enumerate(steps, start=1):
         math_part = ""
@@ -193,10 +194,10 @@ def comparison_markdown(e: faq.Entry, res: dict) -> str:
     for v in e.example.values:
         live = float(res[v.name])
         r = faq.r_value(e, v)
-        ok = (v.hand is None or _close(live, v.hand, v.tol)) and _close(live, r, v.r_tol or v.tol)
-        rows.append((v.label, _fmt(live), _fmt(v.hand) if v.hand is not None else "not by hand",
+        ok = (v.derived is None or _close(live, v.derived, v.tol)) and _close(live, r, v.r_tol or v.tol)
+        rows.append((v.label, _fmt(live), _fmt(v.derived) if v.derived is not None else "—",
                      _fmt(r), "✓" if ok else "✗"))
-    return table_markdown(Table(("Number", "Live (computed now)", "By hand", f"R {faq.r_version()}", ""),
+    return table_markdown(Table(("Number", "App (live)", "Step by step", f"R {faq.r_version()}", ""),
                                 tuple(rows), align="lrrrc"))
 
 
@@ -214,7 +215,8 @@ def _render_example(e: faq.Entry) -> None:
     except Exception as exc:  # shown, never hidden: a failing example is a finding
         st.error(f"The example did not run: {type(exc).__name__}: {exc}")
         return
-    _label("Hand calculation")
+    _label("Step by step")
+    st.caption("Each step is small enough to check with a calculator.")
     st.markdown(steps_markdown(ex.steps))
     _label("R")
     st.code(ex.r_code, language="r", wrap_lines=True)
@@ -223,7 +225,7 @@ def _render_example(e: faq.Entry) -> None:
         f"example's R code is in <a href='{faq.REPOSITORY_URL}{faq.R_SCRIPT_PATH.as_posix()}' "
         f"target='_blank' rel='noopener'>{faq.R_SCRIPT_PATH.as_posix()}</a>.</div>",
         unsafe_allow_html=True)
-    _label("Live vs hand vs R")
+    _label("App vs step by step vs R")
     st.markdown(comparison_markdown(e, res))
     extra = {k: val for k, val in res.items() if k not in {v.name for v in ex.values}}
     notes = []
@@ -253,7 +255,7 @@ def _render_entry(e: faq.Entry, open_anchor: Optional[str]) -> None:
     with st.expander("What is computed, and how it was checked", expanded=opened, type="compact"):
         _render_details(e)
     if e.example is not None:
-        box = st.expander("Worked example: check it by hand and in R", key=f"faq_example_{e.anchor}",
+        box = st.expander("Worked example: check it yourself, step by step and in R", key=f"faq_example_{e.anchor}",
                           on_change="rerun", type="compact")
         with box:
             if box.open:
@@ -268,8 +270,8 @@ def render_technical_faq() -> None:
         st.markdown(
             "<div class='faq-intro'>Every number the app reports: what is computed, by which "
             "function, what it means, and how it was checked. Each entry's worked example runs "
-            "the app's own code on data small enough to check by hand, and sets the live output "
-            "beside the hand calculation and the R code that reproduces it. The same registry "
+            "the app's own code on data small enough to follow step by step, and sets the live "
+            "output beside the R code that reproduces it, which is the independent check. The same registry "
             "writes the verification table, "
             f"<a href='{faq.REPOSITORY_URL}docs/technical_faq/verification_table.md' "
             "target='_blank' rel='noopener'>docs/technical_faq/verification_table.md</a>.</div>",

@@ -45,10 +45,10 @@ PERMUTATION_IMPORTANCE = Entry(
     verification=(
         "A library call, checked against scikit-learn's documentation; "
         "`tests/test_importance_and_pdp_say_what_they_measure.py` holds the scoring and labels. "
-        "The worked example reproduces scikit-learn's number by hand and in R from the "
-        "shuffles it drew."),
+        "R reproduces the worked example's numbers from the "
+        "shuffles scikit-learn drew."),
     rows=(TableRow("sklearn.inspection.permutation_importance (scoring='r2'/'accuracy', n_repeats, random_state=42)", SKL,
-                   "documentation check; tests/test_importance_and_pdp_say_what_they_measure.py; worked example hand = live = R"),),
+                   "documentation check; tests/test_importance_and_pdp_say_what_they_measure.py; worked example agrees with R 4.6.0"),),
     pytests=("tests/test_importance_and_pdp_say_what_they_measure.py",),
     conventions=(
         Convention("Std divides by the number of repeats",
@@ -144,9 +144,9 @@ PARTIAL_DEPENDENCE = Entry(
     verification=(
         "A library call, checked against scikit-learn's documentation; "
         "`tests/test_importance_and_pdp_say_what_they_measure.py` and `tests/test_pdp_2d.py` hold "
-        "the arguments. The worked example reproduces the curve by hand and in R."),
+        "the arguments. R reproduces the worked example's curve."),
     rows=(TableRow("sklearn.inspection.partial_dependence (kind='average', percentiles=(0.05, 0.95), grid_resolution=100 or 15)", SKL,
-                   "documentation check; tests/test_importance_and_pdp_say_what_they_measure.py, tests/test_pdp_2d.py; worked example hand = live = R"),),
+                   "documentation check; tests/test_importance_and_pdp_say_what_they_measure.py, tests/test_pdp_2d.py; worked example agrees with R 4.6.0"),),
     pytests=("tests/test_importance_and_pdp_say_what_they_measure.py", "tests/test_pdp_2d.py"),
     conventions=(
         Convention("Average versus individual curves",
@@ -217,10 +217,10 @@ SHAP_VALUES = Entry(
         "explainer."),
     verification=(
         "A library call, checked against the SHAP documentation; "
-        "`tests/test_shap_samples_rows_at_random.py` holds the row sampling. The worked example "
-        "reproduces both explainers' values by hand and in R."),
+        "`tests/test_shap_samples_rows_at_random.py` holds the row sampling. R reproduces "
+        "both explainers' values in the worked example."),
     rows=(TableRow("shap.TreeExplainer (tree_path_dependent), shap.LinearExplainer (independent masker), shap.KernelExplainer", "SHAP 0.52.0",
-                   "documentation check; tests/test_shap_samples_rows_at_random.py; worked example hand = live = R"),),
+                   "documentation check; tests/test_shap_samples_rows_at_random.py; worked example agrees with R 4.6.0"),),
     pytests=("tests/test_shap_samples_rows_at_random.py", "tests/test_shap_and_sensitivity.py"),
     conventions=(
         Convention("Interventional versus path-dependent",

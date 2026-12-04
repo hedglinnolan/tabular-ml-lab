@@ -1,7 +1,7 @@
 # Technical FAQ worked examples, reproduced in R.
 #
 # WRITTEN BY scripts/export_verification_table.py FROM ml/technical_faq; do not
-# edit by hand. Each block is the R code shown under one worked example on the
+# edit it directly. Each block is the R code shown under one worked example on the
 # Theory Reference page. Run with R 4.6.0 (base R and recommended packages):
 #
 #   Rscript --vanilla tests/r/technical_faq_examples.R

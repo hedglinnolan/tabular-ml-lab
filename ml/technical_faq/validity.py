@@ -50,7 +50,7 @@ VALIDITY_RESIDUALS = Entry(
         "Spearman correlation, and $G_1$/$G_2$ as e1071's type 2 in base R; "
         "`tests/test_model_validity_matches_r.py` pins them (largest difference 5e-16)."),
     rows=(TableRow("residual_pattern, spread_vs_fitted, residual_qq", "custom (application code, ml/model_validity.py) using NumPy and SciPy 1.18.0",
-                   "R 4.6.0 lm() + F test, cor(method = 'spearman'), e1071 type-2 skewness and kurtosis in base R (tests/r/model_validity_reference.R), pinned in tests/test_model_validity_matches_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 lm() + F test, cor(method = 'spearman'), e1071 type-2 skewness and kurtosis in base R (tests/r/model_validity_reference.R), pinned in tests/test_model_validity_matches_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/model_validity_reference.R",),
     pytests=("tests/test_model_validity_matches_r.py", "tests/test_validity_checks_from_known_truth.py"),
     conventions=(
@@ -81,7 +81,7 @@ VALIDITY_RESIDUALS = Entry(
             "result = {'spread_rho': spread.value, 'spread_warns': float(spread.status == 'warn'),\n"
             "          'G1': qq.plot['skew'], 'G2': qq.plot['excess_kurtosis'],\n"
             "          'qq_warns': float(qq.status == 'warn'),\n"
-            "          'pattern (not repeated by hand)': f\"{pattern.cell}: {pattern.reason}\"}"),
+            "          'pattern (not worked through here)': f\"{pattern.cell}: {pattern.reason}\"}"),
         steps=(
             S(r"$\lvert r\rvert$ rises with $\hat y$ in tied pairs; pair $k$ gets the mean rank of $2k-1$ and $2k$", r"\operatorname{rank}\lvert r\rvert = (1.5,\ 1.5,\ 3.5,\ 3.5,\ \dots,\ 19.5,\ 19.5)"),
             S(r"Pearson on the ranks: $\sum \operatorname{rank}\lvert r\rvert\cdot\operatorname{rank}\hat y = 2865$, $\sum \operatorname{rank}\lvert r\rvert^2 = 2865$, $\sum\operatorname{rank}\hat y^2 = 2870$, $n\bar R^2 = 2205$",
@@ -104,7 +104,7 @@ VALIDITY_RESIDUALS = Entry(
             Value("G2", "Adjusted excess kurtosis $G_2$", _G2),
             Value("qq_warns", "Q–Q check warns (1 = yes)", 0),
         ),
-        note=("The pattern check's cubic fit is shown live but not repeated by hand; "
+        note=("The pattern check's cubic fit is shown live but not worked through step by step; "
               "tests/r/model_validity_reference.R checks it against lm()."),
     ),
 )
@@ -148,7 +148,7 @@ VALIDITY_FIT = Entry(
         "Fold stability's random subsets and the separation linear program are checked by "
         "behavior in `tests/test_validity_checks_from_known_truth.py`, not against R."),
     rows=(TableRow("overfitting_gap, events_per_parameter, cooks_distance", "custom (application code, ml/model_validity.py) using SciPy 1.18.0",
-                   "R 4.6.0 cooks.distance(lm), qf(), sd() (tests/r/model_validity_reference.R), pinned in tests/test_model_validity_matches_r.py; worked example hand = live = R"),
+                   "R 4.6.0 cooks.distance(lm), qf(), sd() (tests/r/model_validity_reference.R), pinned in tests/test_model_validity_matches_r.py; worked example agrees with R 4.6.0"),
           TableRow("fold_stability, separation", "custom (application code, ml/model_validity.py) using NumPy and SciPy linprog",
                    "behavior on constructed cases (tests/test_validity_checks_from_known_truth.py); not compared with R")),
     r_scripts=("tests/r/model_validity_reference.R",),

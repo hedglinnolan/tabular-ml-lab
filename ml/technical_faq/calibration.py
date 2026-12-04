@@ -42,7 +42,7 @@ CALIBRATION_CURVE = Entry(
         "and `tapply`, and the Brier score as `rms::val.prob` defines it, in base R; "
         "`tests/test_calibration_curve_matches_r.py` pins them (largest difference 1.1e-16)."),
     rows=(TableRow("calibration_classification (bins, Brier, ECE, MCE)", "custom (application code, ml/calibration.py)",
-                   "R 4.6.0 cut()/tapply() and the rms::val.prob Brier definition (tests/r/calibration_curve_reference.R), pinned in tests/test_calibration_curve_matches_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 cut()/tapply() and the rms::val.prob Brier definition (tests/r/calibration_curve_reference.R), pinned in tests/test_calibration_curve_matches_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/calibration_curve_reference.R",),
     pytests=("tests/test_calibration_curve_matches_r.py",),
     conventions=(
@@ -90,7 +90,7 @@ CALIBRATION_CURVE = Entry(
     ),
 )
 
-# Two risk groups make the logistic fits solvable by hand: the slope model is
+# Two risk groups make the logistic fits solvable in closed form: the slope model is
 # saturated, and calibration-in-the-large is a quadratic in exp(a).
 _X1, _X2 = -math.log(4.0), math.log(1.5)          # logit(0.2), logit(0.6)
 _SLOPE = (math.log(1.5) - math.log(2 / 3)) / (_X2 - _X1)
@@ -138,7 +138,7 @@ CALIBRATION_SLOPE = Entry(
         "errors (largest difference 2.2e-16)."),
     rows=(TableRow("calibration_fit (ml/model_validity.py); weak_calibration (ml/calibration.py)",
                    "custom (application code; IRLS in NumPy)",
-                   "R 4.6.0 glm(binomial) with and without offset (tests/r/calibration_slope_reference.R, tests/r/calibration_reference.R), pinned in tests/test_calibration_intercept_is_calibration_in_the_large.py, tests/test_validity_checks_from_known_truth.py; worked example hand = live = R"),),
+                   "R 4.6.0 glm(binomial) with and without offset (tests/r/calibration_slope_reference.R, tests/r/calibration_reference.R), pinned in tests/test_calibration_intercept_is_calibration_in_the_large.py, tests/test_validity_checks_from_known_truth.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/calibration_slope_reference.R", "tests/r/calibration_reference.R"),
     pytests=("tests/test_calibration_intercept_is_calibration_in_the_large.py", "tests/test_validity_checks_from_known_truth.py"),
     conventions=(
@@ -157,7 +157,7 @@ CALIBRATION_SLOPE = Entry(
     example=Example(
         data=(T(("Group", "Rows", "Predicted risk $p$", "Events", "Observed rate"),
                 ("1", 5, 0.2, 2, 0.4), ("2", 5, 0.6, 3, 0.6), align="lrrrr"),),
-        data_note="Two risk groups keep both fits solvable by hand.",
+        data_note="Two risk groups keep both fits solvable in closed form.",
         code=(
             "import numpy as np\n"
             "from ml.calibration import weak_calibration\n"
@@ -218,7 +218,7 @@ C_STATISTIC = Entry(
         "count, and `wilcox.test`'s $W/(n_1 n_0)$); `tests/test_calibration_curve_matches_r.py` "
         "pins it on tied risks (difference 0)."),
     rows=(TableRow("c_statistic", "custom (application code, ml/calibration.py)",
-                   "R 4.6.0 rank()/pair count/wilcox.test W (tests/r/calibration_curve_reference.R), pinned in tests/test_calibration_curve_matches_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 rank()/pair count/wilcox.test W (tests/r/calibration_curve_reference.R), pinned in tests/test_calibration_curve_matches_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/calibration_curve_reference.R",),
     pytests=("tests/test_calibration_curve_matches_r.py",),
     references=("Harrell FE. Regression Modeling Strategies, 2nd ed. 2015, section 10.8.",),
@@ -272,7 +272,7 @@ REGRESSION_CALIBRATION = Entry(
         "`lm(obs ~ offset(pred))`; `tests/test_calibration_intercept_is_calibration_in_the_large.py` "
         "pins slope, calibration-in-the-large and $R^2$ (largest difference 8.9e-16)."),
     rows=(TableRow("calibration_regression (LinearRegression, r2_score, numpy.mean)", "custom (application code, ml/calibration.py) using scikit-learn 1.9.0",
-                   "R 4.6.0 lm() with and without offset (tests/r/calibration_slope_reference.R), pinned in tests/test_calibration_intercept_is_calibration_in_the_large.py; worked example hand = live = R"),),
+                   "R 4.6.0 lm() with and without offset (tests/r/calibration_slope_reference.R), pinned in tests/test_calibration_intercept_is_calibration_in_the_large.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/calibration_slope_reference.R",),
     pytests=("tests/test_calibration_intercept_is_calibration_in_the_large.py",),
     conventions=(
@@ -335,7 +335,7 @@ DECISION_CURVE = Entry(
         "defines net benefit (treat if $p \\ge p_t$); `tests/test_calibration_curve_matches_r.py` "
         "pins them (difference 0)."),
     rows=(TableRow("decision_curve_analysis", "custom (application code, ml/calibration.py)",
-                   "R 4.6.0 base-R net benefit as dcurves::dca defines it (tests/r/decision_curve_reference.R), pinned in tests/test_calibration_curve_matches_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 base-R net benefit as dcurves::dca defines it (tests/r/decision_curve_reference.R), pinned in tests/test_calibration_curve_matches_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/decision_curve_reference.R",),
     pytests=("tests/test_calibration_curve_matches_r.py",),
     references=("Vickers AJ, Elkin EB. Decision curve analysis. Med Decis Making 2006;26:565-574.",),

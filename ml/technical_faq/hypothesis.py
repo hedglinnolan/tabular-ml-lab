@@ -64,9 +64,9 @@ TABLE_ONE = Entry(
         "the r×c Fisher $p$ against `fisher.test`. Pinned by `tests/test_table_one_smd_and_fisher_rule.py` "
         "and `tests/test_table_one_uses_fisher_for_any_small_table.py` (largest difference 1.3e-15)."),
     rows=(TableRow("generate_table1, _smd, _smd_categorical, _is_normal (ml/table_one.py)", "custom (application code) using SciPy and statsmodels",
-                   "R 4.6.0 tableone SMD definitions and the expected-count rule (tests/r/table_one_reference.R), pinned in tests/test_table_one_smd_and_fisher_rule.py; worked example hand = live = R"),
+                   "R 4.6.0 tableone SMD definitions and the expected-count rule (tests/r/table_one_reference.R), pinned in tests/test_table_one_smd_and_fisher_rule.py; worked example agrees with R 4.6.0"),
           TableRow("fisher_exact_rxc (ml/fisher_rxc.py)", "custom (application code; FEXACT network algorithm)",
-                   "R 4.6.0 fisher.test (tests/r/fisher_rxc_reference.R), pinned in tests/test_table_one_uses_fisher_for_any_small_table.py; worked example hand = live = R")),
+                   "R 4.6.0 fisher.test (tests/r/fisher_rxc_reference.R), pinned in tests/test_table_one_uses_fisher_for_any_small_table.py; worked example agrees with R 4.6.0")),
     r_scripts=("tests/r/table_one_reference.R", "tests/r/fisher_rxc_reference.R"),
     pytests=("tests/test_table_one_smd_and_fisher_rule.py", "tests/test_table_one_uses_fisher_for_any_small_table.py", "tests/test_table_one.py"),
     conventions=(
@@ -153,7 +153,7 @@ WELCH_T = Entry(
         "`tests/r/welch_reference.R` runs `t.test()`; `tests/test_the_t_test_is_welch.py` pins $t$, df "
         "and $p$ (largest difference 1.8e-15)."),
     rows=(TableRow("welch_t_test (scipy.stats.ttest_ind, equal_var=False)", SCIPY,
-                   "R 4.6.0 t.test() (tests/r/welch_reference.R), pinned in tests/test_the_t_test_is_welch.py; worked example hand = live = R"),),
+                   "R 4.6.0 t.test() (tests/r/welch_reference.R), pinned in tests/test_the_t_test_is_welch.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/welch_reference.R",),
     pytests=("tests/test_the_t_test_is_welch.py",),
     conventions=(
@@ -216,7 +216,7 @@ PAIRED_T = Entry(
              "consistent across people can be detected with few pairs."),
     verification=("Checked against R's `t.test(d)` (= `t.test(after, before, paired = TRUE)`) in the "
                   "worked example."),
-    rows=(TableRow("paired_location_test (scipy.stats.ttest_1samp)", SCIPY, "R 4.6.0 t.test(paired = TRUE); worked example hand = live = R"),),
+    rows=(TableRow("paired_location_test (scipy.stats.ttest_1samp)", SCIPY, "R 4.6.0 t.test(paired = TRUE); worked example agrees with R 4.6.0"),),
     example=Example(
         data=(column("$d_i$", _D),),
         code=(
@@ -260,7 +260,7 @@ WELCH_ANOVA = Entry(
     verification=("`tests/r/welch_reference.R` runs `oneway.test(var.equal = FALSE)`; "
                   "`tests/test_the_anova_is_welch.py` pins $F$, df and $p$ (largest difference 1.3e-13)."),
     rows=(TableRow("welch_anova (statsmodels anova_oneway, use_var='unequal')", "statsmodels 0.14.6",
-                   "R 4.6.0 oneway.test(var.equal = FALSE) (tests/r/welch_reference.R), pinned in tests/test_the_anova_is_welch.py; worked example hand = live = R"),),
+                   "R 4.6.0 oneway.test(var.equal = FALSE) (tests/r/welch_reference.R), pinned in tests/test_the_anova_is_welch.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/welch_reference.R",),
     pytests=("tests/test_the_anova_is_welch.py",),
     conventions=(
@@ -323,7 +323,7 @@ WILCOXON_SIGNED_RANK = Entry(
         "`tests/r/wilcoxon_reference.R` prints R 4.6.0's `wilcox.test` results on tied and "
         "zero-containing samples; `tests/test_wilcoxon_tests_match_r_4_6.py` pins $V$ and $p$."),
     rows=(TableRow("wilcoxon_signed_rank_test (ml/stats_tests.py)", "custom (application code, R 4.6.0 algorithm)",
-                   "R 4.6.0 wilcox.test (tests/r/wilcoxon_reference.R), pinned in tests/test_wilcoxon_tests_match_r_4_6.py; worked example hand = live = R"),),
+                   "R 4.6.0 wilcox.test (tests/r/wilcoxon_reference.R), pinned in tests/test_wilcoxon_tests_match_r_4_6.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/wilcoxon_reference.R",),
     pytests=("tests/test_wilcoxon_tests_match_r_4_6.py", "tests/test_wilcoxon_and_fisher_follow_r.py"),
     conventions=(
@@ -419,7 +419,7 @@ MANN_WHITNEY = Entry(
         "`tests/r/wilcoxon_reference.R` and `tests/r/welch_reference.R` print R 4.6.0's "
         "`wilcox.test(x, y)`; `tests/test_wilcoxon_tests_match_r_4_6.py` pins $W$ and $p$."),
     rows=(TableRow("wilcoxon_rank_sum_test (ml/stats_tests.py)", "custom (application code, R 4.6.0 algorithm)",
-                   "R 4.6.0 wilcox.test(x, y) (tests/r/wilcoxon_reference.R), pinned in tests/test_wilcoxon_tests_match_r_4_6.py; worked example hand = live = R"),),
+                   "R 4.6.0 wilcox.test(x, y) (tests/r/wilcoxon_reference.R), pinned in tests/test_wilcoxon_tests_match_r_4_6.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/wilcoxon_reference.R",),
     pytests=("tests/test_wilcoxon_tests_match_r_4_6.py",),
     conventions=(
@@ -458,7 +458,7 @@ MANN_WHITNEY = Entry(
               r"p = \min\!\left(2\cdot\tfrac{3}{20},\ 2\cdot 1,\ 1\right) = 0.3"),
             S("For contrast, the normal approximation: mean 4.5, tie-corrected variance 4.65", r"z = \frac{1 - 4.5 + 0.5}{\sqrt{4.65}} = -1.391215,\quad p = 0.164160"),
             S("Larger example: $x$ has pooled ranks (1, 3, 3, 6, 8, 9)", r"W = 30 - 21 = 9"),
-            S("Its exact $p$ counts 1,716 splits (R 4.6.0: 0.0874, not repeated by hand); the normal approximation, variance 47.788462",
+            S("Its exact $p$ counts 1,716 splits (R 4.6.0: 0.0874; too many to list here); the normal approximation, variance 47.788462",
               r"z = \frac{9 - 21 + 0.5}{6.912920} = -1.663557,\quad p = 0.096202"),
         ),
         r_code=(
@@ -492,7 +492,7 @@ KRUSKAL = Entry(
     verification=("`tests/r/hypothesis_tests_reference.R` runs `kruskal.test`; "
                   "`tests/test_hypothesis_tests_match_r.py` pins $H$ and $p$ (largest difference 3.5e-18)."),
     rows=(TableRow("k_sample_location_test (scipy.stats.kruskal)", SCIPY,
-                   "R 4.6.0 kruskal.test (tests/r/hypothesis_tests_reference.R), pinned in tests/test_hypothesis_tests_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 kruskal.test (tests/r/hypothesis_tests_reference.R), pinned in tests/test_hypothesis_tests_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/hypothesis_tests_reference.R",),
     pytests=("tests/test_hypothesis_tests_match_r.py",),
     references=("Kruskal WH, Wallis WA. Use of ranks in one-criterion variance analysis. JASA 1952;47:583-621.",),
@@ -541,7 +541,7 @@ CHI_SQUARE = Entry(
     verification=("`tests/r/hypothesis_tests_reference.R` runs `chisq.test` on a 2×2 (Yates) and a 2×3 "
                   "table; `tests/test_hypothesis_tests_match_r.py` pins them (largest difference 8.9e-16)."),
     rows=(TableRow("categorical_association_test (scipy.stats.chi2_contingency, correction=True)", SCIPY,
-                   "R 4.6.0 chisq.test (tests/r/hypothesis_tests_reference.R), pinned in tests/test_hypothesis_tests_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 chisq.test (tests/r/hypothesis_tests_reference.R), pinned in tests/test_hypothesis_tests_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/hypothesis_tests_reference.R",),
     pytests=("tests/test_hypothesis_tests_match_r.py", "tests/test_hypothesis_testing_reports_cramers_v.py"),
     conventions=(
@@ -603,7 +603,7 @@ CRAMERS_V = Entry(
                   "`tests/test_cramers_v_uses_the_uncorrected_chi_square.py` and "
                   "`tests/test_hypothesis_testing_reports_cramers_v.py` pin it."),
     rows=(TableRow("cramers_v (ml/stats_tests.py), _cramers_v (ml/clustering.py)", "custom (application code) using SciPy chi2_contingency(correction=False)",
-                   "R 4.6.0 chisq.test(correct = FALSE), the DescTools::CramerV definition (tests/r/cramers_v_reference.R), pinned in tests/test_cramers_v_uses_the_uncorrected_chi_square.py; worked example hand = live = R"),),
+                   "R 4.6.0 chisq.test(correct = FALSE), the DescTools::CramerV definition (tests/r/cramers_v_reference.R), pinned in tests/test_cramers_v_uses_the_uncorrected_chi_square.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/cramers_v_reference.R",),
     pytests=("tests/test_cramers_v_uses_the_uncorrected_chi_square.py", "tests/test_hypothesis_testing_reports_cramers_v.py"),
     conventions=(
@@ -670,7 +670,7 @@ FISHER_EXACT = Entry(
         "(its own root finder run to tolerance 1e-13); `tests/test_hypothesis_tests_match_r.py` and "
         "`tests/test_wilcoxon_and_fisher_follow_r.py` pin them (1.2e-12 relative)."),
     rows=(TableRow("categorical_association_test (scipy.stats.fisher_exact); fisher_conditional_or (scipy.stats.contingency.odds_ratio, kind='conditional')", SCIPY,
-                   "R 4.6.0 fisher.test p, conditional MLE and CI (tests/r/hypothesis_tests_reference.R), pinned in tests/test_hypothesis_tests_match_r.py, tests/test_wilcoxon_and_fisher_follow_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 fisher.test p, conditional MLE and CI (tests/r/hypothesis_tests_reference.R), pinned in tests/test_hypothesis_tests_match_r.py, tests/test_wilcoxon_and_fisher_follow_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/hypothesis_tests_reference.R",),
     pytests=("tests/test_hypothesis_tests_match_r.py", "tests/test_wilcoxon_and_fisher_follow_r.py"),
     conventions=(
@@ -745,7 +745,7 @@ SHAPIRO_WILK = Entry(
     verification=("`tests/r/hypothesis_tests_reference.R` runs `shapiro.test`; "
                   "`tests/test_hypothesis_tests_match_r.py` pins $W$ and $p$ (largest difference 6.8e-16)."),
     rows=(TableRow("normality_check (scipy.stats.shapiro); _is_normal (ml/table_one.py)", SCIPY,
-                   "R 4.6.0 shapiro.test (tests/r/hypothesis_tests_reference.R), pinned in tests/test_hypothesis_tests_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 shapiro.test (tests/r/hypothesis_tests_reference.R), pinned in tests/test_hypothesis_tests_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/hypothesis_tests_reference.R",),
     pytests=("tests/test_hypothesis_tests_match_r.py",),
     references=("Shapiro SS, Wilk MB. An analysis of variance test for normality. Biometrika 1965;52:591-611.",
@@ -790,7 +790,7 @@ CORRELATION = Entry(
     verification=("Checked against R's `cor.test` with each method in the worked example; Kendall's "
                   "variant b matches R's `cor.test(method = 'kendall')`."),
     rows=(TableRow("correlation_test (scipy.stats.pearsonr, spearmanr, kendalltau)", SCIPY,
-                   "R 4.6.0 cor.test (worked example hand = live = R)"),),
+                   "R 4.6.0 cor.test (worked example agrees with R 4.6.0)"),),
     conventions=(
         Convention("Spearman's $p$: $t$ approximation (SciPy) versus exact (R's default)",
                    "For fewer than 1,290 pairs without ties, R's `cor.test(method = 'spearman')` "
@@ -854,7 +854,7 @@ MULTIPLICITY = Entry(
                   "BH, BY, bonferroni and holm; `tests/test_importance_and_multiplicity_match_r.py` pins "
                   "them (largest difference 5.6e-17)."),
     rows=(TableRow("expected_by_chance, family_wise_error_rate, adjust (ml/multiplicity.py; statsmodels multipletests)", "custom (application code) using statsmodels 0.14.6",
-                   "R 4.6.0 arithmetic and p.adjust (tests/r/multiplicity_reference.R), pinned in tests/test_importance_and_multiplicity_match_r.py; worked example hand = live = R"),),
+                   "R 4.6.0 arithmetic and p.adjust (tests/r/multiplicity_reference.R), pinned in tests/test_importance_and_multiplicity_match_r.py; worked example agrees with R 4.6.0"),),
     r_scripts=("tests/r/multiplicity_reference.R",),
     pytests=("tests/test_importance_and_multiplicity_match_r.py",),
     conventions=(
