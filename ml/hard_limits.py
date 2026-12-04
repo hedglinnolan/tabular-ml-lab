@@ -78,10 +78,20 @@ UNCLEAR_UNIT = "unclear"
 
 
 def fmt_limit(x: float) -> str:
-    """A limit as the card prints it: the bundle's own digits, and a converted
-    limit to four significant figures (0.5556 mmol/L, 125523 kJ)."""
+    """A limit as the card prints it, rounded the way a reader writes it.
+
+    Two decimals below 10, one below 1,000, none above: a converted limit
+    reads 0.56-80.9 mmol/L or 21.5-107.1 inches, and every limit the bundle
+    states (2.13, 54.6, 1456) keeps its own digits. The comparison itself
+    uses the exact limit; this is only how it is shown.
+    """
     x = float(x)
-    return f"{x:.0f}" if abs(x) >= 1e4 else f"{x:.4g}"
+    a = abs(x)
+    if a >= 1000:
+        return f"{x:.0f}"
+    s = f"{x:.1f}" if a >= 10 else f"{x:.2f}"
+    s = s.rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
 
 
 @dataclass
@@ -311,20 +321,93 @@ def readings_table(readings: Sequence[HardLimitReading]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def unclear_note(reading: HardLimitReading) -> str:
-    """What an unclear unit did to the check, and why it is unclear."""
-    why = reading.unit_explanation or "Unit unclear. Check the unit in your source records."
-    units = reading.candidates
-    if not units:
-        return (f"**{reading.column}** was not checked against its hard limits, so "
-                f"no row in it is flagged. {why}")
-    head = "Unit unclear: "
-    if why.startswith(head):
-        why = why[len(head)].upper() + why[len(head) + 1:]
-    where = ("either unit" if len(units) == 2 else
-             "any of these units" if len(units) > 2 else units[0])
-    return (f"**{reading.column}** — Unit unclear ({units_phrase(units)}): only values "
-            f"impossible in {where} are flagged. {why}")
+# ── the brief card: one row per variable worth a look, one list to copy ──────
+
+def _where(units: Sequence[str]) -> str:
+    return ("either unit" if len(units) == 2 else
+            "any of these units" if len(units) > 2 else units[0])
+
+
+def read_as_text(r: HardLimitReading) -> str:
+    """'glucose, mmol/L', 'weight, unit unclear (kg or lb)', 'hba1c, unit unclear'."""
+    if not r.unit_unclear:
+        unit = r.inferred_unit or r.unit or ""
+        return f"{r.variable}, {unit}" if unit else str(r.variable)
+    if r.candidates:
+        return f"{r.variable}, unit unclear ({units_phrase(r.candidates)})"
+    return f"{r.variable}, unit unclear"
+
+
+def short_limits_text(r: HardLimitReading) -> str:
+    """The limits the values were compared with, in short form."""
+    own = r.column_limits
+    if own is None:
+        return r.stated_limits_text()
+    lo, hi, unit = own
+    if r.unit_unclear:
+        return f"{fmt_limit(lo)}–{fmt_limit(hi)} in {unit}"
+    return f"{fmt_limit(lo)}–{fmt_limit(hi)} {unit}"
+
+
+def flagged_text(r: HardLimitReading) -> str:
+    """How many values were flagged, and what an unclear unit did to the check."""
+    if not r.checked:
+        return "not checked: no unit the app knows fits these values"
+    count = f"{r.n_outside:,} of {r.n_present:,}"
+    if r.unit_unclear:
+        return f"{count}; only values impossible in {_where(r.candidates)} are flagged"
+    return count
+
+
+def count_table(readings: Sequence[HardLimitReading]) -> pd.DataFrame:
+    """One row per column with a flagged value or an unclear unit."""
+    rows = [{COLUMN_LABEL: r.column, "Read as": read_as_text(r),
+             "Flagged": flagged_text(r), "Hard limits": short_limits_text(r)}
+            for r in readings if r.n_outside or r.unit_unclear]
+    return pd.DataFrame(rows, columns=[COLUMN_LABEL, "Read as", "Flagged", "Hard limits"])
+
+
+def _value_text(v: Any) -> str:
+    try:
+        return f"{float(v):g}"
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def copy_text(readings: Sequence[HardLimitReading], id_col: Optional[str] = None) -> str:
+    """Every flagged entry, one line per variable, for pasting into a query.
+
+    glucose (mmol/L), 2 values: row 7 = 95 (above 80.9); row 31 = 0.2 (below 0.56)
+    """
+    lines = []
+    for r in readings:
+        if not r.n_outside:
+            continue
+        unit = (r.inferred_unit or r.unit) if not r.unit_unclear else (
+            f"unit unclear: {units_phrase(r.candidates)}")
+        entries = []
+        for _, row in r.flagged.iterrows():
+            who = f"row {row[ROW_LABEL]}"
+            if id_col and id_col in r.flagged.columns:
+                who += f" ({id_col} {row[id_col]})"
+            entries.append(f"{who} = {_value_text(row[VALUE_LABEL])} ({row[LIMIT_LABEL]})")
+        n = r.n_outside
+        lines.append(f"{r.column} ({unit}), {n:,} value{'' if n == 1 else 's'}: "
+                     + "; ".join(entries))
+    return "\n".join(lines)
+
+
+def quiet_summary(readings: Sequence[HardLimitReading]) -> str:
+    """The columns the table leaves out: checked with nothing flagged, and not recognized."""
+    quiet = [f"{r.column} ({read_as_text(r)})" for r in readings
+             if r.checked and not r.n_outside and not r.unit_unclear]
+    unknown = [r.column for r in readings if not r.recognized]
+    parts = []
+    if quiet:
+        parts.append("Checked, nothing flagged: " + ", ".join(quiet) + ".")
+    if unknown:
+        parts.append("Not recognized, so not checked: " + ", ".join(unknown) + ".")
+    return " ".join(parts)
 
 
 #: Where each door sends a suspected entry error in the outcome. The Guided

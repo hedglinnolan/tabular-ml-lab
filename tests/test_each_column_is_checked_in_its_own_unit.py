@@ -123,7 +123,7 @@ def test_the_limits_are_expressed_in_the_columns_unit():
     assert unit == "mmol/L"
     assert (lo, hi) == (pytest.approx(g["floor"] / 18.0),
                         pytest.approx(g["ceiling"] / 18.0))
-    assert glucose.limits_text() == "0.5556–80.89 mmol/L (10–1456 mg/dL)"
+    assert glucose.limits_text() == "0.56–80.9 mmol/L (10–1456 mg/dL)"
     assert height.column_limits[2] == "inches"
     assert kcal.column_limits[2] == "kJ"
 
@@ -135,7 +135,7 @@ def test_an_impossible_value_in_an_alternative_unit_is_still_flagged():
     df.loc[7, "glucose"] = 0.6        # inside
     (glucose, _h, _k) = read_hard_limits(df)
     assert list(glucose.flagged["Row"]) == [5, 6]
-    assert list(glucose.flagged["Limit broken"]) == ["below 0.5556", "above 80.89"]
+    assert list(glucose.flagged["Limit broken"]) == ["below 0.56", "above 80.9"]
 
 
 # ── a unit that cannot be told apart: only what is impossible in every unit ─
@@ -189,12 +189,12 @@ def test_a_column_that_fits_two_units_flags_only_values_impossible_in_both():
 
 
 def test_the_card_says_only_impossible_values_are_flagged():
-    from ml.hard_limits import unclear_note
+    from ml.hard_limits import count_table
     (reading,) = read_hard_limits(_two_unit_weight())
-    note = unclear_note(reading)
-    assert "Unit unclear (kg or lb): only values impossible in either unit are flagged." in note
-    assert "cannot be told apart" in note
-    assert "not checked" not in note
+    row = count_table([reading]).iloc[0]
+    assert row["Read as"] == "weight, unit unclear (kg or lb)"
+    assert row["Flagged"] == "2 of 100; only values impossible in either unit are flagged"
+    assert row["Hard limits"] == "2.13–1400 in kg or lb"
 
 
 def test_an_unclear_column_is_never_flagged_past_half():
@@ -287,22 +287,45 @@ def test_the_filter_gates_an_unclear_column_on_the_same_limits_as_the_card():
     assert set(df.index) - set(kept.index) == set(card_w.flagged["Row"]) == {97, 99}
 
 
-# ── the card puts what to check before the citations ──────────────────────
+# ── the card is brief: a sentence, a count per variable, one copy, one link ──
 
-def test_the_card_shows_the_flagged_rows_before_the_sources(monkeypatch):
+def _card_calls(monkeypatch, df):
     import utils.hard_limit_card as card
     calls = []
-    for name in ("caption", "dataframe", "info", "success", "warning",
+    for name in ("caption", "dataframe", "table", "info", "success", "warning",
                  "markdown", "download_button", "code"):
         monkeypatch.setattr(card.st, name,
-                            lambda *a, _n=name, **k: calls.append((_n, str(a[0]) if a else "")))
-    df = _mixed()
+                            lambda *a, _n=name, **k: calls.append((_n, a[0] if a else "")))
+    copied = []
+    monkeypatch.setattr(card, "_render_copy_button", lambda text, n: copied.append((text, n)))
+    monkeypatch.setattr(card.st, "columns", lambda spec: [_Ctx(), _Ctx()])
     card.render_hard_limit_card(df, list(df.columns))
+    return calls, copied
+
+
+class _Ctx:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_the_card_is_one_sentence_one_count_table_and_one_copy(monkeypatch):
+    from utils.hard_limit_card import FLAGGED_LEAD, HARD_LIMITS_ANCHOR, THEORY_PAGE_PATH
+    df = _mixed()
+    calls, copied = _card_calls(monkeypatch, df)
     kinds = [n for n, _ in calls]
-    sources = next(i for i, (n, t) in enumerate(calls)
-                   if n == "markdown" and "Where each limit comes from" in t)
-    assert kinds.index("info") < kinds.index("warning") < sources
-    assert any(n == "info" and "hba1c" in t and "not checked" in t for n, t in calls)
+    assert "dataframe" not in kinds and "code" not in kinds, "no per-variable row tables"
+    assert kinds.count("table") == 1
+    table = next(t for n, t in calls if n == "table")
+    assert list(table.index) == ["bp_sys", "hba1c"], "flagged and unclear variables only"
+    assert table.loc["hba1c", "Flagged"].startswith("not checked")
+    assert any(n == "markdown" and t == FLAGGED_LEAD for n, t in calls)
+    link = next(t for n, t in calls if n == "markdown" and "target=\"_blank\"" in str(t))
+    assert f'href="{THEORY_PAGE_PATH}#{HARD_LIMITS_ANCHOR}"' in link
+    assert not any("Where each limit comes from" in str(t) for _, t in calls)
+    assert copied == [("bp_sys (mmHg), 1 value: row 0 = 900 (above 300)", 1)]
 
 
 # ── no text points to a unit control the app does not have ────────────────
