@@ -859,6 +859,9 @@ def analyze_confusion_matrix(
 def analyze_bland_altman(a: np.ndarray, b: np.ndarray) -> Dict[str, Any]:
     """
     Stats for Bland–Altman narrative: mean difference, LoA, proportion outside LoA.
+
+    LoA = mean(d) ± 1.96 · SD(d) with the sample SD (n − 1), as Bland & Altman
+    (1986) and R's ``sd()`` compute it.
     """
     a = np.asarray(a, dtype=float).ravel()
     b = np.asarray(b, dtype=float).ravel()
@@ -868,7 +871,7 @@ def analyze_bland_altman(a: np.ndarray, b: np.ndarray) -> Dict[str, Any]:
     a, b = a[valid], b[valid]
     diff = a - b
     mean_diff = float(np.mean(diff))
-    std_diff = float(np.std(diff))
+    std_diff = float(np.std(diff, ddof=1))
     if std_diff == 0:
         return {}
     loa_low = mean_diff - 1.96 * std_diff
