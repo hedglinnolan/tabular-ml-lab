@@ -24,6 +24,16 @@ from ml.feature_selection import (
     stability_bound_sentence, stability_parameters,
 )
 
+
+def _count(n: int, singular: str, plural: str = None) -> str:
+    """'1 feature', '3 features': a count with the noun in the right number."""
+    return f"{n} {singular if n == 1 else (plural or singular + 's')}"
+
+
+# The score column each method's table shows: stability selection's score is
+# the share of halves that selected the feature.
+_SCORE_COLUMN = {"Stability Selection": "Selection frequency"}
+
 init_session_state()
 
 st.set_page_config(page_title="Feature Selection", page_icon="🎯", layout="wide")
@@ -133,12 +143,14 @@ st.caption(f"📊 {len(numeric_features)} numeric features available · Target: 
 
 if categorical_excluded:
     st.info(
-        f"ℹ️ **{len(categorical_excluded)} non-numeric feature(s)** "
+        f"ℹ️ **{_count(len(categorical_excluded), 'non-numeric feature')}** "
         f"({', '.join(categorical_excluded[:5])}"
         f"{'...' if len(categorical_excluded) > 5 else ''}) "
-        f"are excluded from ranking — selection methods require numeric inputs. "
-        f"They are carried through into the modeling feature set when you apply "
-        f"a selection below, and the manual selector lets you drop them by hand."
+        f"{'is' if len(categorical_excluded) == 1 else 'are'} excluded from ranking — "
+        f"selection methods require numeric inputs. "
+        f"{'It is' if len(categorical_excluded) == 1 else 'They are'} carried through into "
+        f"the modeling feature set when you apply a selection below, and the manual "
+        f"selector lets you drop {'it' if len(categorical_excluded) == 1 else 'them'} by hand."
     )
 
 
@@ -527,7 +539,7 @@ if st.button("🔍 Run Feature Selection", type="primary"):
     if n_completed == 0:
         st.error(
             f"❌ **Feature selection did not run.** All "
-            f"{len(methods_to_run)} requested method(s) "
+            f"{_count(len(methods_to_run), 'requested method')} "
             f"({', '.join(methods_to_run)}) failed — see the reason above each. "
             f"No features were selected, nothing was recorded, and the Methods "
             f"draft will not report a selection for this run. Fix the cause and "
@@ -562,7 +574,8 @@ if results:
 
             # Score table
             scores_df = pd.DataFrame([
-                {"Feature": f, "Score": s, "Selected": "✅" if f in result.selected_features else ""}
+                {"Feature": f, _SCORE_COLUMN.get(result.method, "Score"): s,
+                 "Selected": "✅" if f in result.selected_features else ""}
                 for f, s in sorted(result.scores.items(), key=lambda x: -x[1])
             ])
             # Use method name in key to avoid duplicates in loop
@@ -633,7 +646,7 @@ if results:
                     pass
                 _d = result.details
                 st.info(
-                    f"**{len(result.selected_features)} stable feature(s)** "
+                    f"**{_count(len(result.selected_features), 'stable feature')}** "
                     f"(selected in at least {_d.get('cutoff', 0):.0%} of the halves). "
                     f"{_d.get('bound_sentence', '')}")
                 st.caption(
@@ -685,9 +698,9 @@ if results:
         st.markdown("---")
         if categorical_excluded:
             st.caption(
-                f"Applying will model on the {len(consensus)} consensus "
-                f"predictor(s) plus the {len(categorical_excluded)} non-ranked "
-                f"feature(s) listed above ({', '.join(categorical_excluded[:5])}"
+                f"Applying will model on the {_count(len(consensus), 'consensus predictor')} "
+                f"plus the {_count(len(categorical_excluded), 'non-ranked feature')} "
+                f"listed above ({', '.join(categorical_excluded[:5])}"
                 f"{'...' if len(categorical_excluded) > 5 else ''}). Use manual "
                 f"selection below to drop any of them."
             )
@@ -732,9 +745,9 @@ if results:
                 pass  # Provenance recording should never break the workflow
             _carried = len(applied_features) - len(consensus)
             st.success(
-                f"Updated feature set to {len(applied_features)} features: "
-                f"{len(consensus)} consensus predictors"
-                + (f" plus {_carried} non-ranked feature(s) carried through"
+                f"Updated feature set to {_count(len(applied_features), 'feature')}: "
+                f"{_count(len(consensus), 'consensus predictor')}"
+                + (f" plus {_count(_carried, 'non-ranked feature')} carried through"
                    if _carried else "")
                 + ". Proceed to Preprocessing."
             )

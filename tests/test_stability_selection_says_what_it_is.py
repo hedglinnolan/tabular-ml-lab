@@ -42,6 +42,36 @@ def test_the_feature_selection_page_asks_for_the_cutoff_and_the_bound():
     assert "fs_n_bootstrap" not in page
 
 
+def _page_defs(*names):
+    """The named top-level defs and assignments of page 04, executed alone."""
+    import ast
+    tree = ast.parse(_src("pages", "04_Feature_Selection.py"))
+    keep = [n for n in tree.body
+            if (isinstance(n, ast.FunctionDef) and n.name in names)
+            or (isinstance(n, ast.Assign)
+                and {t.id for t in n.targets if isinstance(t, ast.Name)} & set(names))]
+    ns: dict = {}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), "page04", "exec"), ns)
+    return ns
+
+
+def test_counts_on_the_page_take_the_right_number():
+    ns = _page_defs("_count")
+    assert ns["_count"](1, "stable feature") == "1 stable feature"
+    assert ns["_count"](3, "stable feature") == "3 stable features"
+    assert ns["_count"](0, "requested method") == "0 requested methods"
+    page = _src("pages", "04_Feature_Selection.py")
+    assert "(s)" not in page
+    assert "_count(len(result.selected_features), 'stable feature')" in page
+
+
+def test_the_stability_table_column_is_the_selection_frequency():
+    ns = _page_defs("_SCORE_COLUMN")
+    assert ns["_SCORE_COLUMN"].get("Stability Selection") == "Selection frequency"
+    assert ns["_SCORE_COLUMN"].get("LASSO", "Score") == "Score"
+    assert '_SCORE_COLUMN.get(result.method, "Score")' in _src("pages", "04_Feature_Selection.py")
+
+
 def test_the_theory_reference_states_the_bound_and_its_assumptions():
     theory = _src("pages", "11_Theory_Reference.py")
     assert 'section("Stability Selection")' in theory
