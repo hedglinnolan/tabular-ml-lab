@@ -257,7 +257,15 @@ def _render_performance(mr: Dict[str, Any], task_type: str, basis: up.Basis,
             f"once on those rows. {primary} ranks the models "
             f"({'higher' if higher else 'lower'} is better). The test set is not used here.{tuned}")
 
-    table(_performance_table(order, task_type, basis, best), key="perf_unseen")
+    # A static table, so the headers wrap: with the calibration pair and the
+    # positive-class F1 beside AUC, an interactive grid pushed the last
+    # columns behind a horizontal scroll. The rank is the index.
+    perf = _performance_table(order, task_type, basis, best)
+    st.table(perf.set_index("Rank"))
+    st.download_button("📋 Download as TSV (opens in Excel)",
+                       perf.to_csv(sep="\t", index=False).encode("utf-8"),
+                       file_name="performance_on_unseen_rows.tsv", mime="text/tab-separated-values",
+                       key="perf_unseen_tsv")
     if task_type == "classification":
         st.caption(f"Calibration slope and calibration-in-the-large are read on the pooled "
                    f"{basis.rows}; {_f1_name()} and accuracy count a row as positive when its "
