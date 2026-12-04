@@ -733,7 +733,10 @@ class TestMisc104TheManuscriptNumbersNameTheirUniverse:
 
     def test_page10_passes_the_footnotes_to_the_exporter(self):
         text = source(PAGE_10)
-        assert "table1_footnotes=st.session_state.get('table1_custom_test_footnotes')" in text
+        # The custom-test notes ride with Table 1's own test notes.
+        assert ("_table1_footnotes = (list(st.session_state.get('table1_custom_test_footnotes') or [])"
+                in text)
+        assert "table1_footnotes=_table1_footnotes" in text
 
 
 class _NoLedger:
