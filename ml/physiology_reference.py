@@ -44,6 +44,10 @@ from urllib.error import URLError, HTTPError
 from ml.clinical_units import CLINICAL_VARIABLES
 
 
+#: The bundle key holding the sentence that says whom the hard limits are for.
+HARD_LIMIT_POPULATION_KEY = "hard_limit_population"
+
+
 def _limit(basis: str, source: str, url: str, note: str) -> Dict[str, str]:
     """The source of one hard limit, kept beside the value it supports."""
     return {"basis": basis, "source": source, "url": url, "note": note}
@@ -79,6 +83,13 @@ DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
     "source": ("NHANES 2001–2018 (9 cycles), adults aged 20+, non-pregnant, "
                "survey-weighted 1st and 99th percentiles; "
                "built by scripts/build_nhanes_bands.py"),
+    # Who the hard limits are for. Rendered on the Upload & Audit card and in
+    # the Technical FAQ from here (`HARD_LIMIT_POPULATION_KEY`), so the two say
+    # the same thing.
+    "hard_limit_population": (
+        "These limits assume adults. The weight and height limits come from adult "
+        "records, so data on infants or children, such as a preterm baby's weight or "
+        "a newborn's length, can fall outside them and would be flagged."),
     # `aliases` is how a column earns this variable's bounds. Matching is exact
     # against the key or one of these, after case and separators are stripped —
     # never by substring, which would let `hba1c_proxy` inherit HbA1c's floor
@@ -107,7 +118,10 @@ DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
                          "ceiling_source": _limit(
                              "instrument", _GLU_MANUAL, _GLU_URL,
                              "Analytic range 2-728 mg/dL; above it a two-fold dilution, the "
-                             "maximum, makes 1456 mg/dL the highest reportable result."),
+                             "maximum, makes 1456 mg/dL the highest result this NHANES assay "
+                             "reports. It is not a physiological limit: higher values occur, "
+                             "in hyperosmolar states for example, and other laboratories can "
+                             "report them."),
                          "aliases": ["blood_glucose", "serum_glucose", "plasma_glucose",
                                      "fasting_glucose", "glucose_mgdl", "glu", "lbxglu"]},
         "bmi":          {"unit": "kg/m²", "p01": 18.0, "p99": 50.3, "floor": 8,    "ceiling": 200,
@@ -160,8 +174,8 @@ DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
                              "record", "Guinness World Records, Heaviest man ever "
                                        "(Jon Brower Minnoch, 1978)",
                              _GWR + "heaviest-man",
-                             "Estimated by his physician at more than 635 kg, the heaviest "
-                             "person on record."),
+                             "An estimate, not a weighing: his physician put him at more "
+                             "than 635 kg. It is the heaviest person on record."),
                          "aliases": ["body_weight", "wt", "weight_kg", "bmxwt"]},
         "height":       {"unit": "cm",    "p01": 147.0, "p99": 191.1, "floor": 54.6, "ceiling": 272,
                          "floor_source": _limit(

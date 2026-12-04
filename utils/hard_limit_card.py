@@ -146,7 +146,7 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
         "limits in each column's own unit. A flagged value is a suspected "
         "data-entry error: check it against the source records. This card "
         f"changes nothing, and its rule, the same for all {len(df):,} rows, "
-        "uses nothing learned from any held-out row.")
+        "uses nothing learned from any held-out row. " + population_note())
     st.markdown(sources_link_html(), unsafe_allow_html=True)
 
     table = count_table(readings)
@@ -185,6 +185,13 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
 
 # ── the citations, on the Theory Reference page ────────────────────────────
 
+def population_note(reference: Optional[Dict[str, Any]] = None) -> str:
+    """Whom the hard limits are for, from the bundle the card and the FAQ read."""
+    from ml.physiology_reference import HARD_LIMIT_POPULATION_KEY, load_reference_bundle
+    ref = reference if reference is not None else load_reference_bundle()["nhanes"]
+    return str(ref.get(HARD_LIMIT_POPULATION_KEY) or "")
+
+
 def hard_limit_sources_markdown(reference: Optional[Dict[str, Any]] = None) -> str:
     """Every hard limit with its source, link and note, and the column names
     that earn it: one block per variable, from the bundle the card reads."""
@@ -217,11 +224,12 @@ def render_hard_limit_sources_section(reference: Optional[Dict[str, Any]] = None
     """The Technical FAQ entry the card links to, under its stable anchor."""
     st.subheader(HARD_LIMITS_TITLE, anchor=HARD_LIMITS_ANCHOR)
     st.markdown(
-        "A hard limit is a value no person on record has had or no assay reports, "
-        "so a value outside it is a suspected data-entry error rather than an "
-        "unusual measurement. Upload & Audit flags those values, and Preprocess's "
-        "plausibility filtering can set them to missing or remove their rows. Each "
-        "column is checked in the unit the app reads it in; when that unit is "
-        "unclear, only values impossible in every unit it could be in are flagged. "
-        "A limit no source could be found for is marked as a convention.")
+        "A hard limit is a value no person on record has had, or one the instrument "
+        "behind the reference data cannot report, so a value outside it is a "
+        "suspected data-entry error rather than an unusual measurement. Upload & "
+        "Audit flags those values, and Preprocess's plausibility filtering can set "
+        "them to missing or remove their rows. Each column is checked in the unit "
+        "the app reads it in; when that unit is unclear, only values impossible in "
+        "every unit it could be in are flagged. A limit no source could be found for "
+        "is marked as a convention. " + population_note(reference))
     st.markdown(hard_limit_sources_markdown(reference))
