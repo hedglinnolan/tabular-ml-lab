@@ -209,9 +209,9 @@ _CALIBRATION_METRIC_LABELS = (
     ('mce', 'maximum calibration error', 4),
     ('c_statistic', 'c-statistic', 3),
     ('weak_slope', 'weak calibration slope', 3),
-    ('weak_intercept', 'weak calibration intercept', 3),
+    ('weak_intercept', 'calibration-in-the-large', 3),
     ('calibration_slope', 'calibration slope', 3),
-    ('calibration_intercept', 'calibration intercept', 3),
+    ('calibration_intercept', 'calibration-in-the-large', 3),
     ('calibration_r2', r'calibration $R^2$', 3),
 )
 

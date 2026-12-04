@@ -125,12 +125,14 @@ def _calibration_sentence(model_name: Any, cal: Any) -> Optional[str]:
     weak_intercept = _calibration_field(cal, 'weak_intercept')
     if weak_slope is not None and weak_intercept is not None:
         parts.append(
-            f"weak calibration slope = {weak_slope:.3f}, intercept = {weak_intercept:.3f}")
+            f"weak calibration slope = {weak_slope:.3f}, "
+            f"calibration-in-the-large = {weak_intercept:.3f}")
     slope = _calibration_field(cal, 'calibration_slope')
     intercept = _calibration_field(cal, 'calibration_intercept')
     if slope is not None and intercept is not None:
         parts.append(
-            f"calibration slope = {slope:.3f}, intercept = {intercept:.3f}")
+            f"calibration slope = {slope:.3f}, "
+            f"calibration-in-the-large = {intercept:.3f}")
 
     if not parts:
         return None
@@ -1758,8 +1760,10 @@ def generate_methods_section(
                 if str(task_type).lower().startswith("classif") else
                 "Model calibration was assessed by regressing the observed "
                 "outcome on the predicted value; the calibration slope (1.0 "
-                "indicates perfect calibration), the calibration intercept "
-                "(0.0 indicates no systematic bias) and R² are reported. "
+                "indicates perfect calibration), calibration-in-the-large "
+                "(the calibration intercept with the slope fixed at 1, which "
+                "is the mean of observed minus predicted; 0.0 indicates no "
+                "systematic bias) and R² are reported. "
                 "Reliability diagrams, the Brier score and the expected "
                 "calibration error are defined for predicted probabilities "
                 "and were not computed for this continuous outcome."

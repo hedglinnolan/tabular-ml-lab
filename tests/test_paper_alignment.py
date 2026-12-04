@@ -398,7 +398,7 @@ class TestMisc102CalibrationProseReachesTheManuscript:
         assert "weak calibration slope = 0.870" in text
         # The SECOND model is there too — one model's calibration is not a
         # statement about the others.
-        assert "calibration slope = 0.980, intercept = 0.400" in text
+        assert "calibration slope = 0.980, calibration-in-the-large = 0.400" in text
         # A record with no computed metric contributes no sentence.
         assert text.count("**") >= 2
 
