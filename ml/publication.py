@@ -1780,11 +1780,16 @@ def generate_methods_section(
                 # SHAP names the rows it actually explained; the others still
                 # run on the whole held-out set.
                 _rows = shap_eval_rows if method == 'shap' else []
+                # Fewer rows than the test set are a seeded random sample of
+                # it (`ml.regime.shap_row_sample`), and the sentence says so.
+                _of_test = (f" of the {n_test:,}" if n_test > 0 and _rows
+                            and _rows[-1] < n_test else "")
+                _sample = "a random sample of " if _of_test else ""
                 if _rows:
-                    desc += (f" using {_rows[0]:,} test observations."
+                    desc += (f" using {_sample}{_rows[0]:,}{_of_test} test observations."
                              if len(_rows) == 1 else
-                             f" using between {_rows[0]:,} and {_rows[-1]:,} "
-                             f"test observations, depending on the model.")
+                             f" using {_sample}between {_rows[0]:,} and {_rows[-1]:,}"
+                             f"{_of_test} test observations, depending on the model.")
                 elif n_test > 0:
                     desc += f" using {n_test:,} test observations."
                 else:

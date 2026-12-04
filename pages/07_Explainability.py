@@ -23,7 +23,7 @@ from ml.model_registry import get_registry
 from ml.pipeline import get_feature_names_after_transform
 from ml.regime import (
     kernel_shap_availability, permutation_importance_availability,
-    shap_result_guard,
+    shap_result_guard, shap_row_sample,
 )
 from utils.insight_ledger import Insight, get_ledger
 from utils.theme import inject_custom_css, render_step_indicator, render_guidance, render_reviewer_concern, render_sidebar_workflow
@@ -824,17 +824,24 @@ with _explain_tabs[0]:
                 if shap_support == 'none':
                     errors.append(f"{name} SHAP: not supported for this model type")
                 else:
+                    # Background and explained rows: a seeded random sample,
+                    # not the first rows (`ml.regime.shap_row_sample`).
+                    _bg_pos, _ev_pos = shap_row_sample(
+                        len(X_raw), shap_background, shap_eval_size,
+                        seed=int(st.session_state.get('random_seed', 42)))
                     # Transform data for SHAP
                     if isinstance(full_pipe, SklearnPipeline) and 'preprocess' in getattr(full_pipe, 'named_steps', {}):
                         prep = full_pipe.named_steps['preprocess']
                         X_transformed = prep.transform(X_raw)
-                        X_bg = _to_dense_numpy(X_transformed[:min(shap_background, len(X_transformed))])
-                        X_ev = _to_dense_numpy(X_transformed[:min(shap_eval_size, len(X_transformed))])
+                        _Xt_rows = X_transformed.iloc if hasattr(X_transformed, 'iloc') else X_transformed
+                        X_bg = _to_dense_numpy(_Xt_rows[_bg_pos])
+                        X_ev = _to_dense_numpy(_Xt_rows[_ev_pos])
                         model_step = full_pipe.named_steps['model']
                     else:
                         try:
-                            X_bg = _to_dense_numpy(X_raw[:min(shap_background, len(X_raw))])
-                            X_ev = _to_dense_numpy(X_raw[:min(shap_eval_size, len(X_raw))])
+                            _X_raw_rows = X_raw.iloc if hasattr(X_raw, 'iloc') else X_raw
+                            X_bg = _to_dense_numpy(_X_raw_rows[_bg_pos])
+                            X_ev = _to_dense_numpy(_X_raw_rows[_ev_pos])
                         except (ValueError, TypeError) as e:
                             errors.append(f"{name} SHAP: requires numeric data ({str(e)[:60]})")
                             step_count += 1
@@ -1413,7 +1420,7 @@ with _explain_tabs[0]:
                             _n_eval = s.get('n_eval_samples', len(X_ev))
                             _n_test = len(st.session_state.get('y_test', []))
                             st.caption(
-                                f"ℹ️ SHAP values computed on {_n_eval} of {_n_test} test samples "
+                                f"ℹ️ SHAP values computed on a random {_n_eval} of {_n_test} test samples "
                                 f"(KernelExplainer is computationally expensive). For full coverage, "
                                 f"use tree-based or linear models which have fast exact SHAP methods."
                             )
