@@ -199,15 +199,16 @@ DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
                              "than 300 mmHg.\""),
                          "aliases": ["systolic", "systolic_bp", "sbp", "bp_systolic",
                                      "bpxsy1"]},
-        "bp_di":        {"unit": "mmHg",  "p01": 43.33, "p99": 99.34, "floor": 15, "ceiling": 220,
+        "bp_di":        {"unit": "mmHg",  "p01": 43.33, "p99": 99.34, "floor": 15, "ceiling": 300,
                          "floor_source": _limit(
                              "convention", _NO_SOURCE, "",
                              "NHANES records a diastolic of 0, which the band build treats as "
                              "missing, and no published floor above 0 could be read."),
                          "ceiling_source": _limit(
-                             "convention", _NO_SOURCE, "",
-                             "NHANES's capture rules (BPX_J) keep a diastolic below its systolic, "
-                             "which cannot exceed 300 mmHg; 220 mmHg sits inside that."),
+                             "capture rule", _BPX_DOC, _BPX_URL,
+                             "\"Systolic blood pressure must be greater than diastolic BP\" and "
+                             "\"Systolic BP ... cannot be greater than 300 mmHg\", so a diastolic "
+                             "reading stays below 300 mmHg."),
                          "aliases": ["diastolic", "diastolic_bp", "dbp", "bp_diastolic",
                                      "bpxdi1"]},
         "kcal":         {"unit": "kcal",  "p01": 549.0, "p99": 5314.0, "floor": 0, "ceiling": 30000,

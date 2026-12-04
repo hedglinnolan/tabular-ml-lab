@@ -41,10 +41,10 @@ SOURCED = {
     "height": (54.6, 272),
     # Guinness: smallest waist on a living person 38.1 cm; ceiling a convention.
     "waist": (38.1, 350),
-    # BPX_J: systolic cannot exceed 300 mmHg and must exceed the diastolic;
-    # the diastolic limits are conventions inside that.
+    # BPX_J: systolic cannot exceed 300 mmHg and must exceed the diastolic, so
+    # the diastolic ceiling is 300 mmHg too; the diastolic floor is a convention.
     "bp_sys": (40, 300),
-    "bp_di": (15, 220),
+    "bp_di": (15, 300),
     # An intake cannot be negative; the ceiling is a convention.
     "kcal": (0, 30000),
     "bmi": (8, 200),
@@ -54,7 +54,17 @@ SOURCED = {
 # a decision someone sees rather than a default nobody chose.
 CONVENTIONS = {("glucose", "floor"), ("bmi", "floor"), ("bmi", "ceiling"),
                ("waist", "ceiling"), ("bp_sys", "floor"), ("bp_di", "floor"),
-               ("bp_di", "ceiling"), ("kcal", "ceiling")}
+               ("kcal", "ceiling")}
+
+
+def test_the_diastolic_ceiling_is_the_bpx_capture_rule():
+    """A diastolic must be below its systolic, which cannot exceed 300 mmHg
+    (NHANES BPX_J): the ceiling is the systolic's, cited the same way."""
+    di = get_hard_limit_sources(DEFAULT_NHANES_REFERENCE, "bp_di")["ceiling"]
+    sys_ = get_hard_limit_sources(DEFAULT_NHANES_REFERENCE, "bp_sys")["ceiling"]
+    assert di["basis"] == "capture rule"
+    assert di["url"] == sys_["url"] and "BPX_J" in di["url"]
+    assert VARIABLES["bp_di"]["ceiling"] == VARIABLES["bp_sys"]["ceiling"] == 300
 
 
 def test_every_variable_is_covered_here():

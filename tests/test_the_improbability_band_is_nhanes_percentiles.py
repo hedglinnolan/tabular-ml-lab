@@ -39,7 +39,7 @@ FLOORS_AND_CEILINGS = {
     "glucose": (10, 1456), "bmi": (8, 200), "hba1c": (3.1, 19.5),
     "cholesterol": (0.25, 25.9), "triglyceride": (9, 4868),
     "weight": (2.13, 635), "height": (54.6, 272), "waist": (38.1, 350),
-    "bp_sys": (40, 300), "bp_di": (15, 220), "kcal": (0, 30000),
+    "bp_sys": (40, 300), "bp_di": (15, 300), "kcal": (0, 30000),
 }
 
 

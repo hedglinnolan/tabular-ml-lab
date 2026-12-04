@@ -53,7 +53,7 @@ def verdict_for(column, var_key, values, low, high, reference=None):
 def test_two_impossible_pressures_among_eighty_are_entry_errors():
     rng = np.random.default_rng(3)
     values = np.concatenate([rng.normal(78, 8, 78), [1.5e-15, 301.0]])
-    v = verdict_for("bp_di", "bp_di", values, 15.0, 220.0, reference=(50, 120))
+    v = verdict_for("bp_di", "bp_di", values, 15.0, 300.0, reference=(50, 120))
     assert v.reading == READING_ENTRIES
     assert v.suspect is False
     assert v.statement is None
@@ -83,7 +83,7 @@ def test_the_magnitude_of_the_consequence_is_not_a_signal():
     good = rng.normal(78, 8, 9900)
     bad = np.concatenate([np.full(50, 1e-12), np.full(50, 400.0)])
     v = verdict_for("bp_di", "bp_di", np.concatenate([good, bad]),
-                    15.0, 220.0, reference=(50, 120))
+                    15.0, 300.0, reference=(50, 120))
     assert v.reading == READING_ENTRIES
 
 
@@ -167,7 +167,7 @@ def test_a_derived_name_alone_settles_the_reading():
 
 def test_a_wholly_out_of_band_column_with_no_other_evidence_is_unclear():
     values = np.full(80, 1e-9)
-    v = verdict_for("bp_di", "bp_di", values, 15.0, 220.0, reference=(50, 120))
+    v = verdict_for("bp_di", "bp_di", values, 15.0, 300.0, reference=(50, 120))
     assert v.reading == READING_UNCLEAR
     assert "probably not in the units we assumed" in v.statement
     assert any(e.startswith("share:") for e in v.evidence)
@@ -181,7 +181,7 @@ def test_the_share_threshold_is_a_fallback_not_the_rule():
     values = np.concatenate([rng.normal(78, 6, n - n_bad),
                              rng.uniform(1e-12, 1e-9, n_bad // 2),
                              np.full(n_bad - n_bad // 2, 400.0)])
-    v = verdict_for("bp_di", "bp_di", values, 15.0, 220.0, reference=(50, 120))
+    v = verdict_for("bp_di", "bp_di", values, 15.0, 300.0, reference=(50, 120))
     assert v.reading == READING_ENTRIES
 
 
