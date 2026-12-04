@@ -453,7 +453,7 @@ def _skew_transform_clause(profile: Any, skewed: Sequence[str]) -> str:
             "transformed is not checked here, and a second log is silent.")
 
 
-def _huber_why(tp: Any) -> str:
+def _huber_why(tp: Any, door: str = "guided") -> str:
     """Why Huber, in the tier the app can actually distinguish.
 
     `AUDIT-012`. BEFORE — one sentence for every regression target alike:
@@ -477,7 +477,11 @@ def _huber_why(tp: Any) -> str:
     about this column the sentence says THAT rather than implying a check it
     did not make. Huber is still the pick in all three branches; the shelf is
     not shortened.
+
+    `door` picks where an entry error is sent (`ml.hard_limits.REPAIR_HINTS`):
+    Classic has no plausibility card, and passes "classic".
     """
+    from ml.hard_limits import limits_provenance, repair_hint
     rate = tp.outlier_rate or 0.0
     tail = ("Feature outliers are handled in preprocessing instead.")
     read = getattr(tp, "physio_read", "unread")
@@ -487,21 +491,23 @@ def _huber_why(tp: Any) -> str:
     if read == "matched" and band is not None and count:
         floor, ceiling, unit = band
         return (f"{rate:.0%} of the outcome's values fall outside the IQR "
-                f"fences, and {count:,} of them are outside the published "
-                f"impossible range for {tp.physio_variable} "
-                f"({floor:g}–{ceiling:g} {unit}). Those are entry errors rather "
-                f"than extreme measurements, and Huber DOWNWEIGHTS them instead "
-                f"of removing them — repair them on the plausibility card "
-                f"first, then Huber is the right model for the real extremes "
+                f"fences, and {count:,} of them are outside the hard limits "
+                f"for {tp.physio_variable} ({floor:g}–{ceiling:g} {unit}; "
+                f"{limits_provenance(tp.physio_variable)}). Those are entry "
+                f"errors rather than extreme measurements, and Huber "
+                f"DOWNWEIGHTS them instead of removing them — "
+                f"{repair_hint(door)} first, then Huber is the right model for "
+                f"the real extremes "
                 f"that remain. {tail}")
 
     if read == "matched" and band is not None:
         floor, ceiling, unit = band
         return (f"The outcome itself contains outliers ({rate:.0%} of values by "
                 f"the IQR fences) — Huber downweights extreme residuals so they "
-                f"don't steer the fit. None of them is outside the published "
-                f"impossible range for {tp.physio_variable} "
-                f"({floor:g}–{ceiling:g} {unit}), so they read as real extremes "
+                f"don't steer the fit. None of them is outside the hard limits "
+                f"for {tp.physio_variable} ({floor:g}–{ceiling:g} {unit}; "
+                f"{limits_provenance(tp.physio_variable)}), so they read as real "
+                f"extremes "
                 f"rather than entry errors, which is exactly the case Huber is "
                 f"for. {tail}")
 
@@ -516,7 +522,8 @@ def _huber_why(tp: Any) -> str:
             f"same way. {tail}")
 
 
-def select_top_picks(profile: Any, probe: Any = None) -> Tuple[List[TopPick], List[Tuple[str, str]], str]:
+def select_top_picks(profile: Any, probe: Any = None,
+                     door: str = "guided") -> Tuple[List[TopPick], List[Tuple[str, str]], str]:
     """Select 2-3 models from the dataset's SHAPE, dominant constraint first.
 
     The old logic reacted to whatever signal it checked first (feature
@@ -622,7 +629,7 @@ def select_top_picks(profile: Any, probe: Any = None) -> Tuple[List[TopPick], Li
                           f"feature shortlist for the manuscript.")
         elif target_outliers:
             linear_key, linear_name = "huber", "Huber Regression"
-            linear_why = _huber_why(tp)
+            linear_why = _huber_why(tp, door)
         elif is_high_dim:
             linear_key, linear_name = "ridge", "Ridge Regression"
             linear_why = (f"At {p} predictors for {n:,} rows, the L2 penalty stabilizes "

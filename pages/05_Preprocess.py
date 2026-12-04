@@ -227,7 +227,7 @@ if _profile:
 
         _probe_result = st.session_state.get("coach_probe_result")
         _coach_picks, _coach_skips, _coach_headline = select_top_picks(
-            _profile, probe=_probe_result)
+            _profile, probe=_probe_result, door="classic")
 
         if _coach_picks:
             with st.container(border=True):

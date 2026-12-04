@@ -185,6 +185,51 @@ def readings_table(readings: Sequence[HardLimitReading]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+#: Where each door sends a suspected entry error in the outcome. The Guided
+#: door (TurboTab) has a plausibility card that repairs entries; Classic does
+#: not. Its Upload & Audit card lists them, and its Preprocess filter reaches
+#: only the predictors.
+REPAIR_HINTS = {
+    "guided": "repair them on the plausibility card",
+    "classic": ("check them against the source records (Upload & Audit lists "
+                "each one with its row; Preprocess's plausibility filtering "
+                "applies the same limits to the predictors, not to the "
+                "outcome)"),
+}
+
+
+def repair_hint(door: str) -> str:
+    """The clause for `door`, the Guided one when the door is not known."""
+    return REPAIR_HINTS.get(door, REPAIR_HINTS["guided"])
+
+
+def limits_named(lo: float, hi: float, unit: str, var: Optional[str]) -> str:
+    """The limits and which of them cite a source: never "published" for all."""
+    prov = limits_provenance(var) if var else "no source recorded"
+    return f"{lo:g}–{hi:g} {unit}, the hard limits for {var} ({prov})"
+
+
+def limits_provenance(var_key: str,
+                      reference: Optional[Dict[str, Any]] = None) -> str:
+    """Which of a variable's hard limits cite a source, in a few words.
+
+    For a sentence that names the limits: it may call them sourced only where
+    they are, and a convention says so.
+    """
+    ref = reference if reference is not None else load_reference_bundle()["nhanes"]
+    sources = get_hard_limit_sources(ref, var_key)
+    if not sources:
+        return "no source recorded"
+    conventions = [side for side in ("floor", "ceiling")
+                   if sources[side].get("basis") == "convention"]
+    if not conventions:
+        return "both limits cited"
+    if len(conventions) == 2:
+        return "both limits conventions"
+    other = "ceiling" if conventions[0] == "floor" else "floor"
+    return f"the {conventions[0]} a convention, the {other} cited"
+
+
 def source_text(reading: HardLimitReading) -> str:
     """The floor's and the ceiling's sources, once when they are the same."""
     if not reading.sources:
