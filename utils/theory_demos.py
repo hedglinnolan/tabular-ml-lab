@@ -323,7 +323,7 @@ def demo_seed_sensitivity(page_context: str = "ref", expanded: bool = False, wra
             ss_tot = np.sum((yte - np.mean(yte)) ** 2)
             scores.append(1 - ss_res / max(ss_tot, 1e-10))
 
-        cv_pct = np.std(scores) / max(abs(np.mean(scores)), 1e-10) * 100
+        cv_pct = np.std(scores, ddof=1) / max(abs(np.mean(scores)), 1e-10) * 100
         stability = "Robust" if cv_pct < 2 else "Acceptable" if cv_pct < 5 else "Concerning" if cv_pct < 10 else "Unstable"
         colors = ["rgba(220,38,38,0.7)" if s == min(scores) or s == max(scores) else "rgba(99,102,241,0.7)" for s in scores]
 
@@ -781,7 +781,7 @@ def demo_sample_size(page_context: str = "ref", expanded: bool = False, wrapped:
         fig.add_hline(y=true_corr, line_dash="dash", line_color="#16a34a",
             annotation_text=f"True r = {true_corr}")
         fig.update_layout(
-            title=f"Correlation estimates at n={n_samp} (SD={np.std(estimates):.3f})",
+            title=f"Correlation estimates at n={n_samp} (SD={np.std(estimates, ddof=1):.3f})",
             yaxis_title="Estimated r", height=280, yaxis_range=[-0.3, 1.0],
             margin=dict(t=50, b=30, l=50, r=20), template="plotly_white")
         st.plotly_chart(fig, key=f"{page_context}_sample_chart")

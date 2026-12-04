@@ -3613,7 +3613,7 @@ held-out fold for evaluation. The final metric is the average across all *k* fol
             colors = ["rgba(99, 102, 241, 0.7)"] * cv_k
             fig_cv.add_trace(go.Bar(x=[f"Fold {i+1}" for i in range(cv_k)], y=fold_scores, marker_color=colors))
             fig_cv.add_hline(y=np.mean(fold_scores), line_dash="dash", line_color="#dc2626",
-                             annotation_text=f"Mean R² = {np.mean(fold_scores):.3f} ± {np.std(fold_scores):.3f}")
+                             annotation_text=f"Mean R² = {np.mean(fold_scores):.3f} ± {np.std(fold_scores, ddof=1):.3f}")
             fig_cv.update_layout(
                 title=f"{cv_k}-fold CV: R² per fold",
                 yaxis_title="R²", height=300,
@@ -4719,7 +4719,7 @@ the mean. The app uses these thresholds:
                 ss_tot_s = np.sum((y_te_s - np.mean(y_te_s)) ** 2)
                 seed_scores.append(1 - ss_res_s / max(ss_tot_s, 1e-10))
 
-            cv_pct = np.std(seed_scores) / max(abs(np.mean(seed_scores)), 1e-10) * 100
+            cv_pct = np.std(seed_scores, ddof=1) / max(abs(np.mean(seed_scores)), 1e-10) * 100
             stability = "Highly robust" if cv_pct < 2 else "Acceptable" if cv_pct < 5 else "Concerning" if cv_pct < 10 else "Unstable"
             bar_colors = ["rgba(220, 38, 38, 0.7)" if s == min(seed_scores) or s == max(seed_scores) else "rgba(99, 102, 241, 0.7)" for s in seed_scores]
 

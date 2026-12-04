@@ -562,8 +562,8 @@ with _sens_tabs[0]:
                 # LLM interpretation for seed sensitivity
                 from utils.llm_ui import build_llm_context, render_interpretation_with_llm_button, gather_session_context
                 _bg_seed = gather_session_context()
-                _seed_summary = (f"metric={metric_col}; mean={metric_mean:.4f}; std={np.std(metric_values):.4f}; "
-                                 f"range={metric_range:.4f}; cv={np.std(metric_values)/abs(metric_mean)*100:.1f}%; "
+                _seed_summary = (f"metric={metric_col}; mean={metric_mean:.4f}; std={np.std(metric_values, ddof=1):.4f}; "
+                                 f"range={metric_range:.4f}; cv={np.std(metric_values, ddof=1)/abs(metric_mean)*100:.1f}%; "
                                  f"n_seeds={len(metric_values)}; stability={stability}; "
                                  f"model={selected_model}")
                 ctx_seed = build_llm_context(

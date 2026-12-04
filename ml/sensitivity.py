@@ -139,7 +139,7 @@ def sensitivity_summary_table(analyses: List[SensitivityAnalysis], primary_metri
             min_val = min(var_vals)
             max_val = max(var_vals)
             mean_val = np.mean(var_vals)
-            std_val = np.std(var_vals)
+            std_val = np.std(var_vals, ddof=1) if len(var_vals) > 1 else float('nan')
         else:
             min_val = max_val = mean_val = std_val = float('nan')
 
