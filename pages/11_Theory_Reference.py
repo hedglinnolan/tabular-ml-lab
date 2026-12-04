@@ -369,26 +369,32 @@ This is simple and fast, but it *always* underestimates variance and can attenua
 correlations between variables. Under MCAR, the imputed mean is unbiased but the
 standard errors are too small. Under MAR or MNAR, the imputed mean is biased.
 
-**K-nearest neighbors (KNN) imputation** finds the *k* most similar complete observations
-(using observed features) and averages their values. This is implicitly a MAR method:
-it conditions on observed features to predict the missing value. It preserves local
-structure better than mean imputation, but it is sensitive to the distance metric and
-struggles when missingness is widespread across many features simultaneously.
+**K-nearest neighbors (KNN) imputation** finds the *k* most similar observations that
+have the value (judged on the features they share) and averages their values. This is
+implicitly a MAR method: it conditions on observed features to predict the missing value.
+It preserves local structure better than mean imputation, but it is sensitive to the
+distance metric and struggles when many features are missing at once. This app does
+not offer KNN imputation.
 
 **Iterative imputation (MICE)** — Multiple Imputation by Chained Equations — models
-each feature with missing values as a function of all other features, cycling through
-the features iteratively until convergence. {cite("van Buuren & Groothuis-Oudshoorn, 2011")}
-This is the gold standard under MAR: it preserves multivariate relationships
-and, when run as *multiple* imputation (generating several completed datasets), it
-correctly propagates uncertainty from the missing data into downstream inference.
+each feature with missing values as a function of the other features, cycling through
+the features several times. {cite("van Buuren & Groothuis-Oudshoorn, 2011")}
+Run as *multiple* imputation, it is a standard method under MAR: it creates several
+completed datasets, analyzes each one and pools the results, so the uncertainty about
+the missing values reaches the final estimates. Run once, as a single fill, it keeps the
+relationships between variables better than a mean or median fill, but it still treats
+the filled values as if they had been observed.
 """, unsafe_allow_html=True)
 
         app_connection(
-            "The <strong>EDA</strong> page reports missing data percentages per feature and flags "
-            "features with >5% missingness. The <strong>Preprocess</strong> page offers mean, median, "
-            "KNN, and iterative imputation — each configured per-model pipeline. The coaching layer "
-            "recommends iterative imputation when missingness is widespread, and warns about mean "
-            "imputation when features are correlated."
+            "The <strong>EDA</strong> page reports the share of missing values in each feature, "
+            "on the training rows. It flags features with 5–30% missing, and more strongly those "
+            "with more than 30%. The <strong>Preprocess</strong> page offers median, mean, "
+            "iterative (MICE) and constant imputation, set per model, and every fill is learned "
+            "from the training rows. Smart Defaults use median imputation with missing-value "
+            "indicators. Iterative imputation is under Advanced, and the page's help text "
+            "recommends it when more than 5% of values are missing. It fills each value once: "
+            "it is a single imputation, not multiple imputation."
         )
 
         with st.expander("Deep Dive: Testing for MCAR — Little's Test"):
@@ -397,14 +403,15 @@ Little's MCAR test (1988) is a chi-squared test of whether the means of observed
 values differ across missing data patterns. Under the null hypothesis of MCAR,
 the observed means should be approximately equal across all patterns of missingness.
 
-The test statistic follows a χ² distribution with degrees of freedom equal to
-the number of constraints. A significant result (p < 0.05) rejects MCAR, suggesting
-the data is MAR or MNAR — but it cannot distinguish between these two.
+The test statistic follows a χ² distribution. Its degrees of freedom grow with the
+number of missing-data patterns and the number of variables observed in each.
+A significant result (p < 0.05) rejects MCAR, suggesting the data is MAR or MNAR —
+but it cannot distinguish between these two.
 {cite("Little, 1988")}
 
 **Limitation:** Little's test has low power with small samples or many missing data
 patterns. A non-significant result does not confirm MCAR — it may simply reflect
-insufficient power to detect departures.
+insufficient power to detect departures. This app does not run Little's test.
 """, unsafe_allow_html=True)
 
         references([
@@ -425,21 +432,23 @@ models will perform well and which preprocessing steps are necessary.
         st.markdown(f"""
 Skewness measures the asymmetry of a distribution around its mean. A distribution
 with a long right tail (e.g., income, medical costs) has positive skew; a long left
-tail gives negative skew. The sample skewness is computed as:
+tail gives negative skew. The sample skewness the app reports is:
 """)
         st.latex(r"""
-        \gamma_1 = \frac{1}{n} \sum_{i=1}^{n} \left( \frac{x_i - \bar{x}}{s} \right)^3
+        G_1 = \frac{n}{(n-1)(n-2)} \sum_{i=1}^{n} \left( \frac{x_i - \bar{x}}{s} \right)^3
         """)
         st.markdown(f"""
 Each observation is first standardized — centered by the mean x̄ and scaled by the
-standard deviation s — so the result is unitless and comparable across features.
+sample standard deviation s — so the result is unitless and comparable across features.
 The cubing is what makes this measure sensitive to *asymmetry*: positive deviations
 cubed remain positive, negative deviations cubed remain negative. If the distribution
-is symmetric, these cancel out and γ₁ ≈ 0. If the right tail is longer, the large
-positive cubed terms dominate, giving γ₁ > 0. As a rough guide: |γ₁| < 0.5 is
-approximately symmetric, |γ₁| between 0.5 and 1 is moderately skewed, and
-|γ₁| > 1 is heavily skewed.
-""")
+is symmetric, these cancel out and G₁ ≈ 0. If the right tail is longer, the large
+positive cubed terms dominate, giving G₁ > 0. The factor n/((n − 1)(n − 2)) corrects a
+small-sample bias; for large n, G₁ is close to the average cubed z-score. This is the
+version pandas computes, and the one SAS, SPSS and Excel's SKEW report. {cite("Joanes & Gill, 1998")}
+As a rough guide: |G₁| < 0.5 is approximately symmetric, |G₁| between 0.5 and 1 is
+moderately skewed, and |G₁| > 1 is heavily skewed.
+""", unsafe_allow_html=True)
         with st.expander("🧮 Interactive: See how skewness changes a distribution"):
             skew_alpha = st.slider(
                 "Skewness intensity",
@@ -495,16 +504,16 @@ approximately symmetric, |γ₁| between 0.5 and 1 is moderately skewed, and
 **Why skewness matters — and for which models.** Skewness affects models
 differently depending on their mathematical assumptions: {cite("ISLR, §3.3")}
 
-- **Linear models** (Ridge, LASSO, Elastic Net) minimize squared error, which
+- **Linear models** (Ridge, LASSO, Elastic Net, the GLM) minimize squared error, which
   gives outsized influence to observations in the long tail. A single extreme value
-  in a skewed feature can shift the fitted coefficient substantially. Skewness also
-  violates the normality assumption needed for valid confidence intervals on
-  coefficients, though the estimates themselves remain consistent.
+  in a skewed feature can shift the fitted coefficient substantially. A skewed
+  *predictor* does not break the model's normality assumption, though: that assumption
+  is about the residuals, not the predictors. {cite("Gelman & Hill, 2007, §3.6")}
 
-- **Neural networks** use gradient-based optimization. Skewed features create an
-  asymmetric loss landscape: gradients from extreme values can dominate updates,
-  causing unstable training. This is compounded by activation functions like sigmoid
-  or tanh that saturate in one direction.
+- **Neural networks** learn by small gradient steps. A long tail gives a few very
+  large inputs, and their gradients can dominate the updates and make training
+  unstable. Sigmoid and tanh activations make this worse, because they flatten out
+  at both ends. The app's network uses ReLU by default.
 
 - **Distance-based methods** (KNN, SVM) compute distances in feature space. A skewed
   feature with a long tail has an inflated range, causing it to dominate the distance
@@ -534,20 +543,24 @@ aggressively — an observation 3 standard deviations from the mean contributes
 re-centers the measure so that a normal distribution has excess kurtosis of zero;
 values above zero indicate **heavier tails than normal** (more extreme outliers than
 a bell curve would produce), and values below zero indicate **lighter tails**
-(observations are more tightly clustered, with fewer extremes).
+(observations are more tightly clustered, with fewer extremes). Software usually
+applies a small-sample correction to this formula, as it does for skewness.
 
 High kurtosis is a warning sign for linear models and any method that uses
 squared error: a few extreme observations contribute disproportionately to the
-loss. It is also a signal that standard confidence intervals (which assume normality)
-may have poor coverage — the true sampling distribution of the mean has heavier
-tails than the normal approximation suggests.
+loss. Heavy tails in a linear model's *residuals* also matter for inference: the
+normal-theory confidence intervals and p-values for its coefficients can then be off.
 """)
 
         app_connection(
-            "The <strong>EDA</strong> page computes skewness and kurtosis for every numeric feature "
-            "and flags features exceeding thresholds (|skewness| > 1, |kurtosis| > 3). "
-            "The coaching layer specifically notes which model families are affected: "
-            "linear and neural models get a warning; tree-based models do not."
+            "The <strong>EDA</strong> page computes the skewness of every numeric feature on the "
+            "training rows and flags features with |skewness| > 2. On the <strong>Preprocess</strong> "
+            "page, Smart Defaults add a Yeo-Johnson transform for linear, neural and distance-based "
+            "models when any feature has |skewness| > 1. Kurtosis is not flagged for features. "
+            "Train &amp; Compare's Residual Q–Q check reads it instead, on the residuals of the "
+            "unpenalized linear model, and warns when the excess kurtosis is above 3. The coaching "
+            "layer raises skewness for linear, neural and distance-based models; tree-based models "
+            "get no warning."
         )
 
         with st.expander("Deep Dive: Transforms for Skewness"):
@@ -558,9 +571,10 @@ the distribution more symmetric.
 
 **Log transform** (log(x) or log(1+x) for data with zeros): The most common
 choice for right-skewed positive data. It compresses large values aggressively
-and has a natural interpretation — a unit change in log(x) corresponds to a
-percentage change in x. However, it requires strictly positive values and can
-over-correct moderate skew.
+and has a natural interpretation: differences on the log scale are ratios on the
+original scale. A difference of 0.1 in ln(x) is about a 10% difference in x.
+However, log(x) needs strictly positive values, and the transform can over-correct
+moderate skew.
 
 **Box-Cox transform:** A parametric family that includes the log as a special case. {cite("Box & Cox, 1964")}
 """, unsafe_allow_html=True)
@@ -620,8 +634,9 @@ distribution.
             st.markdown(f"""
 **Yeo-Johnson transform:** Extends Box-Cox to handle zero and negative values by
 using a modified formula for non-positive inputs. {cite("Yeo & Johnson, 2000")}
-This is the most general-purpose option in the app, since it works regardless
-of the feature's range.
+It works whatever the feature's range. On the **Preprocess** page the power-transform
+choices are log(1 + x) and Yeo-Johnson; Box-Cox is offered for the outcome, on
+**Train & Compare**.
 
 **When NOT to transform:** If your only models are tree-based, skewness correction
 is unnecessary and may even hurt interpretability. Transformations change the scale
@@ -633,6 +648,8 @@ of coefficients in linear models — be prepared to back-transform for interpret
             "Hastie, T., Tibshirani, R., & Friedman, J. (2009). *The Elements of Statistical Learning* (2nd ed.), §9.2. Springer.",
             "Box, G.E.P. & Cox, D.R. (1964). An analysis of transformations. *Journal of the Royal Statistical Society, Series B*, 26(2), 211–252.",
             "Yeo, I.-K. & Johnson, R.A. (2000). A new family of power transformations to improve normality or symmetry. *Biometrika*, 87(4), 954–959.",
+            "Joanes, D.N. & Gill, C.A. (1998). Comparing measures of sample skewness and kurtosis. *The Statistician*, 47(1), 183–189.",
+            "Gelman, A. & Hill, J. (2007). *Data Analysis Using Regression and Multilevel/Hierarchical Models*, §3.6. Cambridge University Press.",
         ])
 
     # ── Outliers ─────────────────────────────────────────────────────────────
@@ -649,9 +666,10 @@ fundamentally different process.
 of the distribution — typically defined as falling beyond a threshold number of
 standard deviations, or outside the interquartile range fences.
 
-**Domain outliers** are identified by subject-matter knowledge: a heart rate of
-300 bpm is biologically impossible regardless of its statistical rarity; a blood
-glucose of 500 mg/dL is extreme but clinically real (diabetic ketoacidosis).
+**Domain outliers** are identified by subject-matter knowledge: an adult height of
+300 cm is impossible whatever its statistical rarity (the tallest person on record
+measured 272 cm); a fasting glucose of 500 mg/dL is extreme but clinically real
+(uncontrolled diabetes).
 
 The distinction matters because the correct action differs:
 - **Measurement error** → remove or impute (the value is wrong)
@@ -687,7 +705,7 @@ Two complementary diagnostics formalize this:
 from the center of all the data, accounting for correlations between features.
 Think of it as: "if I drew a target at the center of the data cloud, how far
 from the bullseye is this observation?" The further out, the more influence it
-has on the fitted line. Leverage values range from 1/n to 1 and average k/n,
+*can* have on the fitted line. Leverage values range from 1/n to 1 and average k/n,
 where k is the number of fitted coefficients: the features plus the intercept.
 A common rule of thumb flags observations where hᵢᵢ > 2k/n, twice the average,
 as high-leverage points. The EDA page's influence diagnostics use this cut-off,
@@ -704,12 +722,15 @@ high leverage *combines* with a large residual:
 **In plain language:** Cook's distance answers "if I delete this one observation
 and refit the model, how much do *all* the predictions move?" It compares two
 sets of predictions — the ones from the full model and the ones from a model fit
-without observation *i*. Large Cook's distance means removing that single observation
-materially changes the model's behavior for everyone else. A large Dᵢ means removing observation *i* substantially shifts the
-regression surface. Here k is the same count of fitted coefficients (features
+without observation *i*. A large Dᵢ means removing that single observation
+materially changes the fitted surface, and so the predictions for everyone else.
+Here k is the same count of fitted coefficients (features
 plus intercept), and MSE is the residual sum of squares divided by n − k. This
 matches R's `cooks.distance()`. Common thresholds: Dᵢ > 1 for clear concern, or
 Dᵢ > 4/n as a more sensitive screening criterion. The EDA page counts Dᵢ > 1.
+Train & Compare's Influential rows check, for the unpenalized linear model, uses
+Cook's own cut-off: the median of the F distribution with k and n − k degrees of
+freedom, which is below 1.
 """)
 
         with st.expander("🧮 Interactive: See how one outlier pulls a regression line"):
@@ -785,12 +806,22 @@ effect is contained. {cite("Hastie et al., ESL §9.2")}
 """, unsafe_allow_html=True)
 
         app_connection(
-            "The <strong>EDA</strong> page flags statistical outliers using IQR fences "
-            "(Q1 − 1.5·IQR, Q3 + 1.5·IQR) and shows their count per feature. "
-            "The <strong>Preprocess</strong> page offers percentile clipping and IQR-based "
-            "clipping, both configurable per-model. The coaching layer warns about "
-            "outliers only for affected model families (linear, neural, distance-based) "
-            "and suggests robust alternatives like Huber regression when outliers are prevalent."
+            "The <strong>EDA</strong> page flags statistical outliers on the training rows with "
+            "IQR fences (Q1 − 1.5·IQR, Q3 + 1.5·IQR) by default, and shows their count per "
+            "feature; its settings also offer MAD, z-score and percentile rules. Values that cannot "
+            "be real are a separate check. <strong>Upload &amp; Audit</strong>'s hard-limits card "
+            "lists every value outside the limits no person or instrument could produce, and the "
+            "Technical FAQ at the foot of this page cites each limit. The EDA page's plausibility "
+            "check compares recognized columns with survey-weighted NHANES 2001–2018 1st–99th "
+            "percentile bands. About 2% of a reference population falls outside such a band by "
+            "design, so a column is flagged only when more than 3%, 5% or 10% of its values do "
+            "(the Sensitive, Standard and Lenient presets; Standard is the default). A value "
+            "outside the band is unusual, not impossible. The <strong>Preprocess</strong> page "
+            "offers percentile clipping and MAD-based capping per model, and plausibility "
+            "filtering, which sets values outside the hard limits to missing or removes their "
+            "rows. The coaching layer raises outliers only for linear, neural and distance-based "
+            "models, and suggests Huber regression or tree-based models when the outcome has "
+            "many outliers."
         )
 
         with st.expander("Deep Dive: Robust Regression"):
@@ -818,10 +849,16 @@ outlier with a residual of 10 contributes roughly 10× to the loss rather than 1
 
 The threshold ε controls where the transition happens: smaller ε means more
 observations are treated as "outliers" and down-weighted, making the fit more robust
-but less statistically efficient on clean data. The standard default of ε = 1.345
-is calibrated to retain 95% of the efficiency of OLS when the data actually is
-normal — a carefully chosen compromise.
+but less statistically efficient on clean data. The standard default of ε = 1.345,
+applied to residuals divided by their estimated scale, keeps 95% of the efficiency
+of OLS when the errors really are normal. The app's Huber model (listed as
+GLM (Huber)) uses scikit-learn's ε = 1.35.
 {cite("Huber, 1964")} {cite("Huber & Ronchetti, 2009")}
+
+**What Huber does not fix:** its loss limits the pull of a large *residual*. It
+does not protect against a high-leverage point, an unusual combination of predictor
+values, which can pull the fitted line toward itself and so leave only a small
+residual. Check leverage and Cook's distance for those. {cite("Rousseeuw & Leroy, 1987")}
 """, unsafe_allow_html=True)
 
         with st.expander("Deep Dive: Clipping vs Trimming — Two Different Responses to Outliers"):
@@ -856,9 +893,10 @@ Because the clipping thresholds must be estimated from data, they must come from
 thresholds from the whole dataset — or recomputing them on the test set — is a form
 of data leakage that makes test-set evaluation optimistic. {cite("Kaufman et al., 2012")}
 
-**When to clip:** measurement error or entry-error in a feature column where the
-row itself is still valid; or when a feature's extreme range destabilizes a
-linear/neural model but the observation is genuine.
+**When to clip:** when a feature's genuine but extreme values destabilize a linear
+or neural model. Do not clip a value that is *wrong* (an entry or measurement error):
+clipping replaces one wrong value with another, the boundary. Correct it, or set it to
+missing and impute it.
 """, unsafe_allow_html=True)
 
             section("Trimming in Detail")
@@ -869,13 +907,14 @@ linear/neural model but the observation is genuine.
             st.markdown(f"""
 Sample size shrinks. More importantly, trimming *redefines the population*: the
 model you train and evaluate no longer represents all observations, only those
-within the chosen range. This is correct when the extreme rows represent a genuinely
-different process — equipment failure readings, out-of-range physiological values —
-that your model is not intended to predict.
+within the chosen range. This is correct when the extreme rows come from a genuinely
+different process — readings from a faulty instrument, or people outside the population
+the model is meant for — that your model is not intended to predict.
 
 Because trimming changes which rows enter the split, it must happen **before** the
 train/test split. Trimming after splitting can give train and test sets different
-effective populations, making test-set metrics misleading. {cite("Hastie et al., ESL §2.9")}
+effective populations, making test-set metrics misleading. Choose the range before
+you look at any model results, as you would an eligibility criterion.
 
 **When to trim:** target outliers from a different generating process; or when you
 have a clearly bounded prediction task and want to make that boundary explicit.
@@ -886,7 +925,8 @@ have a clearly bounded prediction task and want to make that boundary explicit.
 The right tool depends on *why* the extreme values exist:
 
 - **Measurement error on a feature** — the value in that column is wrong, but the
-  row may otherwise be valid. → **Clip** the feature, keep the row.
+  row may otherwise be valid. → **Set the value to missing** and impute it, keep the
+  row. Preprocess's plausibility filtering does this for values outside the hard limits.
 - **Target outlier from a different population** — the observation itself may not
   belong to your prediction task. → **Trim** the row before splitting.
 - **Real but extreme feature value** (e.g., a billionaire in an income study) —
@@ -898,8 +938,8 @@ The right tool depends on *why* the extreme values exist:
 """, unsafe_allow_html=True)
 
             app_connection(
-                "The <strong>Preprocess</strong> page applies percentile or IQR-based "
-                "<strong>clipping to features (X)</strong> after the split — quantiles are "
+                "The <strong>Preprocess</strong> page applies percentile clipping or MAD-based "
+                "capping <strong>to features (X)</strong> after the split — the cut points are "
                 "estimated on the training set only, preventing leakage. "
                 "The <strong>Train &amp; Compare</strong> page offers optional "
                 "<strong>target trimming before the split</strong> for regression tasks, "
@@ -1002,6 +1042,9 @@ The right tool depends on *why* the extreme values exist:
             "Hastie, T., Tibshirani, R., & Friedman, J. (2009). *The Elements of Statistical Learning* (2nd ed.), §9.2. Springer.",
             "Huber, P.J. (1964). Robust estimation of a location parameter. *The Annals of Mathematical Statistics*, 35(1), 73–101.",
             "Huber, P.J. & Ronchetti, E.M. (2009). *Robust Statistics* (2nd ed.). Wiley.",
+            "Rousseeuw, P.J. & Leroy, A.M. (1987). *Robust Regression and Outlier Detection*. Wiley.",
+            "Wilcox, R.R. (2012). *Introduction to Robust Estimation and Hypothesis Testing* (3rd ed.). Academic Press.",
+            "Kaufman, S., Rosset, S., Perlich, C., & Stitelman, O. (2012). Leakage in data mining: Formulation, detection, and avoidance. *ACM Transactions on Knowledge Discovery from Data*, 6(4), 1–21.",
         ])
 
     # ── Collinearity ─────────────────────────────────────────────────────────
@@ -1124,10 +1167,11 @@ the other features. If the other features can almost perfectly predict feature *
 assigns to it is unreliable because it can't tell *j*'s contribution apart from
 the others.
 
-**Reading the number:** VIF = 1 means feature *j* carries unique information. VIF = 5
-means 80% of its variation is shared with other features — the coefficient's
-uncertainty is 5× larger than necessary. VIF = 10 (Rⱼ² = 0.90) is the conventional
-red line. VIF = 100 means the coefficient estimate is essentially noise.
+**Reading the number:** VIF = 1 means feature *j* is uncorrelated with the others.
+VIF = 5 means 80% of its variation is shared with other features: the *variance* of its
+coefficient is 5 times what it would be without that overlap, so the standard error is
+√5 ≈ 2.2 times larger. VIF = 10 (Rⱼ² = 0.90) is the conventional red line. VIF = 100
+means a standard error 10 times larger.
 
 A pairwise correlation matrix catches the simplest cases (two features with r > 0.9),
 but it misses **multicollinearity** — where a feature is predictable from a *combination*
@@ -1222,11 +1266,13 @@ to the collinear subspace.
 
         app_connection(
             "The <strong>EDA</strong> page computes pairwise correlations and flags highly "
-            "correlated pairs (|r| > 0.8). The coaching layer only raises collinearity "
-            "as an issue for linear model families, since tree-based and other models "
-            "are unaffected. VIF itself lives on the <strong>EDA</strong> page as a read-only "
-            "diagnostic: it reports the variance inflation factor of each numeric feature and "
-            "flags those above 10, and it drops nothing. No page in this app filters features by "
+            "correlated pairs (|r| > 0.85). The coaching layer raises collinearity only for "
+            "linear models, because it mainly affects how their coefficients are read. VIF "
+            "itself lives on the <strong>EDA</strong> page as a read-only diagnostic: it reports "
+            "the variance inflation factor of each numeric feature and flags those above "
+            "10 × (n − 1)/(n − p), which is about 10 when the sample is much larger than the "
+            "number of predictors. It is not computed when there are more than n/2 predictors, "
+            "where VIF is inflated by sample size alone, and it drops nothing. No page in this app filters features by "
             "VIF — the <strong>Feature Selection</strong> page's four methods are LASSO path, "
             "RFE-CV, univariate screening and stability selection, and the other route to "
             "collinearity is shrinkage at training time (Ridge or ElasticNet on the "
@@ -1249,10 +1295,11 @@ minimum spread. Their ratio — the condition number κ — tells you how elonga
 data cloud is: a sphere has κ = 1; a pancake has κ >> 1.
 
 Why this matters: when κ is large, the matrix inversion in β̂ = (XᵀX)⁻¹Xᵀy
-amplifies numerical errors. A condition number of 1000 means that a 0.1% change in
-the data can produce up to a 100% change in the coefficients. Common thresholds:
-κ < 30 is well-conditioned, κ > 30 indicates moderate collinearity, and κ > 1000
-means coefficients are numerically unreliable. {cite("Belsley et al., 1980")}
+amplifies small errors. With a condition number of 1,000, a 0.1% change in the data
+can, in the worst case, change the coefficients by up to 100%. Belsley et al. read the
+condition index of the design matrix with each column scaled to unit length: values
+of 30 or more point to moderate-to-strong collinearity, and values above 100 to strong
+collinearity. {cite("Belsley et al., 1980")} This app does not compute the condition number.
 """, unsafe_allow_html=True)
 
         references([
@@ -1268,39 +1315,42 @@ No amount of methodological sophistication can compensate for fundamentally
 insufficient data — and different methods have very different data appetites.
 """)
 
-        section("Events Per Variable (EPV)")
+        section("Events Per Candidate Parameter (EPV)")
         st.markdown(f"""
-For regression models, the most commonly cited rule of thumb is the **events per
-variable** (EPV) guideline. In classification, "events" refers to the count of
-the minority class; in regression, it refers to the total sample size.
-
-The classical guideline: **at least 10 events per predictor variable** for logistic
-regression to produce stable coefficient estimates. {cite("Peduzzi et al., 1996")}
-More recent simulation studies suggest this may be conservative for some settings
-and insufficient for others, but it remains a useful starting point.
+For a binary outcome, the information a model can learn from is limited by the number
+of **events**: the cases in the rarer class. **Events per candidate parameter** (EPV)
+divides them by the number of parameters the model could use:
 """, unsafe_allow_html=True)
         st.latex(r"""
         \text{EPV} = \frac{n_{\text{events}}}{p}
         """)
-        st.markdown("""
-The numerator **n_events** is the effective sample size: for classification, this is
-the count of the *minority class* (since the model's ability to learn the rare class
-is the binding constraint); for regression, it's the total sample size. The denominator
-**p** is the number of predictor variables, including any dummy variables created from
-categoricals. So a dataset with 200 positive cases and 15 features has EPV = 200/15 ≈ 13.
+        st.markdown(f"""
+Here **n_events** is the count of the rarer class, and **p** counts parameters, not
+columns: 1 for each numeric predictor and k − 1 for a categorical predictor with k
+levels. Candidates count even if you later drop them: screening 40 variables and keeping
+8 still spends 40, because the selection itself uses the data. So 200 events and 15
+candidate parameters give EPV = 200/15 ≈ 13. For a continuous outcome there are no
+events; the sample size itself is the information.
 
-The thresholds are approximate but well-tested through simulation: EPV < 5 carries
-serious risk of overfitting and numerically unstable coefficient estimates; EPV between
-5 and 10 is marginal territory where regularization becomes essential; EPV > 20 is
-generally comfortable for most linear methods.
-""")
+The old rule of thumb asked for at least 10 events per variable. {cite("Peduzzi et al., 1996")}
+Later work showed that no single number fits every study: what a model needs depends on
+the outcome's prevalence and on how strong the model is expected to be.
+{cite("van Smeden et al., 2019")} The current approach is a criteria-based minimum
+sample size. {cite("Riley et al., 2019; 2020")} It needs an anticipated model R², which
+this app does not hold, so the app does not compute it.
+
+The app reports EPV as a description of how much information the fit has per
+parameter, not as a pass mark. Below 10 it treats the sample as small: the coach keeps
+the model list short and prefers penalized fits, and Train & Compare's Events per
+parameter check warns. No value of EPV shows that a sample is large enough.
+""", unsafe_allow_html=True)
 
         section("The Curse of Dimensionality")
         st.markdown(f"""
 As the number of features *p* grows relative to the sample size *n*, the data
 becomes increasingly sparse in the feature space. This is the **curse of
 dimensionality**, and it affects distance-based methods most
-severely. {cite("ISLR, §2.2.3")}
+severely. {cite("Hastie et al., ESL §2.5")}
 
 Consider KNN with k = 1: in one dimension, the nearest neighbor to a test point
 is typically close. In 100 dimensions, even with a million training points, the
@@ -1383,7 +1433,8 @@ The practical implications:""")
                 "Slide p to 20: the edge length jumps above 89%, meaning your 'local' neighborhood covers almost the entire dataset along every axis. "
                 "By p = 50 it's over 95%. The blue dashed line tracks your current dimension. "
                 "**The lesson:** in high dimensions, KNN's 'nearest neighbors' are not meaningfully close. "
-                "This is why the app recommends feature selection or PCA before distance-based methods when p is large."
+                "This is why the coach warns about high dimensionality for distance-based models, and why feature selection "
+                "or PCA can help them when p is large."
             )
 
         section("Class Imbalance")
@@ -1392,11 +1443,10 @@ Class imbalance occurs when one class is much more prevalent than the other. A
 dataset with 95% negative cases and 5% positive cases is severely imbalanced —
 and this creates problems beyond just needing more data.
 
-**Why imbalance is a problem:** Most algorithms optimize overall accuracy, which
-means they can achieve excellent performance by simply predicting the majority
-class for every observation. A model that predicts "healthy" for everyone in a
-95/5 dataset achieves 95% accuracy while being completely useless for its
-intended purpose (detecting disease).
+**Why imbalance is a problem:** Accuracy rewards predicting the majority class.
+A model that predicts "healthy" for everyone in a 95/5 dataset achieves 95% accuracy
+while being completely useless for its intended purpose (detecting disease). And with
+few positive cases, the model has little to learn the rare class from.
 
 **How imbalance affects different models:**
 - **Linear models** (logistic regression) are relatively robust to imbalance because
@@ -1406,13 +1456,14 @@ intended purpose (detecting disease).
   impurity, since splits that keep the majority class pure are "rewarded."
 - **KNN** is heavily affected: the neighborhood of a minority-class point is
   often dominated by majority-class neighbors.
-- **Neural networks** will converge to predicting the majority class unless the
-  loss function is weighted or the data is resampled.
+- **Neural networks**, like logistic regression, learn probabilities. With rare
+  positives most predicted probabilities are low, so few cases cross a 0.5 threshold.
 
-**Metrics under imbalance:** As discussed in Chapter 5, accuracy is misleading.
-AUROC, AUPRC, precision, recall, and F1 are more informative. The app reports
-all of these, and the coaching layer flags datasets with class imbalance ratios
-below 0.35 as requiring careful metric selection.
+**Metrics under imbalance:** As the Evaluation & Validation chapter explains, accuracy
+misleads here. Train & Compare ranks classifiers by AUC (the area under the ROC curve)
+and shows calibration, F1 and accuracy beside it; each model's details add the
+precision–recall curve and its average precision. The EDA page flags an outcome whose
+minority-to-majority class ratio is below 0.35.
 """)
 
         with st.expander("🧮 Interactive: Why accuracy lies under class imbalance"):
@@ -1482,13 +1533,13 @@ Before any statistical analysis, several basic data quality checks are essential
 
 **Duplicate rows** are exact copies of other observations. They inflate sample
 size artificially, reduce the effective diversity of the dataset, and can bias
-any model that sees the same observation twice. Common causes: data entry errors,
-merging datasets without deduplication, or row-level replication in relational joins.
+any model that sees the same observation twice. If copies of one record land in both
+the training and the test set, the test score is optimistic. Common causes: data entry
+errors, merging datasets without deduplication, or row-level replication in relational joins.
 
 **Constant features** (zero variance) have the same value for every observation.
 They carry no information and should be removed — they cannot predict anything,
-and some algorithms (e.g., standardization) will produce NaN or division-by-zero
-errors on them.
+and some calculations (a correlation, a VIF) are undefined for them.
 
 **Near-constant features** have almost zero variance (e.g., 99.5% of values are
 the same). They carry minimal information and can destabilize some algorithms.
@@ -1514,7 +1565,8 @@ helps identify:
 If your sample size is genuinely small (n < 100, or EPV < 10), the honest options are:
 
 1. **Use simpler models.** Ridge or LASSO regression with aggressive regularization.
-   Random Forest with few, shallow trees. Avoid neural networks entirely.
+   Random Forest with shallow trees or larger leaves (adding trees does not make a
+   forest overfit, so there is no need to use few of them). Avoid neural networks entirely.
 2. **Reduce dimensionality first.** Feature selection or PCA before modeling —
    but be careful to do this properly (within cross-validation, not before splitting).
 3. **Report uncertainty honestly.** Wide confidence intervals are not a failure —
@@ -1539,10 +1591,11 @@ The standard target is 80% power (β = 0.20), meaning a 1-in-5 chance of missing
 a real effect.
 
 Power depends on four quantities — fix any three and the fourth is determined.
-For a two-sample t-test at 80% power and α = 0.05:
-""")
+For a two-sample t-test at 80% power and two-sided α = 0.05, a quick approximation
+for the number needed **in each group** is: {cite("Lehr, 1992")}
+""", unsafe_allow_html=True)
             st.latex(r"""
-            n \approx \frac{16 \, \sigma^2}{\delta^2}
+            n_{\text{per group}} \approx \frac{16 \, \sigma^2}{\delta^2}
             """)
             st.markdown(f"""
 Here **σ** is the common standard deviation of both groups and **δ** is the true
@@ -1552,20 +1605,21 @@ ratio: to detect an effect half as large, you need four times as many observatio
 This is why underpowered studies are so common — small effects require surprisingly
 large samples.
 
-For logistic regression, a widely used approximation is:
+For a prediction model, the old EPV rule is sometimes rewritten as a sample size:
 """)
             st.latex(r"""
             n \approx \frac{10 \, p}{\pi_{\min}}
             """)
             st.markdown(f"""
-where **p** is the number of predictors and **π_min** is the proportion of the
-minority class. This is essentially the EPV ≥ 10 rule rewritten as a sample
-size formula.
+where **p** is the number of candidate parameters and **π_min** is the proportion in
+the rarer class. This is not a power calculation, and the rule behind it has been
+superseded (see Events Per Candidate Parameter above): the criteria-based minimum
+sample size is the current method. {cite("Riley et al., 2020")}
 
 The key insight: **power analysis should be done before data collection, not after.**
-A post-hoc power analysis on a non-significant result is circular — it will always
-show low power, because the observed effect size is small by definition.
-{cite("Hoenig & Heisey, 2001")}
+A post-hoc power analysis on a non-significant result is circular: "observed power"
+is a direct function of the p-value, so a non-significant result always comes with
+low observed power. {cite("Hoenig & Heisey, 2001")}
 
 If you're analyzing an existing dataset and suspect low power, the appropriate
 response is to report confidence intervals (which convey the uncertainty directly)
@@ -1573,8 +1627,13 @@ rather than relying on a binary significant/non-significant decision.
 """, unsafe_allow_html=True)
 
         references([
-            "James, G., Witten, D., Hastie, T., & Tibshirani, R. (2021). *An Introduction to Statistical Learning* (2nd ed.), §2.2.3. Springer.",
+            "Hastie, T., Tibshirani, R., & Friedman, J. (2009). *The Elements of Statistical Learning* (2nd ed.), §2.5. Springer.",
             "Peduzzi, P., Concato, J., Kemper, E., Holford, T.R., & Feinstein, A.R. (1996). A simulation study of the number of events per variable in logistic regression analysis. *Journal of Clinical Epidemiology*, 49(12), 1373–1379.",
+            "van Smeden, M., Moons, K.G.M., de Groot, J.A.H., et al. (2019). Sample size for binary logistic prediction models: Beyond events per variable criteria. *Statistical Methods in Medical Research*, 28(8), 2455–2474.",
+            "Riley, R.D., Snell, K.I.E., Ensor, J., et al. (2019). Minimum sample size for developing a multivariable prediction model: Part II — binary and time-to-event outcomes. *Statistics in Medicine*, 38(7), 1276–1296.",
+            "Riley, R.D., Ensor, J., Snell, K.I.E., et al. (2020). Calculating the sample size required for developing a clinical prediction model. *BMJ*, 368, m441.",
+            "Lehr, R. (1992). Sixteen S-squared over D-squared: A relation for crude sample size estimates. *Statistics in Medicine*, 11(8), 1099–1102.",
+            "Breiman, L. (2001). Random forests. *Machine Learning*, 45(1), 5–32.",
             "Hoenig, J.M. & Heisey, D.M. (2001). The abuse of power: The pervasive fallacy of power calculations for data analysis. *The American Statistician*, 55(1), 19–24.",
         ])
 

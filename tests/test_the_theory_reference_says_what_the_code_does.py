@@ -1,0 +1,204 @@
+"""The Theory Reference describes what the app computes, and its statistics are right.
+
+Each test pins one correction to `pages/11_Theory_Reference.py` or
+`utils/theory_demos.py`. Where the claim is about the app, the test reads the
+code it describes as well, so a change on either side shows up here.
+
+The page's text is read as string constants from the syntax tree, with adjacent
+literals folded and whitespace collapsed, so a phrase split across source lines
+still matches.
+"""
+from __future__ import annotations
+
+import ast
+import os
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+THEORY = ROOT / "pages" / "11_Theory_Reference.py"
+DEMOS = ROOT / "utils" / "theory_demos.py"
+
+
+def _field(v: ast.AST) -> str:
+    """An f-string field as the reader sees it: a citation's text, a test's name."""
+    from ml.stats_tests import K_SAMPLE_ANOVA, TWO_SAMPLE_T_TEST
+    names = {"TWO_SAMPLE_T_TEST": TWO_SAMPLE_T_TEST, "K_SAMPLE_ANOVA": K_SAMPLE_ANOVA}
+    inner = getattr(v, "value", None)
+    if (isinstance(inner, ast.Call) and getattr(inner.func, "id", None) == "cite"
+            and inner.args and isinstance(inner.args[0], ast.Constant)):
+        return f"[{inner.args[0].value}]"
+    if isinstance(inner, ast.Name) and inner.id in names:
+        return names[inner.id]
+    return "{}"
+
+
+def _strings(path: Path = THEORY, function: str | None = None) -> list[str]:
+    """Every string constant in `path` (or in one function of it)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    if function is not None:
+        tree = next(n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == function)
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            out.append(node.value)
+        elif isinstance(node, ast.JoinedStr):
+            out.append("".join(v.value if isinstance(v, ast.Constant) else _field(v)
+                               for v in node.values))
+    return [" ".join(s.split()) for s in out]
+
+
+def _corpus(path: Path = THEORY, function: str | None = None) -> str:
+    return "\n".join(_strings(path, function))
+
+
+def _chapter(function: str) -> str:
+    """The text one chapter's render function writes."""
+    return _corpus(THEORY, function)
+
+
+def _source(*parts: str) -> str:
+    return (ROOT.joinpath(*parts)).read_text(encoding="utf-8")
+
+
+def _section_titles() -> list[str]:
+    """The headings passed to `section(...)` on the page."""
+    tree = ast.parse(THEORY.read_text(encoding="utf-8"))
+    titles = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "section"
+                and node.args and isinstance(node.args[0], ast.Constant)):
+            titles.append(node.args[0].value)
+    return titles
+
+
+# ── Data Quality & Assumptions ───────────────────────────────────────────────
+
+def DQ() -> str:
+    return _chapter("render_data_quality")
+
+
+def test_the_imputers_named_are_the_ones_the_pipeline_builds():
+    text = DQ()
+    pipeline = _source("ml", "pipeline.py")
+    assert "KNNImputer" not in pipeline, "KNN imputation exists now; say so on the page"
+    assert "KNN, and iterative imputation" not in text
+    assert "mean, median, KNN, and iterative imputation" not in text
+    assert "This app does not offer KNN imputation" in text
+    # The iterative imputer fills once (no sample_posterior, one fit).
+    assert "IterativeImputer(" in pipeline and "sample_posterior=True" not in pipeline
+    assert "it is a single imputation, not multiple imputation" in text
+    assert "This is the gold standard under MAR" not in text
+
+
+def test_the_skewness_formula_is_the_one_pandas_computes():
+    text = DQ()
+    assert r"G_1 = \frac{n}{(n-1)(n-2)}" in text
+    x = np.array([1.0, 2.0, 2.5, 3.1, 4.0, 7.5, 12.0, 30.0])
+    n, s = len(x), x.std(ddof=1)
+    g1 = n / ((n - 1) * (n - 2)) * np.sum(((x - x.mean()) / s) ** 3)
+    assert g1 == pytest.approx(pd.Series(x).skew(), rel=1e-12)
+
+
+def test_the_skew_threshold_is_the_one_the_eda_page_flags():
+    text = DQ()
+    eda = _source("pages", "02_EDA.py")
+    assert "heavily skewed (|skew| > 2)" in eda
+    assert "flags features with |skewness| > 2" in text
+    assert "(|skewness| > 1, |kurtosis| > 3)" not in text
+
+
+def test_a_skewed_predictor_is_not_called_a_normality_violation():
+    text = DQ()
+    assert "Skewness also violates the normality assumption" not in text
+    assert "that assumption is about the residuals, not the predictors" in text
+
+
+def test_vif_inflates_the_variance_not_the_standard_error_by_its_value():
+    text = DQ()
+    assert "uncertainty is 5× larger than necessary" not in text
+    assert "√5 ≈ 2.2 times larger" in text
+    assert "the coefficient estimate is essentially noise" not in text
+
+
+def test_the_collinearity_cut_offs_are_the_eda_pages():
+    text = DQ()
+    recommender = _source("ml", "eda_recommender.py")
+    regime = _source("ml", "regime.py")
+    assert "if corr_val > 0.85" in recommender
+    assert "(|r| > 0.85)" in text and "(|r| > 0.8)" not in text
+    assert '"flag_threshold": 10.0 * baseline' in regime
+    assert "10 × (n − 1)/(n − p)" in text
+
+
+def test_the_epv_section_says_the_rule_of_ten_is_superseded():
+    from utils.theory_anchors import THEORY_ANCHORS
+    text = DQ()
+    anchor = THEORY_ANCHORS["sample_size"]["section"]
+    assert anchor == "Events Per Candidate Parameter (EPV)"
+    assert anchor in _section_titles(), "the coaching link names a heading the page lacks"
+    assert "it remains a useful starting point" not in text
+    assert "well-tested through simulation" not in text
+    assert "criteria-based minimum sample size" in text
+
+
+def test_the_two_sample_power_shortcut_is_per_group():
+    text = DQ()
+    assert r"n_{\text{per group}} \approx \frac{16 \, \sigma^2}{\delta^2}" in text
+    assert "This is essentially the EPV ≥ 10 rule rewritten" not in text
+
+
+def test_the_outlier_treatments_named_are_the_ones_preprocess_builds():
+    text = DQ()
+    ops = _source("ml", "preprocess_operators.py")
+    assert 'if self.method == "mad"' in ops and '"iqr"' not in ops
+    assert "IQR-based clipping" not in text
+    assert "percentile or IQR-based" not in text
+    assert "percentile clipping and MAD-based capping" in text
+
+
+def test_a_wrong_value_is_set_to_missing_not_clipped():
+    text = DQ()
+    assert "→ **Clip** the feature, keep the row." not in text
+    assert "**Set the value to missing** and impute it" in text
+    assert "measurement error or entry-error in a feature column" not in text
+
+
+def test_huber_regression_is_not_sold_as_a_cure_for_leverage():
+    assert "It does not protect against a high-leverage point" in DQ()
+
+
+def test_a_forest_is_not_told_to_use_few_trees():
+    assert "Random Forest with few, shallow trees" not in DQ()
+
+
+def test_the_edge_length_example_cites_the_book_that_has_it():
+    text = DQ()
+    i = text.index("curse of dimensionality**, and it affects distance-based methods")
+    assert "Hastie et al., ESL §2.5" in text[i:i + 400]
+
+
+def test_the_plausibility_bands_and_presets_are_described_as_coded():
+    from ml.physiology_reference import PLAUSIBILITY_PRESETS, DEFAULT_PLAUSIBILITY_PRESET
+    text = DQ()
+    shares = ", ".join(f"{v:.0%}" for v in list(PLAUSIBILITY_PRESETS.values())[:-1])
+    shares += f" or {list(PLAUSIBILITY_PRESETS.values())[-1]:.0%}"
+    assert shares == "3%, 5% or 10%"
+    assert f"more than {shares} of its values do" in text
+    assert "(the Sensitive, Standard and Lenient presets; Standard is the default)" in text
+    assert DEFAULT_PLAUSIBILITY_PRESET == "Standard"
+    assert "survey-weighted NHANES 2001–2018 1st–99th percentile bands" in text
+
+
+def test_the_validity_matrix_cooks_cut_off_is_named():
+    from ml import model_validity as mv
+    assert mv.COOK_F_QUANTILE == 0.5
+    assert "the median of the F distribution with k and n − k degrees of freedom" in DQ()
