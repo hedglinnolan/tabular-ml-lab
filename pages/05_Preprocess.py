@@ -221,6 +221,7 @@ render_page_coaching("05_Preprocess")
 # ── Model Coach: data-aware recommendations ─────────────────────
 _profile = st.session_state.get("dataset_profile")
 _coach_picks = []
+_coach_stage = "recommendations"   # which part a failure below interrupted
 if _profile:
     try:
         from ml.model_coach import select_top_picks
@@ -256,6 +257,7 @@ if _profile:
                                  help=f"Quick seeded cross-validation on {_probe_rows_phrase}: "
                                       "is there learnable signal, does non-linearity pay, "
                                       "would more data help? Advisory — never a reportable result."):
+                        _coach_stage = "probe"
                         from ml.coach_probe import run_probe
                         from utils.test_lockbox import train_row_mask
 
@@ -348,9 +350,15 @@ if _profile:
                     st.session_state[f"train_model_{pick.model_key}"] = True
                 st.session_state["_coach_applied"] = True
 
-    except Exception as _coach_err:
-        import logging
-        logging.getLogger(__name__).debug(f"Model coach error: {_coach_err}")
+    except Exception:
+        # Not debug-level: a swallowed NameError here once emptied the
+        # classification picks and the preselection, and the page looked like
+        # a coach with nothing to recommend.
+        from utils.coaching_ui import report_coach_failure
+        report_coach_failure(
+            "The evidence probe could not be run." if _coach_stage == "probe"
+            else "The Model Coach's recommendations could not be computed. "
+                 "Choose models yourself below.")
 
 # ── Model-Scoped Preprocessing Coaching ────────────────────────────────────
 # Generate scoped insights based on selected models + data profile
@@ -382,7 +390,9 @@ try:
                 metadata=_pi.get("metadata", {}),
             ))
 except Exception:
-    pass
+    from utils.coaching_ui import report_coach_failure
+    report_coach_failure(
+        "The preprocessing advice for the selected models could not be computed.")
 
 # ============================================================================
 # 1. MODEL SELECTION FIRST

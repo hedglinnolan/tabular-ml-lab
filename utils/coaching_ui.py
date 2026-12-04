@@ -4,6 +4,7 @@ Reusable coaching UI component — the insight companion that lives on every pag
 Renders ledger insights in a consistent, model-aware format.
 Call render_page_coaching(page_id) at the top of any page.
 """
+import logging
 from typing import Optional, List
 import streamlit as st
 from utils.insight_ledger import (
@@ -27,6 +28,21 @@ SEVERITY_STYLES = {
     "info": "info",
     "opportunity": "success",
 }
+
+_log = logging.getLogger(__name__)
+
+
+def report_coach_failure(message: str, logger: Optional[logging.Logger] = None) -> None:
+    """Say on the page that coach advice could not be computed, and log why.
+
+    Call it from inside an ``except`` block: ``logger.exception`` records the
+    traceback of the exception being handled. A coach error that is caught and
+    logged at debug level looks, on the page, exactly like a coach with nothing
+    to say. That is how a NameError emptied the classification picks and the
+    model preselection without anyone seeing an error.
+    """
+    (logger or _log).exception("Coach advice could not be computed: %s", message)
+    st.warning(f"⚠️ {message}")
 
 
 def _get_selected_models() -> List[str]:
