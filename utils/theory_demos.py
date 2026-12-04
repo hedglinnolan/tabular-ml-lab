@@ -172,7 +172,7 @@ def demo_calibration(page_context: str = "ref", expanded: bool = False, wrapped:
             "Miscalibration strength",
             min_value=-0.3, max_value=0.3, value=0.15, step=0.05,
             key=f"{page_context}_demo_cal_miscal",
-            help="Positive = overconfident. Negative = underconfident. Zero = perfect.",
+            help="Positive = predicted risks too high. Negative = too low. Zero = perfect.",
         )
         bin_centers = np.linspace(0.05, 0.95, 10)
         actual_rates = np.clip(bin_centers - miscal * np.sin(np.pi * bin_centers), 0.01, 0.99)
@@ -197,8 +197,9 @@ def demo_calibration(page_context: str = "ref", expanded: bool = False, wrapped:
         )
         st.plotly_chart(fig, key=f"{page_context}_calib_chart")
         st.markdown(
-            "**Train your eye:** Below the diagonal = overconfident. Above = underconfident. "
-            "Slide to 0 for perfect calibration. ECE > 0.05 warrants recalibration."
+            "**Train your eye:** Below the diagonal = predicted risks too high; above = too low. "
+            "A curve flatter than the diagonal means predictions too extreme (overconfident). "
+            "Slide to 0 for perfect calibration. ECE has no universal cut-off; read it beside the curve."
         )
 
 
@@ -324,7 +325,7 @@ def demo_seed_sensitivity(page_context: str = "ref", expanded: bool = False, wra
             scores.append(1 - ss_res / max(ss_tot, 1e-10))
 
         cv_pct = np.std(scores, ddof=1) / max(abs(np.mean(scores)), 1e-10) * 100
-        stability = "Robust" if cv_pct < 2 else "Acceptable" if cv_pct < 5 else "Concerning" if cv_pct < 10 else "Unstable"
+        stability = "Highly robust" if cv_pct < 2 else "Moderately robust" if cv_pct < 5 else "Some instability" if cv_pct < 10 else "Unstable"
         colors = ["rgba(220,38,38,0.7)" if s == min(scores) or s == max(scores) else "rgba(99,102,241,0.7)" for s in scores]
 
         fig = go.Figure()
@@ -382,7 +383,8 @@ def demo_outliers(page_context: str = "ref", expanded: bool = False, wrapped: bo
         st.plotly_chart(fig, key=f"{page_context}_outlier_chart")
         st.markdown(
             "**Train your eye:** Drag the outlier far from the cluster. The red line tilts toward it. "
-            "One point can dominate a linear model's coefficients. Robust methods (Huber, RANSAC) resist this."
+            "One point can dominate a linear model's coefficients. Huber regression limits the pull of a large "
+            "residual, but not of a high-leverage point like this one, far out on x: check Cook's distance."
         )
 
 
@@ -458,8 +460,9 @@ def demo_bootstrap(page_context: str = "ref", expanded: bool = False, wrapped: b
             margin=dict(t=50, b=40, l=50, r=20), template="plotly_white")
         st.plotly_chart(fig, key=f"{page_context}_boot_chart")
         st.markdown(
-            "**Train your eye:** More samples → smoother distribution → narrower CI. "
-            "B=100 is usually enough for means; B=500+ for percentiles or complex statistics."
+            "**Train your eye:** More resamples → a smoother histogram and steadier interval ends, but not a "
+            "narrower interval: its width is set by the sample size (30 here). For confidence intervals use at "
+            "least 1,000 resamples (Efron & Tibshirani, 1993); the app uses 1,000."
         )
 
 
@@ -507,7 +510,7 @@ def demo_regularization(page_context: str = "ref", expanded: bool = False, wrapp
         st.plotly_chart(fig, key=f"{page_context}_reg_chart")
         st.markdown(
             "**Train your eye:** Ridge shrinks both toward zero but keeps both. "
-            "LASSO drives one to exactly zero — it selects. At high correlation, OLS estimates are unstable; regularization stabilizes them."
+            "LASSO can drive one to exactly zero — it selects. At high correlation, OLS estimates are unstable; regularization stabilizes them."
         )
 
 
@@ -556,8 +559,8 @@ def demo_cross_validation(page_context: str = "ref", expanded: bool = False, wra
             yaxis_title="R²", height=280, margin=dict(t=50, b=30, l=50, r=20), template="plotly_white")
         st.plotly_chart(fig, key=f"{page_context}_cv_chart")
         st.markdown(
-            "**Train your eye:** More folds → less variation per fold but more computation. "
-            "High noise → wide fold spread. Report mean ± SD, not just the mean."
+            "**Train your eye:** More folds → fewer rows in each fold, so the fold scores vary more, and more "
+            "computation. High noise → wide fold spread. Report the spread beside the mean, not the mean alone."
         )
 
 
@@ -640,7 +643,8 @@ def demo_leakage(page_context: str = "ref", expanded: bool = False, wrapped: boo
         st.plotly_chart(fig, key=f"{page_context}_leak_chart")
         st.markdown(
             "**Train your eye:** With 0 leaked features, accuracy is modest. Add leakage and test accuracy jumps suspiciously. "
-            "R² > 0.95 on tabular data is a red flag — investigate before celebrating."
+            "Near-perfect performance from a feature that encodes the outcome (recorded after it, or derived from it) "
+            "is the classic sign — check how each strong predictor was measured before celebrating."
         )
 
 
@@ -671,7 +675,8 @@ def demo_high_dimensionality(page_context: str = "ref", expanded: bool = False, 
             margin=dict(t=50, b=40, l=50, r=20), template="plotly_white")
         st.plotly_chart(fig, key=f"{page_context}_curse_chart")
         st.markdown(
-            "**Train your eye:** As dimensions grow, all distances converge — the histogram narrows. "
+            "**Train your eye:** As dimensions grow, the distances bunch together relative to their size: "
+            "the max/min ratio in the title falls toward 1. "
             "'Nearest neighbor' becomes meaningless when the nearest and farthest points are nearly equidistant."
         )
 
@@ -711,7 +716,8 @@ def demo_scaling(page_context: str = "ref", expanded: bool = False, wrapped: boo
         fig.update_layout(height=280, margin=dict(t=40, b=30, l=40, r=20), template="plotly_white")
         st.plotly_chart(fig, key=f"{page_context}_scale_chart")
         st.markdown(
-            f"**Train your eye:** Unscaled, Feature B dominates distance ({frac_b:.0%} of variance). "
+            f"**Train your eye:** Unscaled, Feature B dominates distance ({frac_b:.0%} of the squared distance "
+            f"between the first two points). "
             "After scaling, both features contribute equally. KNN, SVM, and neural nets need this; trees don't."
         )
 
@@ -753,7 +759,8 @@ def demo_missing_data(page_context: str = "ref", expanded: bool = False, wrapped
         st.plotly_chart(fig, key=f"{page_context}_miss_chart")
         st.markdown(
             "**Train your eye:** MCAR shifts the mean slightly (noise). MNAR chops the right tail — "
-            "the observed mean is systematically biased downward. Median imputation amplifies this."
+            "the observed mean is systematically biased downward. Mean or median imputation cannot fix it: "
+            "it fills the gaps from the same shifted data."
         )
 
 
@@ -826,7 +833,8 @@ def demo_pdp_ice(page_context: str = "ref", expanded: bool = False, wrapped: boo
         st.plotly_chart(fig, key=f"{page_context}_pdp_chart")
         st.markdown(
             "**Train your eye:** The black PDP line averages over both groups. When interaction is strong, "
-            "the two ICE lines diverge but the PDP splits the difference — hiding the real story. Always check ICE alongside PDP."
+            "the two ICE lines diverge but the PDP splits the difference — hiding the real story. Check individual "
+            "effects (ICE curves, or the spread of SHAP values) alongside a PDP."
         )
 
 
