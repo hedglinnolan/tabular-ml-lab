@@ -389,9 +389,12 @@ def test_the_preprocess_modes_and_preference_are_named_as_on_screen():
     text = PP()
     assert "<strong>Smart Defaults</strong> (recommended)" in text
     assert "<strong>Auto</strong> (smart defaults" not in text
-    # Balanced and Performance build the same pipelines; only High switches off.
-    assert 'if imode != "high":\n                    return notes' in page
-    assert "The app builds the same pipelines for both" in text
+    # The interpretability preference was retired (only "High" ever did
+    # anything); the chapter describes the notes at each transform instead.
+    assert 'key="interpretability_mode"' not in page
+    assert "_MEANING_NOTE" in page
+    assert "Interpretability preference has three levels" not in text
+    assert "says this at each control when you turn one on" in text
     assert "Allows most transforms but limits complexity" not in text
 
 

@@ -3227,8 +3227,10 @@ scaling parameters, or encoding mappings.
             "The <strong>Preprocess</strong> page has two configuration modes: "
             "<strong>Smart Defaults</strong> (recommended), which sets each model's pipeline "
             "from the EDA findings, and <strong>Advanced</strong> (full control), which gives "
-            "each model its own configuration tab. An <strong>Interpretability preference</strong> "
-            "(High, Balanced or Performance) sits beside both."
+            "each model its own configuration tab. The transforms that replace a measured "
+            "variable (power and log transforms, PCA, cluster features) are off unless you "
+            "choose them, and each says at its control what it does to the model's "
+            "explanation."
         )
 
     # ── Scaling Methods ──────────────────────────────────────────────────────
@@ -3311,19 +3313,19 @@ For neural networks, capping also limits the input range explicitly, preventing
 extreme activations.
 """)
 
-        section("Interpretability Mode")
+        section("Transforms and What a Coefficient Means")
         st.markdown("""
-The Preprocess page's Interpretability preference has three levels:
+A power or log transform, PCA, or cluster-based (K-means) features change what the
+model's inputs are. After a log transform a coefficient describes the log of the
+variable; after PCA, coefficients and importances describe components, not the
+variables you measured; cluster features add distances to cluster centers beside
+your predictors. The Preprocess page leaves all of these off unless you choose them,
+and says this at each control when you turn one on.
 
-- **High** — when the pipelines are built, power and log transforms, PCA and
-  cluster-based (K-means) features are switched off for every model. Pipelines are
-  transparent and easy to describe in a methods section.
-- **Balanced** (the default) and **Performance** — every transform is allowed. The
-  app builds the same pipelines for both; the choice is recorded with your settings.
-
-This is a design choice, not a mathematical one. The preference reflects the tradeoff
-discussed in the Feature Engineering chapter: every preprocessing step sits on a
-spectrum from transparent to opaque, and the right position depends on your audience.
+Whether a transform helps accuracy is a separate question, and the data answer it:
+compare the models with and without it on cross-validation. Earlier versions had an
+"Interpretability preference" whose only effect was to switch these transforms off;
+it was removed because choosing a transform already decides it.
 """)
 
         app_connection(

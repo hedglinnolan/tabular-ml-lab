@@ -86,6 +86,7 @@ FEMALE_LOGREG = {
     "unit_harmonization": False,
     "plausibility_gating": True,
     "plausibility_mode": "filter",
+    # A built config from before the interpretability setting was retired.
     "interpretability_mode": "performance",
     # Data-derived — produced by the build, owned by no widget.
     "numeric_features": ["age", "bmi", "chol"],
@@ -135,7 +136,9 @@ class TestStagingCapturesTheDecisions:
         assert d["from_label"] == "Female"
         assert d["preprocess"]["config_by_model"]["logreg"]["numeric_scaling"] == "robust"
         assert d["preprocess"]["mode"] == R.ADVANCED_MODE_LABEL
-        assert d["preprocess"]["interpretability_mode"] == "performance"
+        # The interpretability setting was retired; a session that still holds
+        # the old key does not carry it to the next group.
+        assert "interpretability_mode" not in d["preprocess"]
         assert d["models"]["picks"] == ["logreg"], "an unticked model is not a pick"
         assert d["models"]["hyperparams"] == {
             "logreg": {"logreg_C": 0.5, "logreg_max_iter": 2000}}
@@ -242,7 +245,7 @@ class TestThePreprocessPageClaimsItsWidgets:
         assert st.session_state["preprocess_config_mode"] == R.ADVANCED_MODE_LABEL, (
             "in Smart Defaults mode the page overwrites every seeded key from "
             "the new group's profile before the build can read it")
-        assert st.session_state["interpretability_mode"] == "performance"
+        assert "interpretability_mode" not in st.session_state
         assert st.session_state["train_model_logreg"] is True
         assert st.session_state.get("_coach_applied") is True, (
             "the coach re-applies its own picks once per reset and would add "

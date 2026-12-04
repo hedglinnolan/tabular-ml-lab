@@ -171,8 +171,8 @@ def stage_for_replay(reason: str = "") -> Optional[Dict[str, Any]]:
 
     Two things are staged, under two keys. The engineering recipe goes to
     `_PENDING_KEY` and is replayed by run_pending_replay(). Everything that
-    lives in a widget — the per-model preprocessing settings, the mode and
-    interpretability radios, the model picks, the hyperparameter controls —
+    lives in a widget — the per-model preprocessing settings, the mode
+    radio, the model picks, the hyperparameter controls —
     goes to `_DECISIONS_KEY`, to be claimed by the page that renders the
     widget. Writing those keys here would not survive: Streamlit drops a
     widget's value at the end of any run that does not render the widget,
@@ -227,7 +227,6 @@ def _stage_decisions(prep: Dict[str, Any], widget_choices: Dict[str, Any],
         if got:
             hyper[mk] = got
     mode = st.session_state.get("preprocess_config_mode")
-    imode = st.session_state.get("interpretability_mode")
     if not prep and not widget_choices and not picks and not hyper:
         st.session_state.pop(_DECISIONS_KEY, None)
         return None
@@ -241,7 +240,6 @@ def _stage_decisions(prep: Dict[str, Any], widget_choices: Dict[str, Any],
             "widgets": {k: v for k, v in widget_choices.items()
                         if k != "preprocess_config_mode"},
             "mode": mode if isinstance(mode, str) else None,
-            "interpretability_mode": imode if isinstance(imode, str) else None,
         },
         "models": {"picks": picks, "hyperparams": hyper},
     }
@@ -453,8 +451,9 @@ def claim_for_preprocess_page() -> Optional[Dict[str, Any]]:
         st.session_state["preprocess_config_mode"] = ADVANCED_MODE_LABEL
     elif prep.get("mode"):
         st.session_state["preprocess_config_mode"] = prep["mode"]
-    if prep.get("interpretability_mode"):
-        st.session_state["interpretability_mode"] = prep["interpretability_mode"]
+    # `interpretability_mode`, in decisions parked by an older version, is
+    # ignored: the setting was retired, and its one effect (switching optional
+    # transforms off) is already carried by the per-model settings above.
     for mk in picks:
         st.session_state[f"{_PICK_PREFIX}{mk}"] = True
     if picks:
