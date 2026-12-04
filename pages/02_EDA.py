@@ -2479,8 +2479,9 @@ if regime.show_macro_shape and numeric_features:
                         source_page="02_EDA", category="topology", severity="opportunity",
                         finding=f"Persistent loops detected in data manifold (H₁ max persistence = {h1_info['max_persistence']:.3f})",
                         implication="Data has non-trivial topological structure that linear models cannot capture",
-                        recommended_action="Consider TDA features in Feature Engineering",
-                        relevant_pages=["03_Feature_Engineering"],
+                        recommended_action=("Compare a flexible model (for example a tree ensemble) "
+                                            "with a linear one on cross-validation"),
+                        relevant_pages=["06_Train_and_Compare"],
                         resolved=True, resolved_by="Positive signal — no action needed",
                         resolved_on_page="02_EDA", auto_generated=True,
                     ))

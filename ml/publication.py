@@ -1051,8 +1051,6 @@ def generate_methods_section(
                         elif 'Mathematical' in technique_name or 'transform' in technique_name.lower():
                             # Generic mathematical transforms (log, sqrt, etc.)
                             techniques.append(f"Mathematical transformations (log, sqrt, square, inverse)")
-                        elif 'TDA' in technique_name.upper() or 'Topological' in technique_name:
-                            techniques.append(f"Topological data analysis features")
                         elif 'UMAP' in technique_name.upper():
                             techniques.append(f"UMAP dimensionality reduction")
                         else:

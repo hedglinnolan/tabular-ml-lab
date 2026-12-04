@@ -264,7 +264,6 @@ with st.expander("🔍 Full Capabilities & Technical Details", expanded=False):
         - Mathematical transforms (log, sqrt, reciprocal)
         - Ratio features (pairwise divisions)
         - Binning (quantile, K-means, equal-width)
-        - Topological Data Analysis (persistent homology)
         - PCA/UMAP dimensionality reduction
 
         **Publication Tools:**

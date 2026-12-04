@@ -1785,9 +1785,8 @@ that PCA misses, but its components are even less interpretable than PCA's.
 """)
         section("Topological Data Analysis (TDA)")
         st.markdown(f"""
-TDA is an advanced feature engineering technique that captures the *shape* and
-*structure* of your data using concepts from algebraic topology — specifically,
-**persistent homology**. {cite("Carlsson, 2009")}
+TDA describes the *shape* and *structure* of a point cloud using concepts from
+algebraic topology — specifically, **persistent homology**. {cite("Carlsson, 2009")}
 
 The intuition: imagine your data points as stars in the sky. Now imagine drawing
 a growing circle around each point. As the circles expand:
@@ -1799,33 +1798,27 @@ a growing circle around each point. As the circles expand:
 Persistent homology tracks when these topological features (components, loops, voids)
 *appear* and *disappear* as the radius grows. Features that persist over a wide
 range of radii represent genuine structure; features that appear and vanish quickly
-are noise. This birth-death information is summarized in a **persistence diagram**,
-from which numerical features are extracted. The app extracts the persistence entropy,
-three amplitudes and the number of points in each diagram.
+are noise. This birth-death information is summarized in a **persistence diagram**.
 
 **When TDA adds value:** Datasets where the spatial *arrangement* of points carries
 signal beyond what individual feature values capture. Examples include protein
 structure data, sensor networks, and datasets with complex nonlinear manifold
 structure. {cite("Otter et al., 2017")}
 
-**How this app uses it:** the Feature Engineering page treats all the training rows
-as *one* point cloud. Each TDA feature is therefore a single number about the whole
-dataset, repeated on every row. A column with the same value on every row cannot help
-a model tell one person from another; it describes the dataset's shape and nothing more.
-
-**When to avoid:** TDA features are computationally expensive (the Vietoris-Rips
-complex scales poorly beyond a few thousand points) and nearly impossible to
-interpret in domain terms. For publication, using TDA features requires substantial
-justification and typically a supplementary methods section. If simpler features
-achieve comparable performance, prefer them.
+**Why the app does not offer TDA features:** a persistence diagram is computed from
+a whole point cloud. The Feature Engineering page used to treat all the training rows
+as *one* point cloud, so each TDA "feature" was a single number about the whole
+dataset, copied onto every row. A column with the same value on every row cannot help
+a model tell one person from another, so the option was removed. The Exploratory Data
+Analysis page still draws a persistence diagram as a picture of the data's shape;
+it adds nothing to the models.
 """, unsafe_allow_html=True)
         app_connection(
             "The <strong>Feature Engineering</strong> page offers all of these transforms: "
             "polynomial features (degree 2–3), mathematical transforms (log, log(x+1), sqrt, "
             "square, cube, reciprocal), ratio features, binning (equal-width, quantile, K-means), "
-            "PCA, UMAP, and even TDA (topological data analysis). New columns are added beside "
-            "the originals, and anything fitted to data (PCA, binning, UMAP, TDA) is fitted on "
-            "the training rows. Each technique has an explainability impact rating to help you "
+            "PCA and UMAP. New columns are added beside the originals, and anything fitted to "
+            "data (PCA, binning, UMAP) is fitted on the training rows. Each technique has an explainability impact rating to help you "
             "weigh the predictive benefit against interpretability cost."
         )
 
@@ -1841,13 +1834,10 @@ highly opaque. The Feature Engineering page rates each technique:
   but your original features stay in the model beside it.
 - 🔴 **High impact** — Polynomial features. "Age × BMI interaction" is harder to
   explain than either feature alone.
-- 🔴 **Very high impact** — TDA. "Persistent homology entropy of dimension 1" is
-  nearly impossible to explain to a clinical reader.
 
 For publication, this tradeoff matters. Readers can follow "we log-transformed
 skewed features" easily. "We used the first 5 principal components" needs more
-justification. "We computed persistent homology on the Vietoris-Rips complex" may
-need an entire supplementary section. {cite("ISLR, §2.1.3")}
+justification. {cite("ISLR, §2.1.3")}
 
 The right choice depends on your audience and goals. If interpretability is paramount
 (clinical prediction models), stay in the green zone. If raw prediction accuracy

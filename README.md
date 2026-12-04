@@ -37,7 +37,7 @@ An interactive research workbench for scientists who work with tabular data and 
 |------|------|-------------|
 | 1 | **Upload & Audit** | Load CSV, Excel, Parquet, TSV or JSON; join or stack several files into one table; transpose wide assay exports; full data-quality audit |
 | 2 | **EDA** | Distributions, correlations, Table 1, missing-data analysis, and a findings panel that counts blockers, warnings and opportunities, with classical diagnostics (VIF, residual normality, influence) one click away |
-| 3 | **Feature Engineering** *(optional)* | PCA, polynomial features, log transforms, ratios, binning, UMAP, missingness indicators, TDA\* |
+| 3 | **Feature Engineering** *(optional)* | PCA, polynomial features, log transforms, ratios, binning, UMAP\*, missingness indicators |
 | 4 | **Feature Selection** | LASSO path, RFE-CV, univariate, stability selection, consensus ranking |
 | 5 | **Preprocess** | Per-model pipelines: imputation, scaling, encoding, outlier handling, power transforms |
 | 6 | **Train & Compare** | Up to 13 models for a regression target or 12 for classification (22 in the library), with bootstrap CIs, automatic baseline comparison, calibration analysis, optional Optuna tuning, and a time estimate measured on your own machine before you click Train |
@@ -46,7 +46,7 @@ An interactive research workbench for scientists who work with tabular data and 
 | 9 | **Statistical Validation** *(optional)* | Traditional stats for Table 1: t-test / Mann–Whitney, ANOVA / Kruskal–Wallis, chi-square / Fisher, correlation, normality and paired tests — with FDR correction, and results that flow straight into Table 1 |
 | 10 | **Report Export** | LaTeX manuscript (compiled to PDF too, if pdflatex is installed), markdown report with a decision audit trail, TRIPOD+AI checklist, and one ZIP holding your models, predictions, figures and a reproducibility manifest |
 
-*\* TDA and UMAP come from two extra packages. Every install path adds them on a best-effort basis (Python 3.12 on Windows, Mac and Linux x86-64) and the Feature Engineering page tells you if they're missing.*
+*\* UMAP, and the persistence diagram on Exploratory Data Analysis, come from two extra packages. Every install path adds them on a best-effort basis (Python 3.12 on Windows, Mac and Linux x86-64) and the page that uses one tells you if it is missing.*
 
 The shortest defensible path is the 7 core steps. The three optional branches
 are folded into an "Advanced workflow" group in the sidebar's default "Quick

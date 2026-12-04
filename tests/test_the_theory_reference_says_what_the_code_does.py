@@ -213,11 +213,13 @@ def FE() -> str:
     return _chapter("render_feature_engineering")
 
 
-def test_tda_features_are_described_as_the_constants_the_page_makes():
+def test_tda_features_are_described_as_the_constants_that_got_them_removed():
+    """#187: the page made dataset-level constants, so the option is gone."""
     text = FE()
     fe_page = _source("pages", "03_Feature_Engineering.py")
-    assert "np.tile(tda_features_array, (n_samples, 1))" in fe_page
-    assert "repeated on every row" in text
+    assert "tda_features_array" not in fe_page
+    assert "copied onto every row" in text
+    assert "so the option was removed" in text
     assert "Betti numbers at various scales" not in text
 
 
