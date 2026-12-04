@@ -12,7 +12,7 @@ rung on the display ladder. See the "Compute caps" section for why the two must
 not be the same ladder.
 """
 from dataclasses import dataclass
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 import pandas as pd
 import numpy as np
 
@@ -578,6 +578,23 @@ def permutation_importance_availability(
             f"{int(n_repeats)} repeats{total}. Tick to run it."
         )
     return out
+
+
+def shap_row_sample(n_rows: int, n_background: int, n_eval: int,
+                    seed: int = 42) -> Tuple[np.ndarray, np.ndarray]:
+    """Row positions for SHAP's background and explained rows: a seeded random sample.
+
+    The page used to take the first rows, so a test set stored in any order
+    (by date, by site, sorted by outcome) gave SHAP its first block. The two
+    draws are made with the session's seed and kept in random order, so any
+    prefix later kept (the result-size guard, the Kernel cap of 50) is itself
+    a random sample. A frame smaller than the request uses every row.
+    """
+    rng = np.random.RandomState(seed)
+    n = max(int(n_rows), 0)
+    background = rng.permutation(n)[:min(int(n_background), n)]
+    explained = rng.permutation(n)[:min(int(n_eval), n)]
+    return background, explained
 
 
 def shap_result_guard(
