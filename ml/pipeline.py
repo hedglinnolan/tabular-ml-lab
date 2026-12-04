@@ -624,6 +624,66 @@ def _describe_scaler(t: Any) -> str:
     return f"Scaling ({type(t).__name__})"
 
 
+def coefficient_scale_note(pipeline: Optional[Pipeline]) -> str:
+    """The scale a linear model's coefficients are on, read from its fitted pipeline.
+
+    A coefficient is "per one standard deviation" only when a StandardScaler
+    actually ran on that model's numeric columns; this states the scale that
+    applies instead of assuming one. One-hot indicators are never scaled, and
+    a model fitted on principal components has coefficients per component.
+    """
+    if pipeline is None or not hasattr(pipeline, "named_steps"):
+        return ("The preprocessing used for this model was not recorded, so the "
+                "scale of its coefficients is not stated.")
+    if "pca" in pipeline.named_steps:
+        return ("The model was fitted on principal components, so each "
+                "coefficient is per unit of a component, not of an original "
+                "predictor.")
+    pre = pipeline.named_steps.get("preprocessor")
+    blocks = getattr(pre, "transformers_", None) or getattr(pre, "transformers", None) or []
+    scalers, transforms, onehot = [], [], False
+    for name, trans, _cols in blocks:
+        steps = getattr(trans, "named_steps", {}) or {}
+        if name.startswith("numeric"):
+            scalers.append(steps.get("scaler"))
+            if "log" in steps:
+                transforms.append("a log transform")
+            if "power_transform" in steps:
+                transforms.append("a Yeo–Johnson transform")
+        elif name == "categorical" and isinstance(steps.get("encoder"), OneHotEncoder):
+            onehot = True
+    parts = []
+    if scalers:
+        after = f" after {' and '.join(sorted(set(transforms)))}" if transforms else ""
+        kinds = {type(s).__name__ if s is not None else None for s in scalers}
+        if kinds == {"StandardScaler"}:
+            parts.append(f"Numeric predictors were standardized{after} (mean 0, SD 1 "
+                         "in the training rows), so each numeric coefficient is per "
+                         "one standard deviation of that predictor.")
+        elif kinds == {"RobustScaler"}:
+            parts.append(f"Numeric predictors were robust-scaled{after} (median "
+                         "subtracted, divided by the interquartile range), so each "
+                         "numeric coefficient is per one interquartile range of that "
+                         "predictor.")
+        elif kinds == {"MinMaxScaler"}:
+            parts.append(f"Numeric predictors were rescaled to 0–1{after} over the "
+                         "training rows, so each numeric coefficient is the change "
+                         "across that predictor's training range.")
+        elif kinds == {None}:
+            parts.append(f"Numeric predictors were not scaled{after}, so each "
+                         "numeric coefficient is per one unit of that predictor as "
+                         "recorded.")
+        else:
+            parts.append("Numeric predictors were scaled in more than one way, so "
+                         "their coefficients are not on one common scale.")
+    if onehot:
+        parts.append("One-hot indicator columns are 0/1 and were not scaled.")
+    if not parts:
+        return ("The preprocessing used for this model was not recorded, so the "
+                "scale of its coefficients is not stated.")
+    return " ".join(parts)
+
+
 def _describe_encoder(t: Any) -> str:
     if isinstance(t, OneHotEncoder):
         return "One-hot encoding (sparse)"
