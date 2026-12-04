@@ -44,6 +44,8 @@ env/
 # Data files (but allow example data)
 *.csv
 !example_data.csv
+# Data the R reference scripts read (tests/r/README.md)
+!tests/r/fixtures/*.csv
 *.xlsx
 *.xls
 
