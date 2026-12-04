@@ -74,3 +74,9 @@ computes today.
 | `library_metrics_reference.R` | `ml/eval.py` regression and classification metrics, Brier | `tests/test_library_metrics_match_r.py`; F1: also `tests/test_f1_means_the_positive_class.py` (fix/f1-means-the-positive-class) |
 | `hypothesis_tests_reference.R` | `ml/stats_tests.py` Kruskal-Wallis, chi-square, Fisher, Shapiro-Wilk | `tests/test_hypothesis_tests_match_r.py`; Fisher's conditional MLE: `tests/test_wilcoxon_and_fisher_follow_r.py` (fix/wilcoxon-and-fisher-follow-r) |
 | `glm_reference.R` | `models/glm.py` logistic branch | `tests/test_the_glm_is_unpenalized.py` (fix/the-glm-is-unpenalized) |
+| `model_validity_reference.R` | `ml/model_validity.py` residual pattern, spread, Q-Q, Cook's distance, fold spread, events per parameter, overfitting gap (arrives with feat/the-train-page-separates-performance-from-validity) | `tests/test_model_validity_matches_r.py` (skipped until that module exists) |
+
+feat/the-train-page-separates-performance-from-validity also adds
+`calibration_reference.R`, the base-R `glm` reference for
+`ml/model_validity.py`'s calibration slope and calibration-in-the-large with
+their standard errors, pinned by `tests/test_validity_checks_from_known_truth.py`.
