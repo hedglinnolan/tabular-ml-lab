@@ -86,7 +86,17 @@ split_config: SplitConfig = st.session_state.get('split_config')
 model_config: ModelConfig = st.session_state.get('model_config')
 pipeline = get_preprocessing_pipeline()
 trained_models = st.session_state.get('trained_models', {})
-model_results = st.session_state.get('model_results', {})
+# K7 (decision D14): test metrics exist only for the models marked for the
+# paper on Train & Compare, and only after the test set was opened for them.
+# Every table, figure and sentence below reports test-set numbers, so it reads
+# those models and no others; an unmarked model has nothing to report here.
+from utils.paper_marks import opened_results as _opened_results
+_all_model_results = st.session_state.get('model_results', {}) or {}
+model_results = _opened_results(_all_model_results)
+if _all_model_results and not model_results:
+    st.info("No model has been marked for the paper yet. On **Train & Compare**, mark the "
+            "models you will report and open the test set for them; the report describes "
+            "those models.")
 data_audit = st.session_state.get('data_audit')
 # `DRIVE-073`. The manifest states whether a profile exists and the missing-data
 # summary is built from one; a selection applied on page 04 cleared it, so the
@@ -408,31 +418,54 @@ def extract_model_coefficients(model, model_key: str, feature_names: list) -> Op
     return None
 
 
-def _get_export_best_model(model_results: Dict[str, Dict[str, Any]], task_type: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
-    """Return the best model key and metric used for that decision."""
-    if not model_results:
-        return None, None
+def _export_basis():
+    """The rows that decided performance on Train & Compare when the marks were made.
 
-    if task_type == 'regression':
-        ranked = [
-            (name, results.get('metrics', {}).get('RMSE'))
-            for name, results in model_results.items()
-            if results.get('metrics', {}).get('RMSE') is not None
-        ]
-        if not ranked:
-            return None, None
-        return min(ranked, key=lambda item: item[1])[0], 'RMSE'
+    Read from the opening record (`test_opened['basis']`) so a cross-validation
+    checkbox flipped after the opening does not change which rows rank the
+    marked models; the current setting is the fallback for older records.
+    """
+    from ml.unseen_performance import basis_for
+    opened_basis = next((str((r.get('test_opened') or {}).get('basis') or '')
+                         for r in model_results.values()
+                         if isinstance(r, dict) and r.get('test_opened')), '')
+    use_cv = ('cross-validation' in opened_basis) if opened_basis else bool(st.session_state.get('use_cv', False))
+    x_val = st.session_state.get('X_val')
+    summary = st.session_state.get('_train_run_summary') or {}
+    return basis_for(_all_model_results, use_cv, n_val=len(x_val) if x_val is not None else None,
+                     tuned_on_validation=bool(summary.get('optimized')))
 
-    for metric in ('F1', 'AUC', 'Accuracy'):
-        ranked = [
-            (name, results.get('metrics', {}).get(metric))
-            for name, results in model_results.items()
-            if results.get('metrics', {}).get(metric) is not None
-        ]
-        if ranked:
-            return max(ranked, key=lambda item: item[1])[0], metric
 
-    return None, None
+def _get_export_primary(scope: Optional[List[str]], task_type: Optional[str]) -> Dict[str, Any]:
+    """The export's primary model: a model marked for the paper, never chosen on the test set.
+
+    K7 (decision D14). This ranked the models on `results['metrics']` — the TEST
+    metrics — and the Methods then said the primary model was selected on the
+    held-out set. Now the primary model is the only marked model, or, among
+    several, the one that ranks first on the rows that decided performance on
+    Train & Compare (cross-validation, else the validation set), exactly as
+    `ml.unseen_performance` ranks them (`utils.paper_marks.export_primary`).
+    `scope` narrows the marked models to the ones an export includes.
+    """
+    from utils.paper_marks import export_primary
+    return export_primary(_all_model_results, task_type or 'regression', _export_basis(),
+                          among=scope)
+
+
+def _primary_caption(pick: Dict[str, Any]) -> str:
+    """One line on what the export's primary model is and why."""
+    if pick.get('model'):
+        name = _export_model_label(pick['model'])
+        if len(pick.get('marked') or []) > 1:
+            return (f"Primary model: {name}, which ranks first on {pick['criterion_name']} "
+                    f"among the {len(pick['marked'])} models marked for the paper. "
+                    f"The test set did not choose it.")
+        return f"Primary model: {name}, the model marked for the paper."
+    if pick.get('tied'):
+        names = ", ".join(_export_model_label(m) for m in pick['tied'])
+        return (f"No single primary model: {names} tie on {pick['criterion_name']}. "
+                f"Name one below if the paper has a primary model.")
+    return "No model is marked for the paper yet."
 
 
 def _export_model_label(model_key: Optional[str]) -> str:
@@ -458,7 +491,12 @@ def build_export_context() -> Dict[str, Any]:
     pdp_results = st.session_state.get('pdp_results') or st.session_state.get('partial_dependence') or {}
     robustness = st.session_state.get('explainability_robustness') or {}
     manuscript_primary_model = st.session_state.get('report_best_model') or None
-    best_model_by_metric, best_metric_name = _get_export_best_model(model_results, data_config.task_type if data_config else None)
+    # `best_model_by_metric` keeps its name for the readers downstream, and
+    # since K7 it holds the marked primary model (`_get_export_primary`), and
+    # `best_metric_name` the unseen-row criterion it ranked first on.
+    export_primary = _get_export_primary(None, data_config.task_type if data_config else None)
+    best_model_by_metric = export_primary['model']
+    best_metric_name = export_primary['criterion_name'] if export_primary['marked'] else None
     table1_status, table1_detail = _table1_readiness()
 
     readiness = {
@@ -499,6 +537,7 @@ def build_export_context() -> Dict[str, Any]:
         'manuscript_primary_model': manuscript_primary_model,
         'best_model_by_metric': best_model_by_metric,
         'best_metric_name': best_metric_name,
+        'export_primary': export_primary,
         'readiness': readiness,
     }
 
@@ -524,15 +563,12 @@ def render_export_readiness_audit(export_ctx: Dict[str, Any]) -> None:
     missing = sum(1 for info in export_ctx['readiness'].values() if info['status'] == 'missing')
     st.info(f"Readiness summary: {present} present · {inferred} inferred/recomputable · {missing} missing")
 
-    best_by_metric = export_ctx.get('best_model_by_metric')
-    best_metric_name = export_ctx.get('best_metric_name')
+    pick = export_ctx.get('export_primary') or {}
     manuscript_primary = export_ctx.get('manuscript_primary_model')
-    if best_by_metric:
-        msg = f"Best by current held-out metric: {_export_model_label(best_by_metric)}"
-        if best_metric_name:
-            msg += f" ({best_metric_name})"
-        if manuscript_primary and manuscript_primary != best_by_metric:
-            msg += f". Manuscript primary model currently selected: {_export_model_label(manuscript_primary)}."
+    if pick.get('marked'):
+        msg = _primary_caption(pick)
+        if manuscript_primary and manuscript_primary != pick.get('model'):
+            msg += f" Manuscript-primary model currently selected: {_export_model_label(manuscript_primary)}."
         st.caption(msg)
 
 
@@ -581,14 +617,21 @@ def _build_manuscript_context(
                 'min': float(target_series.min()),
                 'max': float(target_series.max()),
             }
-    scoped_results = selected_results or {k: v for k, v in model_results.items() if k in selected_for_report}
-    scoped_best_model_by_metric, scoped_best_metric_name = _get_export_best_model(
-        scoped_results,
-        data_config.task_type if data_config else None,
-    )
-    if not scoped_best_model_by_metric:
-        scoped_best_model_by_metric = export_ctx.get('best_model_by_metric')
-        scoped_best_metric_name = export_ctx.get('best_metric_name')
+    # The marked models this export includes, ranked on unseen rows; never on
+    # the test set (`_get_export_primary`).
+    scoped_pick = _get_export_primary(list(selected_for_report),
+                                      data_config.task_type if data_config else None)
+    scoped_best_model_by_metric = scoped_pick['model']
+    scoped_best_metric_name = scoped_pick['criterion_name'] if scoped_pick['marked'] else None
+    # Why the model the export calls primary is primary: the author's pick
+    # among the marked models, or the marked model that ranks first.
+    from ml.holdout_selection import marked_primary_phrase
+    _primary_used = best_model or scoped_best_model_by_metric
+    _basis_label = _export_basis().label
+    primary_selection_criteria = (
+        marked_primary_phrase(scoped_pick['metric'], _basis_label, len(scoped_pick['marked']),
+                              ranked_first=_primary_used == scoped_best_model_by_metric)
+        if _primary_used else '')
 
     top_features: List[str] = []
     perm_importance = st.session_state.get('permutation_importance') or {}
@@ -618,6 +661,9 @@ def _build_manuscript_context(
         'manuscript_primary_model': best_model,
         'best_model_by_metric': scoped_best_model_by_metric,
         'best_metric_name': scoped_best_metric_name,
+        'primary_selection_criteria': primary_selection_criteria,
+        # Nothing in this export was chosen on the test set (D14).
+        'selected_on_holdout': False,
         'explainability_methods': list(selected_explain),
         # MISC-028. THE THIRD PRODUCER, AND IT SAYS SO NOW. `analysis_total` is
         # the literal sum on the line below the three terms the validator's
@@ -1451,15 +1497,14 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     report_lines.append("## Executive Summary")
     report_lines.append("")
     
-    # Best model summary
+    # Primary model summary: a model marked for the paper, ranked on unseen
+    # rows when several were marked (`_get_export_primary`), never on the test set.
     best_model_key = export_ctx.get('best_model_by_metric')
     best_metric_name = export_ctx.get('best_metric_name')
     manuscript_primary_model = export_ctx.get('manuscript_primary_model')
     if best_model_key and best_model_key in model_results:
         best_model_result = model_results[best_model_key]
-        report_lines.append(
-            f"**Best Model (by held-out {best_metric_name or 'metric'}):** {_export_model_label(best_model_key)}"
-        )
+        report_lines.append(f"**Primary model:** {_primary_caption(export_ctx.get('export_primary') or {}).split(': ', 1)[-1]}")
         if data_config.task_type == 'regression':
             if best_model_result['metrics'].get('RMSE') is not None:
                 report_lines.append(f"**Test RMSE:** {best_model_result['metrics']['RMSE']:.4f}")
@@ -1487,7 +1532,8 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     if manuscript_primary_model:
         report_lines.append(f"**Manuscript Primary Model:** {_export_model_label(manuscript_primary_model)}")
         if best_model_key and manuscript_primary_model != best_model_key:
-            report_lines.append("**Note:** The manuscript primary model differs from the current best held-out metric winner.")
+            report_lines.append("**Note:** The manuscript primary model is not the marked model "
+                                "that ranks first on unseen rows; you named it primary.")
     
     report_lines.append("")
     
@@ -1736,7 +1782,7 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         
         if primary_val is not None:
             report_lines.append(
-                f"Best model: **{_export_model_label(best_model_key)}** with {primary_metric} = {primary_val:.4f} on the held-out test set."
+                f"Primary model: **{_export_model_label(best_model_key)}**, {primary_metric} = {primary_val:.4f} on the held-out test set."
             )
             report_lines.append("")
     
@@ -2344,7 +2390,16 @@ with col_meta2:
 
 st.markdown("---")
 
-all_model_names = list(trained_models.keys()) if trained_models else []
+# K7 (D14): the models marked for the paper, the only ones the test set was
+# opened for. Offering every trained model let an unmarked one be named the
+# manuscript-primary model below, with no test result behind it.
+all_model_names = list(model_results.keys()) if model_results else []
+if isinstance(st.session_state.get("report_model_selection"), list):
+    _kept = [m for m in st.session_state["report_model_selection"] if m in all_model_names]
+    if _kept:
+        st.session_state["report_model_selection"] = _kept
+    else:
+        st.session_state.pop("report_model_selection", None)
 if all_model_names:
     selected_for_report = st.multiselect(
         "Models to include in report",
@@ -2352,7 +2407,8 @@ if all_model_names:
         default=all_model_names,
         format_func=_export_model_label,
         key="report_model_selection",
-        help="Select which models' results to include in the methods/results section.",
+        help=("The models marked for the paper on Train & Compare. Select which of "
+              "their results to include in the methods/results section."),
     )
 else:
     selected_for_report = []
@@ -2385,12 +2441,9 @@ else:
 best_model = None
 if selected_for_report:
     default_best_model = export_ctx.get('best_model_by_metric')
-    st.caption(
-        f"Current best by held-out metric: {_export_model_label(default_best_model)}"
-        if default_best_model else
-        "Current best-by-metric model is not available."
-    )
-    primary_options = ["None (describe best-by-metric only)"] + selected_for_report
+    st.caption(_primary_caption(export_ctx.get('export_primary') or {}))
+    primary_options = [(f"None: keep {_export_model_label(default_best_model)}, the marked primary model"
+                        if default_best_model else "None (no single primary model)")] + selected_for_report
     stored_primary_model = st.session_state.get("report_best_model")
     default_primary_index = primary_options.index(stored_primary_model) if stored_primary_model in selected_for_report else 0
     selected_primary_option = st.selectbox(

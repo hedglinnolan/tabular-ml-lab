@@ -373,6 +373,18 @@ class TestTrainModelsInteraction:
         at.run()
         assert_no_exception(at, "Train (metrics check)")
 
+        # K7 (decision D14): training does not score the test set. The
+        # validation and cross-validation numbers exist; the test metrics do
+        # not, until the model is marked for the paper and the test set opened.
+        results = _ss_get(at, 'model_results', {})
+        assert results['ridge']['metrics'] == {}, "training read the test set"
+        assert results['ridge']['val_metrics']['RMSE'] > 0
+        at.multiselect(key="paper_marks_widget").set_value(["ridge"])
+        at.run()
+        at.button(key="open_test_set_btn").click()
+        at.run()
+        assert_no_exception(at, "Open the test set for the marked model")
+
         results = _ss_get(at, 'model_results', {})
         metrics = results.get('ridge', {}).get('metrics', {})
         assert 'RMSE' in metrics, "Regression metrics must include RMSE"

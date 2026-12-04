@@ -154,6 +154,12 @@ _PLAIN_KEYS: Tuple[str, ...] = (
     # without it would rerun the check at the default and change which columns
     # the saved session's report says were flagged.
     "plausibility_preset",
+    # The models marked for the paper and the record of each test-set opening
+    # for them (`utils.paper_marks.MARKS_KEY`). A decision, not a result: the
+    # results that carried the test metrics are not saved, so without this a
+    # restored session forgot which models were marked and that the test set
+    # had been opened for them, and said it was "still sealed".
+    "paper_marks",
 )
 
 # Deferred widget keys -- stored separately because Streamlit requires setting

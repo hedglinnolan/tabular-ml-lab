@@ -96,7 +96,12 @@ def test_the_train_page_shows_the_fit_warnings():
     with open(os.path.join(ROOT, "pages", "06_Train_and_Compare.py"), encoding="utf-8") as fh:
         src = fh.read()
     assert "'fit_warnings': results.get('fit_warnings'" in src
-    assert "fit_warnings" in src[src.index('table(comparison_df'):][:3000]
+    # The performance table is built in utils/train_results_ui.py since the
+    # Train & Compare redesign; the warnings follow it there.
+    with open(os.path.join(ROOT, "utils", "train_results_ui.py"), encoding="utf-8") as fh:
+        ui = fh.read()
+    start = ui.index("def _render_performance(")
+    assert 'res.get("fit_warnings")' in ui[start:ui.index("\ndef ", start + 1)]
 
 
 def test_the_model_descriptions_say_which_is_penalized():

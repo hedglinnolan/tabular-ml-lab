@@ -639,17 +639,23 @@ class TestResultsAndDiscussion:
         assert "1 engineered features were created" not in draft.predictor_variables
 
     def test_results_comparative_performance(self, full_provenance):
-        """Results should compare all models."""
+        """Results point to the table of every model and rank none on the test set.
+
+        The metrics here are test metrics, and K7 (decision D14) lets the test
+        set choose and rank nothing: the sentence naming the lowest and highest
+        error is gone, and so is any "best".
+        """
         engine = NarrativeEngine(full_provenance)
         draft = engine.generate()
 
-        # Should mention comparison across models
         assert "Table 1" in draft.results or "candidate models" in draft.results
-        # Should mention ranking
-        assert "lowest" in draft.results.lower() or "highest" in draft.results.lower()
+        said = draft.results.lower()
+        for ranking in ("lowest", "highest", "best", "strongest"):
+            assert ranking not in said, draft.results
 
-    def test_results_notes_simple_vs_complex(self):
-        """Results should note when simple models are competitive."""
+    def test_results_say_nothing_about_simple_vs_complex_on_the_test_set(self):
+        """The 'linear models were comparable' sentence compared model families
+        on test metrics within 5%, the rule the coach retired."""
         prov = WorkflowProvenance()
         prov.record_upload("glucose", "regression", ["age", "bmi"], 500)
         prov.record_training(
@@ -664,8 +670,8 @@ class TestResultsAndDiscussion:
         engine = NarrativeEngine(prov)
         draft = engine.generate()
 
-        # Should note that linear model is competitive
-        assert "linear" in draft.results.lower() or "comparable" in draft.results.lower()
+        assert "linear" not in draft.results.lower(), draft.results
+        assert "comparable" not in draft.results.lower(), draft.results
 
     def test_discussion_section_generated(self, full_provenance, full_ledger):
         """Discussion section should have structured skeleton."""
@@ -685,10 +691,12 @@ class TestResultsAndDiscussion:
         engine = NarrativeEngine(full_provenance)
         draft = engine.generate()
 
-        assert "Random Forest" in draft.discussion  # best model
+        assert "Random Forest, the primary model," in draft.discussion
         assert "85%" in draft.discussion or "0.85" in draft.discussion  # R2 percentage
         assert "compared across" in draft.discussion.lower()  # comparison note
-        assert "non-linear effects" in draft.discussion or "feature interactions" in draft.discussion
+        # No family comparison read off the test metrics (K7, D14).
+        assert "non-linear effects" not in draft.discussion
+        assert "strongest" not in draft.discussion
 
     def test_discussion_placeholders(self, full_provenance):
         """Discussion should include placeholders for human completion."""

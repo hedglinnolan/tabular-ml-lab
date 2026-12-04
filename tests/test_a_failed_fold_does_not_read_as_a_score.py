@@ -280,22 +280,46 @@ def _cv_block(source: str, start: str, stop: str) -> str:
     return source[i:source.index(stop, i)]
 
 
+def _lost_a_fold():
+    """A model that lost fold 3 of 5, beside one that completed every fold."""
+    nan = float("nan")
+    fid = np.repeat(np.arange(5), 20)
+    y = np.linspace(0, 1, 100)
+
+    def cv(fold_rmse, failures=None):
+        return {"scores": np.asarray(fold_rmse) ** 2, "mean": nan, "std": nan, "folds": 5,
+                "strategy": "standard", "fold_failures": failures,
+                "fold_metrics": {"RMSE": list(fold_rmse), "MAE": list(fold_rmse),
+                                 "R2": [0.5] * 5},
+                "oof": {"pred": y, "proba": None, "fold_id": fid, "y": y, "classes": None}}
+    failed = {"n_folds": 5, "n_scored": 4, "n_failed": 1, "failed_folds": [3],
+              "mean_over_scored": 1.0, "reasons": []}
+    return {"glm": {"cv_results": cv([1.0, 1.1, nan, 0.9, 1.0], failed)},
+            "rf": {"cv_results": cv([1.2, 1.1, 1.3, 1.2, 1.1])}}
+
+
 def test_train_and_compare_does_not_hand_a_nan_to_the_results_table():
-    block = _cv_block(_page_source("06_Train_and_Compare.py"),
-                      'st.subheader("Cross-Validation Results")',
-                      "# Boxplot of CV scores")
-    assert "fold_failures" in block, "the table cannot tell a dead fold from a score"
-    assert "'Folds Scored'" in block, "no denominator column"
-    assert "f'Mean CV {_cv_metric}': '—' if _failed" in block, (
-        "the mean is still printed unguarded, so a NaN still reads as a score")
+    """K7 moved the table to `ml.unseen_performance`; the absence still reads as one."""
+    from ml import unseen_performance as up
+    res = _lost_a_fold()
+    rows = {r["model"]: r for r in up.performance_rows(res, "regression", up.basis_for(res, True))}
+    assert rows["glm"]["primary"] is None, "a mean over the survivors was printed as a score"
+    assert rows["glm"]["missing"] == "1 of 5 folds failed", "no denominator beside the absence"
+    assert up.best_models(list(rows.values()), "regression") == ["rf"]
+    src = open(os.path.join(ROOT, "utils", "train_results_ui.py"), encoding="utf-8").read()
+    assert "describe_fold_failures" in src, "the page no longer says which fold died and why"
 
 
 def test_the_boxplot_labels_a_model_that_lost_a_fold():
-    """Plotly drops the NaN, so an unlabeled box looks tighter than the rest."""
-    block = _cv_block(_page_source("06_Train_and_Compare.py"),
-                      "# Boxplot of CV scores",
-                      "# Pairwise fold-by-fold differences")
-    assert "fold_failures" in block and "folds)" in block
+    """Plotly drops the NaN, so a box over the survivors looks tighter than the rest.
+
+    Since K7 such a model gets no box at all: its row carries no fold values.
+    """
+    from ml import unseen_performance as up
+    res = _lost_a_fold()
+    rows = {r["model"]: r for r in up.performance_rows(res, "regression", up.basis_for(res, True))}
+    assert rows["glm"]["fold_values"] is None
+    assert rows["rf"]["fold_values"] == [1.2, 1.1, 1.3, 1.2, 1.1]
 
 
 def test_the_exported_report_does_not_write_nan_into_the_manuscript():
@@ -492,11 +516,20 @@ def test_neither_surface_summarizes_a_pair_over_unpaired_folds():
     rows_src = inspect.getsource(ev.fold_difference_rows)
     assert 'd.get("n_paired") == d.get("n_folds")' in rows_src
     assert "unpaired" in rows_src
-    for name in ("06_Train_and_Compare.py", "10_Report_Export.py"):
-        src = _page_source(name)
-        assert "fold_difference_rows" in src, f"{name} must print the shared rows"
-        assert "_p_ok" not in src and '"Significant"' not in src, (
-            f"{name} still prints a significance verdict for fold scores")
+    src = _page_source("10_Report_Export.py")
+    assert "fold_difference_rows" in src, "the report must print the shared rows"
+    assert "_p_ok" not in src and '"Significant"' not in src, (
+        "the report still prints a significance verdict for fold scores")
+    # Train & Compare (K7) compares each model with the best one, fold by fold,
+    # through `ml.unseen_performance.differences_from_best`, which leaves a pair
+    # with an unpaired fold out instead of summarizing the survivors.
+    from ml import unseen_performance as up
+    res = _lost_a_fold()
+    rows = up.performance_rows(res, "regression", up.basis_for(res, True))
+    assert "glm" not in up.differences_from_best(rows, "regression", "rf")
+    ui = open(os.path.join(ROOT, "utils", "train_results_ui.py"), encoding="utf-8").read()
+    assert "differences_from_best" in ui
+    assert "_p_ok" not in ui and '"Significant"' not in ui
 
 
 def test_the_pages_still_parse():

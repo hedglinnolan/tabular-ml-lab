@@ -113,7 +113,12 @@ def test_manuscript_and_latex_name_calibration_in_the_large():
 
 
 def test_the_train_page_names_it_too():
+    # Train & Compare's test-set calibration table is built in
+    # utils/train_results_ui.py since the Train page redesign.
     src = open(os.path.join(os.path.dirname(__file__), "..", "pages",
                             "06_Train_and_Compare.py"), encoding="utf-8").read()
-    assert "calibration-in-the-large = {cal.calibration_intercept:.3f}" in src
+    ui = open(os.path.join(os.path.dirname(__file__), "..", "utils",
+                           "train_results_ui.py"), encoding="utf-8").read()
+    assert '"Calibration-in-the-large": f"{c.calibration_intercept:.3f}"' in ui
+    assert '"Intercept": f"{c.calibration_intercept' not in ui
     assert "Intercept = {cal.calibration_intercept" not in src

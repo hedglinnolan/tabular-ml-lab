@@ -286,8 +286,10 @@ class TestState008RecipeOmitsNothing:
         fitted object. Page 06's "Preprocessing used" panel omitted the mode, so
         the recipe a researcher READS lost the 'rows filtered to NHANES range'
         line that the recipe they EXPORT keeps: two descriptions of one run."""
-        page06 = (REPO / "pages" / "06_Train_and_Compare.py").read_text(encoding="utf-8")
+        # K7: page 06's per-model details render from utils/train_results_ui.py.
+        page06 = (REPO / "utils" / "train_results_ui.py").read_text(encoding="utf-8")
         assert not re.search(r"get_pipeline_recipe\(fitted_prep\)", page06)
+        assert not re.search(r"get_pipeline_recipe\(prep\)", page06)
         assert 'plausibility_mode=_recipe_cfg.get("plausibility_mode")' in page06
 
         from ml.pipeline import build_preprocessing_pipeline, get_pipeline_recipe

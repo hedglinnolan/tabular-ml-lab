@@ -444,20 +444,27 @@ def test_d9_06_the_limitations_list_is_not_spliced_from_finding_and_rationale():
     assert "discussion_points_for_manuscript" in page
 
 
-def test_d9_06_the_discussion_prose_uses_the_manuscript_register_sentence():
+def test_d9_06_a_retired_prefer_simpler_card_does_not_reach_the_discussion():
+    """The prefer-simpler detector was retired with K7 (the coach recommends
+    nothing), and nothing produces this card any more. A session restored from
+    before then can still hold one; the Discussion no longer quotes it, in coach
+    register or manuscript register."""
     from ml.narrative_engine import NarrativeEngine
     from utils.insight_ledger import InsightLedger
     from utils.workflow_provenance import WorkflowProvenance
 
     ledger = InsightLedger()
     ledger.add(_coach_card())
-    engine = NarrativeEngine(WorkflowProvenance(), ledger)
-    text = engine._discussion_model_pattern(
-        "classification",
-        {"logreg": {"F1": 0.8552}, "histgb_clf": {"F1": 0.8495}},
-    )
+    prov = WorkflowProvenance()
+    prov.record_upload("y", "classification", ["a", "b"], 200)
+    prov.record_training(models_trained=["logreg", "histgb_clf"],
+                         metrics_by_model={"logreg": {"F1": 0.8552},
+                                           "histgb_clf": {"F1": 0.8495}})
+    engine = NarrativeEngine(prov, ledger)
+    text = engine.generate().discussion
+    assert not hasattr(engine, "_discussion_model_pattern")
     assert "A reviewer would question" not in text, text
-    assert "parsimony considerations favor the simpler specification" in text, text
+    assert "favoring the simpler model" not in text, text
 
 
 def test_d9_06_the_validator_sees_the_coaching_registers_it_missed():

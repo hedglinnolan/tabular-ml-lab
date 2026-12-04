@@ -66,11 +66,20 @@ def test_classification_cv_is_named_accuracy():
 
 
 def test_the_train_page_names_the_metric_in_table_and_plot():
-    src = (ROOT / "pages" / "06_Train_and_Compare.py").read_text(encoding="utf-8")
+    # The cross-validation table and fold plot are built in
+    # utils/train_results_ui.py since the Train & Compare redesign.
+    src = ((ROOT / "pages" / "06_Train_and_Compare.py").read_text(encoding="utf-8")
+           + (ROOT / "utils" / "train_results_ui.py").read_text(encoding="utf-8"))
     assert "'Mean Score'" not in src
     assert "'Std Score'" not in src
     assert 'yaxis_title="Score"' not in src
-    assert "metric_definition" in src
+    assert "cv_metric_definition(primary)" in src
+
+
+def test_the_definition_names_the_per_fold_mean():
+    from ml.eval import cv_metric_definition
+    assert "not the square root of the mean MSE" in cv_metric_definition("RMSE")
+    assert "per-fold AUC" in cv_metric_definition("AUC")
 
 
 def test_the_export_names_the_metric():

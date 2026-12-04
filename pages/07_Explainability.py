@@ -2139,6 +2139,10 @@ with _explain_tabs[3]:
                     for name, results in st.session_state.model_results.items():
                         if refused:
                             break
+                        # K7: only models marked for the paper have test-set
+                        # predictions; the others were never scored on these rows.
+                        if results.get("y_test_pred") is None:
+                            continue
                         y_test_sub = np.array(results["y_test"])
                         y_pred_sub = np.array(results["y_test_pred"])
 

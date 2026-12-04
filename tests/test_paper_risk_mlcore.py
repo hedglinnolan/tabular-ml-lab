@@ -83,12 +83,17 @@ def test_mine_027_the_ordinary_path_discloses_nothing():
 
 
 def test_mine_027_the_page_surfaces_the_truncation():
-    assert "regression_scoring_disclosure" in PAGE_06, (
+    # K7: test metrics are computed when the test set is opened for the marked
+    # models (utils/paper_marks.py) and shown by utils/train_results_ui.py.
+    opener = (REPO / "utils" / "paper_marks.py").read_text(encoding="utf-8")
+    shown = (REPO / "utils" / "train_results_ui.py").read_text(encoding="utf-8")
+    assert "regression_scoring_disclosure" in opener, (
         "Train & Compare renders the regression metrics; if it does not read "
         "the dropped-pair count, the truncation is disclosed to nobody")
-    assert "'test_scoring': _test_scoring" in PAGE_06, (
+    assert '"test_scoring": scoring' in opener, (
         "the disclosure must be stored BESIDE the metrics so the export can "
         "publish it — and outside them so nothing renders it as a score")
+    assert 'get("test_scoring")' in shown and "Rows scored" in shown
 
 
 def test_mine_027_the_export_publishes_the_denominator():
@@ -180,7 +185,10 @@ class TestModels009BaselinesHaveTheirOwnPipeline:
 
     def test_the_page_no_longer_borrows_the_first_models_pipeline(self):
         assert "Use the first model's preprocessing pipeline for baselines" not in PAGE_06
-        block = PAGE_06.split("BASELINE MODEL COMPARISON", 1)[1].split(
+        # K7: the baselines are computed when the test set is opened, in the
+        # page's results module.
+        ui = (REPO / "utils" / "train_results_ui.py").read_text(encoding="utf-8")
+        block = ui.split("BASELINE MODEL COMPARISON", 1)[1].split(
             "CALIBRATION ANALYSIS", 1)[0]
         assert "fitted_preprocessing_pipelines" not in block, (
             "the baselines are transformed through a user model's pipeline "

@@ -134,6 +134,11 @@ NOT_REPORTED = {
     ("ml/coach_probe.py", "np.std(perm_scores)"): "internal signal threshold, never shown",
     ("utils/theory_demos.py", "a_s = (a - np.mean(a)) / max(np.std(a)"): "imitates StandardScaler, which uses ddof 0",
     ("utils/theory_demos.py", "b_s = (b - np.mean(b)) / max(np.std(b)"): "imitates StandardScaler, which uses ddof 0",
+    # The residual-pattern check standardizes the prediction before fitting a
+    # cubic in it; the fit's R² and F do not depend on the scale, so the SD is
+    # never shown and its divisor changes nothing.
+    ("ml/model_validity.py", "sd = float(np.std(yhat))"): "internal rescaling, never shown",
+    ("ml/model_validity.py", "if np.std(r) == 0:"): "only tests for zero spread",
     # Bland-Altman is fixed on its own change.
     ("ml/eval.py", "std_diff = float(np.std(diff))"): "Bland-Altman, separate change",
     ("visualizations.py", "std_diff = float(np.nanstd(diff))"): "Bland-Altman, separate change",

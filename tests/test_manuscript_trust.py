@@ -112,11 +112,14 @@ class TestDiscussionHonesty:
         draft = NarrativeEngine(_prov(models=["ridge"])).generate()
         assert "strongest" not in draft.discussion.split("### Comparison")[0]
 
-    def test_multi_model_may_claim_strongest(self):
+    def test_multi_model_never_called_strongest_on_the_test_set(self):
+        """The R² values are test metrics, and the test set ranks nothing (K7,
+        D14): the primary model is named as primary, not as the strongest."""
         prov = _prov(models=["ridge", "rf"],
                      metrics={"ridge": {"R2": 0.62}, "rf": {"R2": 0.55}})
         draft = NarrativeEngine(prov).generate()
-        assert "strongest held-out performance" in draft.discussion
+        assert "strongest" not in draft.discussion.split("### Comparison")[0]
+        assert "the primary model," in draft.discussion
 
     def test_conclusions_hand_adequacy_to_author(self):
         draft = NarrativeEngine(_prov()).generate()

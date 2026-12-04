@@ -156,20 +156,26 @@ def test_the_manuscript_metric_list_and_latex_header_name_the_class(labeled_sess
 
 
 def test_the_coach_names_the_class_without_moving_its_threshold(labeled_session):
-    from ml.model_coach import _detect_prefer_simpler
-    results = {'logreg': {'metrics': {'F1': 0.78}}, 'lgbm_clf': {'metrics': {'F1': 0.80}}}
-    f = _detect_prefer_simpler(results, 'classification', tolerance=0.05)
+    # The detector this used to exercise (prefer-simpler) was retired in K7;
+    # the overfitting finding is the coach's remaining F1 sentence, used when a
+    # model gives no probabilities and so no AUC.
+    from ml.model_coach import _detect_overfit
+    results = {'svc': {'metrics': {'F1': 0.60}, 'train_metrics': {'F1': 0.90}}}
+    f = _detect_overfit(results, 'classification', gap_threshold=0.10)
     assert len(f) == 1 and labeled_session in f[0]['finding']
-    # 0.70 vs 0.80 is 12.5% worse: outside the unchanged 5% tolerance.
-    far = {'logreg': {'metrics': {'F1': 0.70}}, 'lgbm_clf': {'metrics': {'F1': 0.80}}}
-    assert _detect_prefer_simpler(far, 'classification', tolerance=0.05) == []
+    near = {'svc': {'metrics': {'F1': 0.85}, 'train_metrics': {'F1': 0.90}}}
+    assert _detect_overfit(near, 'classification', gap_threshold=0.10) == []
 
 
 def test_train_and_compare_records_the_label_and_names_its_columns():
     src = _source("pages", "06_Train_and_Compare.py")
     assert "st.session_state[_F1_LABEL_KEY] = _f1_label(" in src
-    assert "rename(columns={'F1': _f1_name_06, 'Train F1': f'Train {_f1_name_06}'})" in src
     assert "classes=st.session_state.get('f1_classes')" in src
+    # K7: the results tables are built in utils/train_results_ui.py, and every
+    # F1 column there is headed by the recorded label.
+    ui = _source("utils", "train_results_ui.py")
+    assert 'up.metric_label(m, _f1_name())' in ui
+    assert 'f"{_f1_name()} at 0.5 [95% CI]"' in ui
     report = _source("pages", "10_Report_Export.py")
     assert "**Test {f1_display_name()}:**" in report
     assert "rename(columns={'F1': f1_display_name()})" in report

@@ -47,7 +47,7 @@ def _called_names(nodes):
 
 
 def _coach_try_blocks(page):
-    path = os.path.join(ROOT, "pages", page)
+    path = os.path.join(ROOT, *page.split("/")) if "/" in page else os.path.join(ROOT, "pages", page)
     tree = ast.parse(open(path, encoding="utf-8").read())
     for node in ast.walk(tree):
         if isinstance(node, ast.Try):
@@ -56,7 +56,10 @@ def _coach_try_blocks(page):
                 yield node, hit
 
 
-@pytest.mark.parametrize("page", ["05_Preprocess.py", "06_Train_and_Compare.py"])
+# utils/train_results_ui.py builds Train & Compare's results (the test-stage
+# coach runs there since the Train page redesign).
+@pytest.mark.parametrize("page", ["05_Preprocess.py", "06_Train_and_Compare.py",
+                                  "utils/train_results_ui.py"])
 def test_every_coach_handler_on_the_page_reports_the_failure(page):
     blocks = list(_coach_try_blocks(page))
     assert blocks, f"no coach calls found on {page}"

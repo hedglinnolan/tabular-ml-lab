@@ -40,15 +40,19 @@ def test_the_metric_has_one_display_name():
 
 
 def test_no_page_titles_a_pr_curve_with_the_trapezoidal_area():
-    for page in ("06_Train_and_Compare.py", "10_Report_Export.py"):
-        src = _src("pages", page)
-        assert "auc(rec, prec)" not in src, page
-        assert "average_precision_score(" in src, page
+    # Train & Compare draws its per-model curves in utils/train_results_ui.py.
+    for parts in (("utils", "train_results_ui.py"), ("pages", "10_Report_Export.py")):
+        src = _src(*parts)
+        assert "auc(rec, prec)" not in src, parts
+        assert "average_precision_score(" in src, parts
 
 
 def test_the_tables_use_the_display_name():
-    assert "comparison_df.rename(columns=METRIC_DISPLAY_NAMES)" in _src("pages", "06_Train_and_Compare.py")
     assert "comparison_df.rename(columns=METRIC_DISPLAY_NAMES)" in _src("pages", "10_Report_Export.py")
+    # Train & Compare's tables (utils/train_results_ui.py) show no PR-AUC
+    # column, so none can carry the bare key.
+    ui = _src("utils", "train_results_ui.py")
+    assert "'PR-AUC'" not in ui and '"PR-AUC"' not in ui
 
 
 def test_the_methods_sentence_names_average_precision():

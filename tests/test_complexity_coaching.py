@@ -5,81 +5,23 @@ coaching when complex models don't meaningfully beat simple ones.
 """
 from ml.model_coach import (
     run_post_training_diagnostics,
-    _detect_prefer_simpler,
     _detect_low_overall_performance,
     _detect_high_cv_variance,
 )
 
 
-# ── Prefer Simpler ──────────────────────────────────────────────────────────
+# ── Prefer Simpler: retired ─────────────────────────────────────────────────
 
-def test_prefer_simpler_detected_regression():
-    """Ridge within 5% of XGBoost → should trigger prefer-simpler."""
+def test_the_coach_no_longer_recommends_the_simpler_model():
+    """K7: the coach recommends nothing. The 5% 'prefer simpler' rule is gone."""
+    import ml.model_coach as coach
+    assert not hasattr(coach, '_detect_prefer_simpler')
     results = {
         'ridge': {'metrics': {'RMSE': 0.42, 'R2': 0.55}},
         'xgb_reg': {'metrics': {'RMSE': 0.41, 'R2': 0.57}},
     }
-    findings = _detect_prefer_simpler(results, 'regression', tolerance=0.05)
-    assert len(findings) == 1
-    assert findings[0]['id'] == 'train_prefer_simpler'
-    assert findings[0]['severity'] == 'warning'
-    assert 'Ridge' in findings[0]['finding']
-    assert 'reviewer' in findings[0]['finding'].lower()
-    meta = findings[0]['metadata']
-    assert meta['simple_best_model'] == 'ridge'
-    assert meta['complex_best_model'] == 'xgb_reg'
-
-
-def test_prefer_simpler_not_detected_regression():
-    """Ridge much worse than XGBoost → should NOT trigger."""
-    results = {
-        'ridge': {'metrics': {'RMSE': 0.60, 'R2': 0.30}},
-        'xgb_reg': {'metrics': {'RMSE': 0.41, 'R2': 0.57}},
-    }
-    findings = _detect_prefer_simpler(results, 'regression', tolerance=0.05)
-    assert len(findings) == 0
-
-
-def test_prefer_simpler_detected_classification():
-    """Logistic within 5% of LightGBM → should trigger."""
-    results = {
-        'logreg': {'metrics': {'F1': 0.78, 'Accuracy': 0.80}},
-        'lgbm_clf': {'metrics': {'F1': 0.80, 'Accuracy': 0.82}},
-    }
-    findings = _detect_prefer_simpler(results, 'classification', tolerance=0.05)
-    assert len(findings) == 1
-    assert findings[0]['id'] == 'train_prefer_simpler'
-    assert 'Logistic' in findings[0]['finding']
-
-
-def test_prefer_simpler_not_detected_classification():
-    """Logistic much worse than LightGBM → should NOT trigger."""
-    results = {
-        'logreg': {'metrics': {'F1': 0.50, 'Accuracy': 0.55}},
-        'lgbm_clf': {'metrics': {'F1': 0.80, 'Accuracy': 0.82}},
-    }
-    findings = _detect_prefer_simpler(results, 'classification', tolerance=0.05)
-    assert len(findings) == 0
-
-
-def test_prefer_simpler_no_simple_models():
-    """Only complex models trained → no comparison possible."""
-    results = {
-        'xgb_reg': {'metrics': {'RMSE': 0.41}},
-        'nn': {'metrics': {'RMSE': 0.42}},
-    }
-    findings = _detect_prefer_simpler(results, 'regression')
-    assert len(findings) == 0
-
-
-def test_prefer_simpler_no_complex_models():
-    """Only simple models trained → no comparison possible."""
-    results = {
-        'ridge': {'metrics': {'RMSE': 0.42}},
-        'lasso': {'metrics': {'RMSE': 0.43}},
-    }
-    findings = _detect_prefer_simpler(results, 'regression')
-    assert len(findings) == 0
+    ids = {f['id'] for f in run_post_training_diagnostics(results, 'regression')}
+    assert 'train_prefer_simpler' not in ids
 
 
 # ── Low Overall Performance ─────────────────────────────────────────────────
@@ -279,9 +221,9 @@ def test_run_post_training_diagnostics_multiple():
     }
     findings = run_post_training_diagnostics(results, 'regression')
     ids = {f['id'] for f in findings}
-    # Should detect: prefer_simpler (Ridge ~= XGBoost) AND low_performance (R2 < 0.15)
-    # CV variance: range=0.01, max_std=0.05, 0.05 > 0.01*0.5=0.005 → also triggered
-    assert 'train_prefer_simpler' in ids
+    # Should detect: low_performance (R2 < 0.15) and CV variance (range=0.01,
+    # max_std=0.05 > 0.01*0.5). The retired prefer-simpler rule must not fire.
+    assert 'train_prefer_simpler' not in ids
     assert 'train_low_performance' in ids
     assert 'train_cv_variance' in ids
 

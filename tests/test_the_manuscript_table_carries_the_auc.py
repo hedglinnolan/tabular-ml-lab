@@ -77,10 +77,17 @@ def test_the_results_prose_names_the_auc():
     assert "0.88" in text, text
 
 
-def test_the_best_model_picker_accepts_either_spelling():
-    """`_determine_best_model` falls back from F1 to the AUC; it must find the
-    key eval actually writes as well as the one the baselines write."""
-    from ml.publication import _determine_best_model
-
-    results = {"a": {"metrics": {"ROC-AUC": 0.9}}, "b": {"metrics": {"AUC": 0.7}}}
-    assert _determine_best_model(results, "classification") == "a"
+def test_no_model_is_picked_on_its_test_auc():
+    """`_determine_best_model` ranked the reported models on their test AUC
+    (either spelling) to name a best one. The test set chooses nothing (K7,
+    decision D14), so the picker is gone and the draft names no best."""
+    import ml.publication as pub
+    assert not hasattr(pub, "_determine_best_model")
+    text = pub.generate_methods_section(
+        data_config={}, preprocessing_config={}, model_configs={"a": {}, "b": {}},
+        split_config={}, n_total=100, n_train=70, n_val=15, n_test=15,
+        feature_names=["f1"], target_name="y", task_type="classification",
+        metrics_used=["AUC"], bootstrap_results={},
+        selected_model_results={"a": {"metrics": {"ROC-AUC": 0.9}},
+                                "b": {"metrics": {"AUC": 0.7}}})
+    assert "best model" not in text.lower(), text

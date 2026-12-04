@@ -42,12 +42,15 @@ def test_the_coach_says_overlap_is_not_a_test():
 
 
 def test_the_train_page_does_not_read_overlap_as_a_test():
-    src = (ROOT / "pages" / "06_Train_and_Compare.py").read_text(encoding="utf-8")
-    assert "no statistically significant performance difference" not in src
-    assert "significantly outperforms" not in src
-    assert "Models Perform Similarly" not in src
-    assert "Clear Winner" not in src
-    assert src.count("not a test of") >= 2   # once per branch
+    # The Train page's results are built in utils/train_results_ui.py since the
+    # Train & Compare redesign, which dropped the page's interval-comparison
+    # verdicts altogether; the coach finding above is where overlap is read now.
+    for src in ((ROOT / "pages" / "06_Train_and_Compare.py").read_text(encoding="utf-8"),
+                (ROOT / "utils" / "train_results_ui.py").read_text(encoding="utf-8")):
+        assert "no statistically significant performance difference" not in src
+        assert "significantly outperforms" not in src
+        assert "Models Perform Similarly" not in src
+        assert "Clear Winner" not in src
 
 
 def test_the_theory_text_does_not_either():

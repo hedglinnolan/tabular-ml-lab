@@ -495,42 +495,10 @@ def _dedupe_latest_by(entries: List[Dict[str, Any]], key_fields: Tuple[str, ...]
     return [latest_by_key[key] for key in ordered_keys]
 
 
-def _determine_best_model(selected_model_results: Dict[str, Dict], task_type: str) -> Optional[str]:
-    """Determine the best model from actual metrics.
-    
-    Args:
-        selected_model_results: Dict of model_name -> {"metrics": {...}}
-        task_type: "regression" or "classification"
-    
-    Returns:
-        Name of the best model, or None if no results.
-    """
-    if not selected_model_results:
-        return None
-    
-    if task_type == "regression":
-        # Lowest RMSE wins
-        best = min(
-            selected_model_results.items(),
-            key=lambda x: x[1].get('metrics', {}).get('RMSE', float('inf'))
-        )
-        return best[0] if best[1].get('metrics', {}).get('RMSE') != float('inf') else None
-    else:
-        # Highest F1 (or AUC if F1 not available, or Accuracy as fallback)
-        def score(item):
-            metrics = item[1].get('metrics', {})
-            if 'F1' in metrics:
-                return metrics['F1']
-            elif 'ROC-AUC' in metrics or 'AUC' in metrics:
-                # eval writes 'ROC-AUC'; bootstrap and baselines write 'AUC'.
-                return metrics.get('ROC-AUC', metrics.get('AUC'))
-            elif 'Accuracy' in metrics:
-                return metrics['Accuracy']
-            else:
-                return -float('inf')
-        
-        best = max(selected_model_results.items(), key=score)
-        return best[0] if score(best) > -float('inf') else None
+# `_determine_best_model` WAS HERE. It ranked the reported models on their
+# test metrics to name a best one when the export named none, and K7 (decision
+# D14) lets the test set choose nothing: the export now hands in the marked
+# model that ranked first on unseen rows (`utils.paper_marks.export_primary`).
 
 
 def _ordered_metric_items(metrics: Dict[str, Any], task_type: str) -> List[Tuple[str, Any]]:
@@ -563,6 +531,7 @@ def _resolve_manuscript_context(
         'manuscript_primary_model': context.get('manuscript_primary_model'),
         'best_model_by_metric': context.get('best_model_by_metric'),
         'best_metric_name': context.get('best_metric_name'),
+        'primary_selection_criteria': context.get('primary_selection_criteria'),
     }
 
 
@@ -2054,21 +2023,26 @@ def generate_methods_section(
         sections.append(f"\n### Model Performance\n")
         sections.append("This draft reports computed model outputs from the current workflow state and leaves interpretation to the author. ")
 
-        # Determine best model from actual metrics while preserving manuscript-primary policy
-        actual_best = manuscript_facts.get('best_model_by_metric') or _determine_best_model(selected_model_results, task_type)
+        # The marked model that ranked first on unseen rows, as the export
+        # handed it in (`best_model_by_metric`). These metrics are TEST metrics
+        # and are never ranked here to find one (K7, decision D14).
+        actual_best = manuscript_facts.get('best_model_by_metric')
         manuscript_primary_model = manuscript_facts.get('manuscript_primary_model')
+        ranked_on = manuscript_facts.get('best_metric_name') or 'unseen rows'
 
         if manuscript_primary_model:
             sections.append(f"The manuscript-primary model was **{_publication_model_label(manuscript_primary_model)}**. ")
             if actual_best and actual_best != manuscript_primary_model:
-                metric_name = manuscript_facts.get('best_metric_name') or 'held-out metric'
-                sections.append(f"The best model by {metric_name} was **{_publication_model_label(actual_best)}**. ")
+                sections.append(f"Of the models marked for the paper, **{_publication_model_label(actual_best)}** "
+                                f"ranked first on {ranked_on}. ")
         elif actual_best:
-            metric_name = manuscript_facts.get('best_metric_name') or 'held-out metric'
+            why = manuscript_facts.get('primary_selection_criteria') or (
+                f"its rank among the models marked for the paper on {ranked_on}")
             sections.append(
-                f"The best model by {metric_name} was **{_publication_model_label(actual_best)}**. "
-                "No manuscript-primary model was explicitly selected in the workflow. "
+                f"The primary model was **{_publication_model_label(actual_best)}**, chosen on {why}. "
             )
+        else:
+            sections.append("No manuscript-primary model was explicitly selected in the workflow. ")
 
         sections.append(
             f"The bullet list below summarizes held-out performance for the {len(selected_model_results)} included model(s) "

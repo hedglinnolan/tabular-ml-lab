@@ -759,14 +759,22 @@ class NarrativeEngine:
             from ml.holdout_selection import criterion_phrase
 
             self.ctx["best_metric_name"] = best_metric_name
-            # `AUDIT-030`. This said "validation <metric>" and there is no
-            # validation split behind it: `_get_export_best_model` ranks the
-            # models on `results['metrics']`, which is the TEST dict.
-            self.ctx["selection_criteria"] = criterion_phrase(best_metric_name)
-            # A `best_model_by_metric` IS the argmax over held-out scores — the
-            # export path computed it that way — so the fact is known here rather
-            # than guessed.
-            self.ctx["selected_on_holdout"] = True
+            primary_criteria = self.manuscript_context.get("primary_selection_criteria")
+            if primary_criteria or "selected_on_holdout" in self.manuscript_context:
+                # K7 (D14). Classic's export names a model marked for the paper
+                # as primary, ranked on the unseen rows when several were marked
+                # (`utils.paper_marks.export_primary`), and says why. The test
+                # set chose nothing, and the context says so.
+                if primary_criteria:
+                    self.ctx["selection_criteria"] = primary_criteria
+                self.ctx["selected_on_holdout"] = bool(
+                    self.manuscript_context.get("selected_on_holdout", False))
+            else:
+                # `AUDIT-030`. A caller that ranked the models on the held-out
+                # set itself and says only on which metric: the criterion names
+                # that set, and the selection is the argmax over held-out scores.
+                self.ctx["selection_criteria"] = criterion_phrase(best_metric_name)
+                self.ctx["selected_on_holdout"] = True
 
         population_counts = self.manuscript_context.get("population_counts") or {}
         if population_counts:
@@ -1483,6 +1491,12 @@ class NarrativeEngine:
                 f"{self._model_name(primary)} was selected as the primary model"
                 f"{f', based on {criteria}' if criteria else ''}."
             )
+        elif best_by_metric and not self.ctx.get("selected_on_holdout"):
+            # K7: the marked model that ranks first on unseen rows.
+            parts.append(
+                f"{self._model_name(best_by_metric)} was the primary model"
+                f"{f', based on {criteria}' if criteria else ''}."
+            )
         elif best_by_metric:
             # The bare metric name here, not `criterion_phrase`: this branch
             # already names the held-out set in its own words, and "scored best
@@ -1738,39 +1752,20 @@ class NarrativeEngine:
         
         metrics = self.ctx.get("metrics_by_model", {})
         task_type = self.ctx.get("task_type", "")
-        primary_model = self.ctx.get("primary_model", "")
-        
-        # Best model by metric — used as the default primary AND to keep the
-        # prose honest when the user deliberately picks a non-best primary
-        # (e.g. an interpretable model): the Results section must not claim
-        # "best overall performance" for a model the comparison sentence will
-        # then describe as having the highest error.
-        metric_best = ""
-        if metrics:
-            if task_type == "regression":
-                # Lower RMSE is better
-                best_rmse = float("inf")
-                for m, m_metrics in metrics.items():
-                    rmse = m_metrics.get("RMSE", float("inf"))
-                    if rmse < best_rmse:
-                        best_rmse = rmse
-                        metric_best = m
-            elif task_type == "classification":
-                # Higher accuracy/F1 is better
-                best_f1 = 0.0
-                for m, m_metrics in metrics.items():
-                    f1 = m_metrics.get("F1", m_metrics.get("Accuracy", 0.0))
-                    if f1 > best_f1:
-                        best_f1 = f1
-                        metric_best = m
-        if not primary_model:
-            primary_model = metric_best
-        
-        # Report best model and key metrics
+        # The primary model is named, never inferred from these numbers: they
+        # are TEST metrics, and K7 (decision D14) lets the test set choose
+        # nothing. It is the model named primary, else the marked model that
+        # ranked first on unseen rows (`_resolve_primary_model`). The ranking
+        # on test metrics that used to fill the gap, and the sentences calling
+        # a model "the best" on them, are gone.
+        primary_model = self._resolve_primary_model(metrics, task_type,
+                                                    self.ctx.get("primary_model", ""))
+
+        # Report the primary model and its key test metrics
         if primary_model and metrics.get(primary_model):
             best_metrics = metrics[primary_model]
             model_label = self._model_name(primary_model)
-            
+
             if task_type == "regression":
                 r2 = best_metrics.get("R2")
                 rmse = best_metrics.get("RMSE")
@@ -1779,13 +1774,7 @@ class NarrativeEngine:
                 rmse_ci_lo = best_metrics.get("RMSE_ci_lower")
                 rmse_ci_hi = best_metrics.get("RMSE_ci_upper")
 
-                if not metric_best or primary_model == metric_best:
-                    parts.append(f"{model_label} demonstrated the best overall performance.")
-                else:
-                    parts.append(
-                        f"{model_label} was selected as the primary model for reporting; "
-                        f"{self._model_name(metric_best)} achieved the best point-estimate performance."
-                    )
+                lead = f"On the test set, the primary model, {model_label}, had "
                 
                 metric_strs = []
                 if r2 is not None:
@@ -1806,8 +1795,8 @@ class NarrativeEngine:
                     else:
                         metric_strs.append(f"RMSE = {self._fmt_param(rmse)}")
                 
-                if metric_strs:
-                    parts.append(", ".join(metric_strs) + ".")
+                parts.append(lead + ", ".join(metric_strs) + "." if metric_strs
+                             else f"{model_label} was the primary model.")
             
             elif task_type == "classification":
                 acc = best_metrics.get("Accuracy")
@@ -1815,13 +1804,7 @@ class NarrativeEngine:
                 # eval writes 'ROC-AUC'; bootstrap and baselines write 'AUC'.
                 auc = best_metrics.get("ROC-AUC", best_metrics.get("AUC"))
 
-                if not metric_best or primary_model == metric_best:
-                    parts.append(f"{model_label} demonstrated the best overall performance.")
-                else:
-                    parts.append(
-                        f"{model_label} was selected as the primary model for reporting; "
-                        f"{self._model_name(metric_best)} achieved the best point-estimate performance."
-                    )
+                lead = f"On the test set, the primary model, {model_label}, had "
                 
                 metric_strs = []
                 for metric_key, metric_val in [("Accuracy", acc), ("F1", f1), ("AUC", auc)]:
@@ -1836,41 +1819,15 @@ class NarrativeEngine:
                         else:
                             metric_strs.append(f"{self._metric_name(metric_key)} = {self._fmt_param(metric_val)}")
                 
-                if metric_strs:
-                    parts.append(", ".join(metric_strs) + ".")
+                parts.append(lead + ", ".join(metric_strs) + "." if metric_strs
+                             else f"{model_label} was the primary model.")
         
-        # Comparative table/paragraph for all models
+        # Comparative table for all models. No ranking sentence: ordering the
+        # models on their test metrics is the comparison D14 keeps the test
+        # set out of; the table states each model's numbers.
         if len(models) > 1 and metrics:
             parts.append("Performance across all candidate models is summarized in Table 1.")
-            # Optionally include a brief sentence about ranking
-            if task_type == "regression":
-                # Sort by RMSE (lower is better)
-                sorted_models = sorted(
-                    [(m, metrics[m].get("RMSE", float("inf"))) for m in models if m in metrics],
-                    key=lambda x: x[1]
-                )
-                if len(sorted_models) >= 2:
-                    best_name = self._model_name(sorted_models[0][0])
-                    worst_name = self._model_name(sorted_models[-1][0])
-                    parts.append(
-                        f"{best_name} achieved the lowest RMSE, "
-                        f"while {worst_name} exhibited the highest prediction error."
-                    )
-            elif task_type == "classification":
-                # Sort by F1 or Accuracy (higher is better)
-                sorted_models = sorted(
-                    [(m, metrics[m].get("F1", metrics[m].get("Accuracy", 0))) for m in models if m in metrics],
-                    key=lambda x: x[1],
-                    reverse=True
-                )
-                if len(sorted_models) >= 2:
-                    best_name = self._model_name(sorted_models[0][0])
-                    worst_name = self._model_name(sorted_models[-1][0])
-                    parts.append(
-                        f"{best_name} achieved the highest {self._metric_name('F1')}, "
-                        f"while {worst_name} demonstrated the lowest classification performance."
-                    )
-        
+
         # Feature importance findings — from the explainability context when
         # available; omitted entirely otherwise (never a placeholder in a
         # reader-facing Results section).
@@ -1882,41 +1839,9 @@ class NarrativeEngine:
                 f"as the strongest predictors."
             )
         
-        # Note if complex models didn't beat simple ones (this is a finding, not a failure)
-        if len(models) >= 2 and metrics:
-            # Check if simple models (linear, logistic) are competitive with complex ones (RF, XGB, NN)
-            simple_keys = {"ridge", "lasso", "elasticnet", "logistic"}
-            complex_keys = {"rf", "random_forest", "xgb", "lgbm", "histgb_reg", "histgb_clf", "nn"}
-            simple_models = [m for m in models if m.lower() in simple_keys]
-            complex_models = [m for m in models if m.lower() in complex_keys]
-            
-            if simple_models and complex_models:
-                if task_type == "regression":
-                    simple_rmse = [metrics[m].get("RMSE", float("inf")) for m in simple_models if m in metrics]
-                    complex_rmse = [metrics[m].get("RMSE", float("inf")) for m in complex_models if m in metrics]
-                    if simple_rmse and complex_rmse:
-                        best_simple = min(simple_rmse)
-                        best_complex = min(complex_rmse)
-                        # If simple model is within 5% of complex, note it
-                        if best_simple <= best_complex * 1.05:
-                            parts.append(
-                                "Regularized linear models achieved performance comparable to "
-                                "ensemble methods, suggesting that the relationship between "
-                                "predictors and outcome may be approximately linear."
-                            )
-                elif task_type == "classification":
-                    simple_f1 = [metrics[m].get("F1", metrics[m].get("Accuracy", 0)) for m in simple_models if m in metrics]
-                    complex_f1 = [metrics[m].get("F1", metrics[m].get("Accuracy", 0)) for m in complex_models if m in metrics]
-                    if simple_f1 and complex_f1:
-                        best_simple = max(simple_f1)
-                        best_complex = max(complex_f1)
-                        # If simple model is within 5% of complex, note it
-                        if best_simple >= best_complex * 0.95:
-                            parts.append(
-                                "Logistic regression achieved performance comparable to "
-                                "ensemble methods, suggesting that decision boundaries may "
-                                "be approximately linear."
-                            )
+        # No 'simple models performed comparably' sentence: it compared model
+        # families on test metrics within a 5% tolerance, the rule the coach
+        # retired with K7, and on the set D14 keeps out of every comparison.
         
         return " ".join(parts)
 
@@ -1937,23 +1862,22 @@ class NarrativeEngine:
         primary_model = self._resolve_primary_model(metrics, task_type, primary_model)
         target_name = self.ctx.get("target_name") or "the outcome"
 
-        # "strongest" implies a comparison — only claim it when there was one.
+        # The primary model is not called the "strongest": that is a ranking on
+        # the test metrics, which choose nothing (K7, D14). It is named as the
+        # primary model when there were others.
         _comparative = len(models) > 1
         headline = ""  # e.g. "R² = 0.62"; reused by the author scaffolds below
 
         if primary_model and metrics.get(primary_model):
             model_label = self._model_name(primary_model)
             best_metrics = metrics[primary_model]
+            _named = (f"{model_label}, the primary model," if _comparative else model_label)
 
             if task_type == "regression":
                 r2 = best_metrics.get("R2")
                 if r2 is not None:
                     headline = f"R² = {self._fmt_param(r2)}"
-                    if _comparative:
-                        lead = (f"Among the models compared, {model_label} achieved "
-                                f"the strongest held-out performance ({headline})")
-                    else:
-                        lead = f"{model_label} achieved {headline} on the held-out test set"
+                    lead = f"{_named} achieved {headline} on the held-out test set"
                     if r2 >= 0:
                         lead += (f", accounting for {int(r2*100)}% of variance "
                                  f"in {target_name}. ")
@@ -1973,15 +1897,7 @@ class NarrativeEngine:
                 elif f1 is not None:
                     headline = f"{self._metric_name('F1')} = {self._fmt_param(f1)}"
                 if headline:
-                    if _comparative:
-                        parts.append(
-                            f"Among the models compared, {model_label} achieved the "
-                            f"strongest held-out classification performance ({headline}). "
-                        )
-                    else:
-                        parts.append(
-                            f"{model_label} achieved {headline} on the held-out test set. "
-                        )
+                    parts.append(f"{_named} achieved {headline} on the held-out test set. ")
                 else:
                     parts.append(f"{model_label} was selected as the primary model. ")
         
@@ -1992,9 +1908,10 @@ class NarrativeEngine:
                 f"({', '.join(self._model_name(m) for m in models)}). "
             )
 
-        pattern_sentence = self._discussion_model_pattern(task_type, metrics)
-        if pattern_sentence:
-            parts.append(pattern_sentence + " ")
+        # No sentence reads a pattern off the models' scores here: the family
+        # comparison ranked TEST metrics within a 5% tolerance, and the
+        # prefer-simpler card it could quote was retired with K7 (a restored
+        # older session may still hold one; the Discussion does not repeat it).
 
         regression_context_sentence = self._discussion_regression_context(
             best_metrics=metrics.get(primary_model, {}) if primary_model else {},
@@ -2269,26 +2186,24 @@ class NarrativeEngine:
         self.ctx["metrics_by_model"] = normalized
 
     def _resolve_primary_model(self, metrics: Dict[str, Dict[str, Any]], task_type: str, primary_model: str) -> str:
-        """Resolve the manuscript primary model from explicit context or metric ranking."""
+        """The primary model, as named: never ranked on `metrics`.
+
+        `metrics` are TEST metrics (`metrics_by_model`), and the test set
+        chooses nothing (K7, decision D14). The model named primary is used;
+        else the marked model that ranked first on unseen rows
+        (`best_model_by_metric`, from the export); else the only model reported.
+        With several reported and none named, no model is singled out.
+        """
         if primary_model and metrics.get(primary_model):
             return primary_model
         if not metrics:
             return primary_model
-
-        if task_type == "regression":
-            ranked = [(m, vals.get("RMSE")) for m, vals in metrics.items() if vals.get("RMSE") is not None]
-            if ranked:
-                return min(ranked, key=lambda item: item[1])[0]
-        elif task_type == "classification":
-            ranked = [
-                (m, vals.get("F1", vals.get("Accuracy")))
-                for m, vals in metrics.items()
-                if vals.get("F1", vals.get("Accuracy")) is not None
-            ]
-            if ranked:
-                return max(ranked, key=lambda item: item[1])[0]
-
-        return next(iter(metrics.keys()), primary_model)
+        marked = self.ctx.get("best_model_by_metric") or ""
+        if marked and metrics.get(marked) and not self.ctx.get("selected_on_holdout"):
+            return marked
+        if len(metrics) == 1:
+            return next(iter(metrics.keys()))
+        return ""
 
     def _human_join(self, values: List[str]) -> str:
         """Join short phrase lists into publication-style prose."""
@@ -2300,105 +2215,6 @@ class NarrativeEngine:
         if len(cleaned) == 2:
             return f"{cleaned[0]} and {cleaned[1]}"
         return f"{', '.join(cleaned[:-1])}, and {cleaned[-1]}"
-
-    def _discussion_model_pattern(self, task_type: str, metrics: Dict[str, Dict[str, Any]]) -> str:
-        """Interpret broad performance patterns without drifting into domain claims."""
-        if len(metrics) < 2:
-            return ""
-
-        # Check ledger for a prefer-simpler insight (from post-training diagnostics)
-        if self.ledger:
-            try:
-                prefer_simpler = self.ledger.get("train_prefer_simpler")
-                if prefer_simpler and not prefer_simpler.resolved:
-                    # `DRIVE-074` / D9-06. THE CARD'S `finding` IS COACH VOICE —
-                    # "A reviewer would question why the more complex model was
-                    # selected." is addressed to the analyst, and it reached the
-                    # Discussion of the exported manuscript verbatim. COACH-007
-                    # gives every such card a `manuscript_text` written in the
-                    # register a paper uses; it is spliced mid-paragraph, so it
-                    # starts lowercase and is capitalized here.
-                    _observation = (prefer_simpler.manuscript_text or "").strip()
-                    if _observation:
-                        _observation = (_observation[0].upper() + _observation[1:]).rstrip(".") + "."
-                    else:
-                        _observation = _clean_for_manuscript(prefer_simpler.finding)
-                    return (
-                        f"{_observation} "
-                        "This pattern suggests that the available predictive signal is largely "
-                        "captured by linear effects, favoring the simpler model on grounds of "
-                        "parsimony and interpretability."
-                    )
-            except Exception:
-                pass  # Fall through to hardcoded logic
-
-        simple_keys = {"ridge", "lasso", "elasticnet", "logistic", "logreg", "glm", "huber"}
-        complex_keys = {
-            "rf", "random_forest", "extratrees_reg", "extratrees_clf",
-            "histgb_reg", "histgb_clf", "xgb_reg", "xgb_clf", "lgbm_reg", "lgbm_clf", "nn"
-        }
-
-        if task_type == "regression":
-            scored = [(m, vals.get("RMSE")) for m, vals in metrics.items() if vals.get("RMSE") is not None]
-            if len(scored) < 2:
-                return ""
-            scored.sort(key=lambda item: item[1])
-            best_score = scored[0][1]
-            if all(score <= best_score * 1.05 for _, score in scored[1:]):
-                return (
-                    "Performance differences across candidate models were small, suggesting "
-                    "that the available predictive signal was captured similarly across model families."
-                )
-
-            simple_scores = [score for model, score in scored if model.lower() in simple_keys]
-            complex_scores = [score for model, score in scored if model.lower() in complex_keys]
-            if simple_scores and complex_scores:
-                best_simple = min(simple_scores)
-                best_complex = min(complex_scores)
-                if best_simple <= best_complex * 1.05:
-                    return (
-                        "Regularized linear models performed comparably to more complex learners, "
-                        "suggesting that much of the predictive signal may be captured by approximately linear effects."
-                    )
-                if best_complex < best_simple * 0.95:
-                    return (
-                        "Tree-based or boosted models outperformed simpler linear baselines, "
-                        "suggesting that non-linear effects or feature interactions contribute materially to performance."
-                    )
-
-        elif task_type == "classification":
-            scored = [
-                (m, vals.get("F1", vals.get("Accuracy")))
-                for m, vals in metrics.items()
-                if vals.get("F1", vals.get("Accuracy")) is not None
-            ]
-            if len(scored) < 2:
-                return ""
-            scored.sort(key=lambda item: item[1], reverse=True)
-            best_score = scored[0][1]
-            if all(score >= best_score * 0.95 for _, score in scored[1:]):
-                return (
-                    "Performance differences across candidate models were small, suggesting "
-                    "that discrimination was similar across model families."
-                )
-
-            simple_scores = [score for model, score in scored if model.lower() in simple_keys]
-            complex_scores = [score for model, score in scored if model.lower() in complex_keys]
-            if simple_scores and complex_scores:
-                best_simple = max(simple_scores)
-                best_complex = max(complex_scores)
-                if best_simple >= best_complex * 0.95:
-                    return (
-                        "Simpler linear classifiers performed comparably to more complex learners, "
-                        "suggesting that decision boundaries may be approximately linear."
-                    )
-                if best_complex > best_simple * 1.05:
-                    return (
-                        "Tree-based or boosted classifiers outperformed simpler linear baselines, "
-                        "suggesting that non-linear decision boundaries contribute materially to discrimination."
-                    )
-
-        return ""
 
     def _discussion_regression_context(
         self,
