@@ -24,6 +24,8 @@ from ml.pipeline import (
     build_plausibility_bounds,
     apply_plausibility_filter,
     NUMERIC_IMPUTATION_COST,
+    REFERENCE_LEVEL_RULE,
+    onehot_drop_for,
     scaling_from_recipe,
 )
 from ml.model_registry import get_registry
@@ -1083,6 +1085,19 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     )
                     if d["departure"]:
                         notes.append(d["departure"])
+                # An unpenalized linear model needs a reference level per
+                # categorical feature: with every level and an intercept, its
+                # design matrix is singular and its level coefficients have no
+                # unique values. Penalized models keep every level.
+                c["onehot_drop"] = onehot_drop_for(model_key)
+                if (c["onehot_drop"] == "first" and c.get("categorical_features")
+                        and c.get("categorical_encoding", "onehot") == "onehot"):
+                    notes.append(
+                        f"One-hot encoding drops one reference level per categorical "
+                        f"feature ({REFERENCE_LEVEL_RULE}), because this model is fitted "
+                        f"without a penalty: with every level and an intercept its "
+                        f"coefficients would have no unique values. Each level's "
+                        f"coefficient is a contrast against the reference.")
                 return notes
 
             pipelines_by_model = {}
@@ -1263,6 +1278,7 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     categorical_imputation=model_config["categorical_imputation"],
                     categorical_encoding=model_config["categorical_encoding"],
                     categorical_target_type=_te_target_type,
+                    onehot_drop=model_config.get("onehot_drop", "if_binary"),
                     use_kmeans_features=model_config["use_kmeans_features"],
                     kmeans_n_clusters=model_config["kmeans_n_clusters"],
                     kmeans_add_distances=model_config["kmeans_add_distances"],
@@ -1318,6 +1334,7 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     categorical_imputation=model_config["categorical_imputation"],
                     categorical_encoding=model_config["categorical_encoding"],
                     categorical_target_type=_te_target_type,
+                    onehot_drop=model_config.get("onehot_drop", "if_binary"),
                     use_kmeans_features=model_config["use_kmeans_features"],
                     kmeans_n_clusters=model_config["kmeans_n_clusters"],
                     kmeans_add_distances=model_config["kmeans_add_distances"],

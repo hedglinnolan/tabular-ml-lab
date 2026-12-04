@@ -1924,11 +1924,12 @@ each model's pipeline, so it is refit inside every cross-validation fold.
         app_connection(
             "The <strong>Preprocess</strong> page offers one-hot, target and ordinal encoding, "
             "set per model; Smart Defaults use one-hot. Under Advanced, it suggests target "
-            "encoding when a categorical feature has more than 10 levels. One-hot drops a reference column "
-            "only for a two-level feature. With more levels it keeps one column per level, "
-            "which penalized models handle; for the unpenalized GLM it means the coefficients "
-            "of the individual levels have no unique values, although its predictions are "
-            "unaffected."
+            "encoding when a categorical feature has more than 10 levels. For the unpenalized "
+            "GLM and the Huber GLM, one-hot drops one reference level per feature: the first "
+            "level in sorted order, as R's treatment contrasts do, so each level's coefficient "
+            "is a contrast against it and the exported coefficient table names it "
+            "(\"vs ...\"). Penalized models keep one column per level, dropping one only for a "
+            "two-level feature; the penalty makes their coefficients unique."
         )
 
         with st.expander("Deep Dive: The Dummy Variable Trap"):

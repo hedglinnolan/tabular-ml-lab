@@ -235,10 +235,12 @@ def test_the_explainability_ratings_are_the_feature_engineering_pages():
 def test_encoding_is_described_where_and_as_the_pipeline_does_it():
     text = FE()
     pipeline = _source("ml", "pipeline.py")
-    assert "drop='if_binary'" in pipeline and "TargetEncoder(" in pipeline
+    assert "onehot_drop: str = 'if_binary'" in pipeline and "TargetEncoder(" in pipeline
+    assert 'UNPENALIZED_LINEAR_MODELS = frozenset({"glm", "huber"})' in pipeline
     assert "The <strong>Feature Engineering</strong> page offers one-hot, ordinal, and target" not in text
     assert "automatically handles the reference category" not in text
-    assert "One-hot drops a reference column only for a two-level feature." in text
+    assert "one-hot drops one reference level per feature: the first level in sorted order" in text
+    assert "dropping one only for a two-level feature" in text
     assert "leave-one-out target encoding with additive smoothing" not in text
     assert "scikit-learn's TargetEncoder, which this app uses, does both." in text
 

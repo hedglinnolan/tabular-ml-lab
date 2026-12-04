@@ -374,8 +374,13 @@ def generate_metadata() -> Dict[str, Any]:
     return metadata
 
 
-def extract_model_coefficients(model, model_key: str, feature_names: list) -> Optional[pd.DataFrame]:
-    """Extract coefficients from linear models."""
+def extract_model_coefficients(model, model_key: str, feature_names: list,
+                               pipeline=None) -> Optional[pd.DataFrame]:
+    """Extract coefficients from linear models.
+
+    With the model's fitted `pipeline`, a one-hot column of a feature whose
+    reference level was dropped is labeled with it: "smoking_former (vs current)".
+    """
     try:
         # Try to get coefficients from the model
         coef = None
@@ -399,8 +404,12 @@ def extract_model_coefficients(model, model_key: str, feature_names: list) -> Op
             if feature_names is None or len(feature_names) != len(coef):
                 return None
 
+            labels = list(feature_names)
+            if pipeline is not None:
+                from ml.pipeline import label_reference_levels
+                labels = label_reference_levels(labels, pipeline)
             coef_df = pd.DataFrame({
-                'Feature': list(feature_names),
+                'Feature': labels,
                 'Coefficient': coef
             }).sort_values('Coefficient', key=abs, ascending=False)
             
@@ -1942,8 +1951,11 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         # mislabel them (e.g. PCA components labeled as clinical variables).
         if model_key in ['ridge', 'lasso', 'elasticnet', 'glm', 'huber', 'logreg']:
             _post_transform_names = (st.session_state.get('feature_names_by_model') or {}).get(model_key)
+            _coef_pipe = ((st.session_state.get('fitted_preprocessing_pipelines') or {}).get(model_key)
+                          or (st.session_state.get('preprocessing_pipelines_by_model') or {}).get(model_key))
             coef_df = extract_model_coefficients(
-                model_wrapper, model_key, _post_transform_names or feature_names
+                model_wrapper, model_key, _post_transform_names or feature_names,
+                pipeline=_coef_pipe,
             )
             if coef_df is None:
                 report_lines.append("_Coefficient table omitted: post-transform feature names "
