@@ -1818,51 +1818,30 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                 _describe_fold_failures(_export_model_label(name), failed))
             report_lines.append("")
 
-        from ml.eval import compare_models_paired_cv
+        # Fold-by-fold differences, no test (`ml.eval.cv_fold_differences`):
+        # fold scores share training rows, so a paired test on them gives
+        # p-values that are too small (Nadeau & Bengio, 2003). The rows are the
+        # ones Train & Compare prints, from the same builder.
+        from ml.eval import cv_fold_differences, fold_difference_rows, FOLD_DIFFERENCE_NOTE
         cv_names = [n for n, r in model_results.items() if r.get("cv_results")]
-        paired = compare_models_paired_cv(
-            cv_names,
-            model_results,
-            task_type=data_config.task_type if data_config else "regression",
-        )
-        if paired:
-            report_lines.append("### Statistical comparison of models (CV)")
+        _fold_diffs = cv_fold_differences(cv_names, model_results)
+        if _fold_diffs:
+            report_lines.append("### Fold-by-fold differences between models (CV)")
             report_lines.append("")
-            report_lines.append("Pairwise paired tests on fold-level CV scores. Mean Δ = mean(A) − mean(B); p < 0.05 suggests a significant difference. "
-                                "A pair reads — throughout when either model lost a fold: the unpaired folds are dropped before the test runs, and a test over the folds that survived is not a test over the fold loop.")
+            report_lines.append(FOLD_DIFFERENCE_NOTE)
             report_lines.append("")
-            report_lines.append("| Model A | Model B | Mean Δ | Test | Folds paired | p | Significant |")
-            report_lines.append("|---------|---------|--------|------|--------------|---|-------------|")
-            _pair_incomplete = False
-            for (ma, mb), v in paired.items():
-                mean_d = v["mean_delta"]
-                tname = v["test_name"]
-                p = v["p"]
-                # See pages/06: a fold that died for either model unpairs that
-                # fold, `paired_location_test` strips it, and what comes back is
-                # a statistic over a self-selected subset. The manuscript states
-                # the absence rather than a p-value it would have to caveat in
-                # the same sentence.
-                _complete = v.get("n_paired") == v.get("n_folds")
-                if not _complete:
-                    _pair_incomplete = True
-                _p_ok = _complete and p is not None and np.isfinite(p)
-                sig = ("Yes" if (_p_ok and p < 0.05) else "No") if _complete else "—"
-                p_str = format_pvalue(p) if _p_ok else "—"
-                # NaN whenever either model has a dead fold — an absence, and
-                # `f"{nan:.4f}"` would print it as the word 'nan'.
-                d_str = f"{mean_d:.4f}" if (_complete and np.isfinite(mean_d)) else "—"
-                t_str = tname if _complete else "not run — unpaired folds"
-                n_str = f"{v.get('n_paired', '?')} / {v.get('n_folds', '?')}"
+            _fd_rows = fold_difference_rows(_fold_diffs, label=_export_model_label)
+            _fd_cols = list(_fd_rows[0])
+            report_lines.append("| " + " | ".join(_fd_cols) + " |")
+            report_lines.append("|" + "|".join("---" for _ in _fd_cols) + "|")
+            for _row in _fd_rows:
+                report_lines.append("| " + " | ".join(_row[c] for c in _fd_cols) + " |")
+            report_lines.append("")
+            if any(v.get("n_paired") != v.get("n_folds") for v in _fold_diffs.values()):
                 report_lines.append(
-                    f"| {_export_model_label(ma)} | {_export_model_label(mb)} | {d_str} | {t_str} | {n_str} | {p_str} | {sig} |"
-                )
-            report_lines.append("")
-            if _pair_incomplete:
-                report_lines.append(
-                    "No p-value is reported for a pair whose fold counts differ: "
-                    "a fold that produced no score for either model leaves that "
-                    "fold unpaired, and the folds that remain are not a random "
+                    "A pair whose fold counts differ is not summarized: a fold "
+                    "that produced no score for either model leaves that fold "
+                    "unpaired, and the folds that remain are not a random "
                     "subset of the loop — they are the ones both models survived."
                 )
                 report_lines.append("")

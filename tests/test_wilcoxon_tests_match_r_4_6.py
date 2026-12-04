@@ -201,21 +201,25 @@ def test_the_missingness_screen_reports_r_s_rank_sum_test():
     assert abs(row["p-value"] - ref.p_value) <= 1e-12
 
 
-def test_the_cv_model_comparison_reports_r_s_signed_rank_test():
-    from ml.eval import compare_models_paired_cv
+def test_the_cv_model_comparison_runs_no_signed_rank_test():
+    """Fold scores get no p-values (fix/fold-scores-get-no-p-values).
 
-    # Fold differences with ties and one large fold: Shapiro-Wilk rejects
-    # normality, so the comparison takes the signed-rank test.
+    The models' cross-validation comparison reports fold-by-fold differences
+    only. Fold scores share training rows, so a signed-rank test on them would
+    give p-values that are too small; R's rule does not change that, so the
+    comparison runs no Wilcoxon test at all.
+    """
+    import ml.eval as ev
+
+    assert not hasattr(ev, "compare_models_paired_cv")
     a = np.full(10, 0.8)
     b = a - np.array([0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, -0.01, 0.5])
-    res = compare_models_paired_cv(
+    res = ev.cv_fold_differences(
         ["m1", "m2"],
         {"m1": {"cv_results": {"scores": a}}, "m2": {"cv_results": {"scores": b}}})
     out = res[("m1", "m2")]
-    ref = wilcoxon_signed_rank_test(a - b)
-    assert ref.ties and ref.exact
-    assert out["test_name"] == ref.label == "Wilcoxon signed-rank, exact conditional on ties"
-    assert out["stat"] == ref.statistic and abs(out["p"] - ref.p_value) <= 1e-12
+    assert not {"p", "stat", "test_name"} & set(out)
+    assert out["fold_deltas"] == pytest.approx(list(a - b), abs=1e-12)
 
 
 def test_table_one_uses_r_s_rank_sum_test_for_a_skewed_variable():
