@@ -90,6 +90,38 @@ class SampleSizeClaim:
     basis: str
 
 
+def cohort_partition_phrase(cohort_n: int,
+                            test_n: Optional[int] = None,
+                            train_n: Optional[int] = None,
+                            val_n: Optional[int] = None,
+                            with_outcome: bool = False) -> str:
+    """The analysis cohort and its partition, as every sample-size sentence states it.
+
+    Owner decision (Dec 2026): "6,297 observations in the analysis cohort:
+    4,408 training, 944 validation and 945 test". Before Train & Compare has
+    divided the unsealed rows, only the test partition exists, and the phrase
+    says the other two are combined rather than calling them training. A
+    recorded split is quoted only when it adds up to this cohort and agrees on
+    the test count, so a split from an earlier version of the data is not.
+
+    Contains no parentheses: `ml/narrative_engine.py` captures a sentence's
+    parenthetical with `[^)]+`, and this phrase travels inside one.
+    """
+    base = f"{cohort_n:,} observations"
+    if with_outcome:
+        base += " with a recorded outcome"
+    base += " in the analysis cohort"
+    have_split = (
+        train_n is not None and val_n is not None and test_n is not None
+        and train_n + val_n + test_n == cohort_n)
+    if have_split:
+        return f"{base}: {train_n:,} training, {val_n:,} validation and {test_n:,} test"
+    if test_n and 0 < test_n < cohort_n:
+        return (f"{base}: {cohort_n - test_n:,} training and validation combined "
+                f"and {test_n:,} test")
+    return base
+
+
 def _population(analysis_total: int, cohort_column: str, cohort_value) -> str:
     """The count, with the group it is a count OF where the run is restricted.
 

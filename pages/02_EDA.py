@@ -179,20 +179,43 @@ _TYPE_COUNT_RULE = (
 # what survives — so a ratio computed over them reported a study that does not
 # exist: 809:1 (21,849/27) inside a draft whose own first sentence said 6,297
 # observations (`DRIVE-066`). Every sentence below that quotes this number also
-# names its denominator — and, with a lockbox set, says these are the training
-# rows, because `df` is the training rows (see "Sealed rows" above).
+# names its denominator.
+#
+# `_analysis_n` counts the rows this page reads, which with a lockbox set are
+# the unsealed rows — training AND validation, because validation rows are
+# divided off only on Train & Compare. The ratios below are computed on them.
+# The sentences that carry a sample size state the whole analysis cohort and
+# its partition (owner decision, Dec 2026), via `cohort_partition_phrase`:
+# "6,297 observations in the analysis cohort: 4,408 training, 944 validation
+# and 945 test", or, before the split, training and validation combined.
+from ml.sample_size_claim import cohort_partition_phrase
+
 _analysis_n = (int(df[target_col].notna().sum()) if _has_target else int(len(df)))
 _analysis_n_is_subset = _analysis_n < len(df)
-_rows_noun = "training rows" if _lockbox_scoped else "rows"
-_obs_noun = "training observations" if _lockbox_scoped else "observations"
-_ANALYSIS_POP_PHRASE = (
-    f"{_analysis_n:,} {_rows_noun} with a value for `{target_col}`"
-    if _analysis_n_is_subset else f"{_analysis_n:,} {_rows_noun}"
+_cohort_mask = (_all_df[target_col].notna() if _has_target
+                else pd.Series(True, index=_all_df.index))
+_cohort_n = int(_cohort_mask.sum())
+_cohort_test_n = int((_cohort_mask & ~_train_mask).sum())
+try:
+    from utils.workflow_provenance import get_provenance as _get_prov
+    _split_rec = _get_prov().split
+    _split_counts = ((_split_rec.train_n, _split_rec.val_n, _split_rec.test_n)
+                     if _split_rec is not None else (None, None, None))
+except Exception:
+    _split_counts = (None, None, None)
+# A recorded split is quoted only if it agrees with the rows sealed here.
+if _lockbox_scoped and _split_counts[2] != _cohort_test_n:
+    _split_counts = (None, None, None)
+_ANALYSIS_POP_PROSE = cohort_partition_phrase(
+    _cohort_n,
+    test_n=_split_counts[2] if _split_counts[2] is not None else _cohort_test_n,
+    train_n=_split_counts[0], val_n=_split_counts[1],
+    with_outcome=_cohort_n < len(_all_df),
 )
-_ANALYSIS_POP_PROSE = (
-    f"{_analysis_n:,} {_obs_noun} with a recorded outcome"
-    if _analysis_n_is_subset else f"{_analysis_n:,} {_obs_noun}"
-)
+_ANALYSIS_POP_PHRASE = _ANALYSIS_POP_PROSE
+# What the ratios below are computed on.
+_RATIO_BASE = (f"{_analysis_n:,} training and validation observations"
+               if _lockbox_scoped else f"{_analysis_n:,} observations")
 
 # quick_probe_baselines is the one EDA action that fits models, and it was the
 # first one scoped to training rows. Every action now gets them (`df` is the
@@ -385,12 +408,12 @@ def _auto_generate_insights():
         ledger.upsert(Insight(
             id="eda_sufficiency_insufficient",
             source_page="02_EDA", category="sufficiency", severity="blocker",
-            finding=f"Sample size may be insufficient ({_ANALYSIS_POP_PHRASE}, {_cands.screened} candidate predictors, {_suff_ratio_str} observations per candidate)",
+            finding=f"Sample size may be insufficient ({_ANALYSIS_POP_PHRASE}; {_cands.screened} candidate predictors, {_suff_ratio_str} observations per candidate in the {_RATIO_BASE})",
             implication="Complex models will likely overfit. Prefer simple baselines.",
             recommended_action="Reduce features or gather more data",
             manuscript_text=(
                 f"the sample size was small relative to the number of candidate "
-                f"predictors ({_ANALYSIS_POP_PROSE}, {_cand_text}), "
+                f"predictors ({_ANALYSIS_POP_PROSE}; {_cand_text}), "
                 f"which limits statistical power and increases overfitting risk"
             ),
             relevant_pages=["04_Feature_Selection", "06_Train_and_Compare", "10_Report_Export"],
@@ -400,12 +423,12 @@ def _auto_generate_insights():
         ledger.upsert(Insight(
             id="eda_sufficiency_borderline",
             source_page="02_EDA", category="sufficiency", severity="warning",
-            finding=f"Data sufficiency is {sufficiency} ({_ANALYSIS_POP_PHRASE}, {_cands.screened} candidate predictors)",
+            finding=f"Data sufficiency is {sufficiency} ({_ANALYSIS_POP_PHRASE}; {_cands.screened} candidate predictors)",
             implication="Prefer simpler models and tighter regularization.",
             recommended_action="Consider feature reduction before complex modeling",
             manuscript_text=(
                 f"the modest ratio of observations to candidate predictors "
-                f"({_ANALYSIS_POP_PROSE}, {_cand_text}) constrained the "
+                f"({_ANALYSIS_POP_PROSE}; {_cand_text}) constrained the "
                 f"model complexity that could be reliably supported"
             ),
             relevant_pages=["04_Feature_Selection", "06_Train_and_Compare"],
@@ -784,12 +807,13 @@ def _auto_generate_insights():
             # manuscript prose by capturing what is between them, so the
             # ratio and its population travel together into the draft.
             finding=(f"Large sample-to-feature ratio ({n_p_ratio:.0f}:1 — "
-                     f"{_ANALYSIS_POP_PROSE} over {regime.n_features} "
-                     f"predictors) — plenty of data relative to complexity"),
+                     f"{_RATIO_BASE} over {regime.n_features} "
+                     f"predictors; {_ANALYSIS_POP_PROSE}) — plenty of data relative to complexity"),
             implication="You can afford more complex models (deep trees, neural nets) without overfitting. Cross-validation will be reliable.",
             manuscript_text=(f"the sample size was large relative to the number of "
                              f"predictors ({n_p_ratio:.0f}:1 observations per "
-                             f"predictor, computed on the {_ANALYSIS_POP_PROSE}), "
+                             f"predictor, computed on the {_RATIO_BASE}; "
+                             f"{_ANALYSIS_POP_PROSE}), "
                              f"supporting stable model estimation"),
             recommended_action="Consider full model suite in Train & Compare",
             relevant_pages=["06_Train_and_Compare"],
