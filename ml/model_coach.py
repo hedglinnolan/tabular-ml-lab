@@ -15,6 +15,8 @@ from enum import Enum
 # §A5.4. The threshold, the denominator and the sentence that says the rule of
 # 10 is superseded all live there so the two doors cannot state them differently.
 from ml import sample_size as _ss
+# The imbalance headline in `select_top_picks` cites `_imbalance.CITATION`.
+from ml import imbalance_advice as _imbalance
 
 
 class TrainingTimeTier(Enum):
