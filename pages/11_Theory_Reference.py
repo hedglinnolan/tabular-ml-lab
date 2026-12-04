@@ -2249,7 +2249,7 @@ steps that respects the train/test boundary.
             X_te_aug_h = np.column_stack([np.ones(X_te_h.shape[0]), X_te_h])
             beta_h = np.linalg.lstsq(X_tr_aug_h, y_tr_leak, rcond=None)[0]
             pred_h = (X_te_aug_h @ beta_h > 0.5).astype(int)
-            honest_acc = np.mean(pred_h == y_te_h) * 100
+            honest_acc = np.mean(pred_h == y_te_leak) * 100
 
             fig_leak = go.Figure()
             fig_leak.add_trace(go.Bar(
