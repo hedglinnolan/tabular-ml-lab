@@ -11,6 +11,9 @@ from scipy import stats
 
 from ml import multiplicity
 from ml.fisher_rxc import MC_REPLICATES, MC_SEED, fisher_exact_rxc
+from ml.stats_tests import (
+    K_SAMPLE_ANOVA, TWO_SAMPLE_T_TEST, welch_anova, welch_anova_defined, welch_t_test,
+)
 from dataclasses import dataclass, field
 
 
@@ -326,8 +329,8 @@ def generate_table1(
                 if len(clean_groups) >= 2:
                     if len(clean_groups) == 2:
                         if all(_is_normal(cg) for cg in clean_groups):
-                            stat, p = stats.ttest_ind(clean_groups[0], clean_groups[1])
-                            test_name = "t-test"
+                            stat, _df, p = welch_t_test(clean_groups[0], clean_groups[1])
+                            test_name = TWO_SAMPLE_T_TEST
                         else:
                             stat, p = stats.mannwhitneyu(
                                 clean_groups[0], clean_groups[1], alternative='two-sided'
@@ -335,8 +338,13 @@ def generate_table1(
                             test_name = "Mann-Whitney U"
                     else:
                         if all(_is_normal(cg) for cg in clean_groups):
-                            stat, p = stats.f_oneway(*clean_groups)
-                            test_name = "ANOVA"
+                            # Welch's ANOVA; undefined when a group has no
+                            # spread, and then reported as no p rather than one.
+                            if welch_anova_defined(clean_groups):
+                                stat, _df1, _df2, p = welch_anova(clean_groups)
+                            else:
+                                stat, p = float("nan"), float("nan")
+                            test_name = K_SAMPLE_ANOVA
                         else:
                             stat, p = stats.kruskal(*clean_groups)
                             test_name = "Kruskal-Wallis"

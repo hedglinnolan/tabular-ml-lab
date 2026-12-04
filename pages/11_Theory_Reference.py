@@ -10,6 +10,7 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from utils.theme import inject_custom_css, render_sidebar_workflow
+from ml.stats_tests import K_SAMPLE_ANOVA, TWO_SAMPLE_T_TEST
 
 # ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -4358,8 +4359,9 @@ depends on whether the normality assumption holds.
 """)
 
         section("Two-Sample Comparisons")
-        st.markdown("""
-**Student's t-test** compares the means of two independent groups:
+        st.markdown(f"""
+**{TWO_SAMPLE_T_TEST}** compares the means of two independent groups without
+assuming that they share a variance:
 """)
         st.latex(r"""
         t = \frac{\bar{x}_1 - \bar{x}_2}{\sqrt{\frac{s_1^2}{n_1} + \frac{s_2^2}{n_2}}}
@@ -4371,10 +4373,13 @@ within each group (s₁² and s₂²) and the sample sizes (n₁ and n₂). The 
 tells you how many standard errors the observed difference is from zero. A large
 |t| means the difference is unlikely to have arisen by chance if the true means
 were equal. Under H₀ (equal means), *t* follows a t-distribution with degrees of
-freedom estimated by the Welch-Satterthwaite approximation.
+freedom estimated by the Welch-Satterthwaite approximation. Student's t-test is
+the special case that pools the two variances into one, which assumes they are
+equal; this app runs the Welch form, as R's `t.test` does by default.
 
 **Assumptions:** Independent observations, approximately normal distributions within
-each group (relaxed for large n by the CLT), and continuous outcome.
+each group (relaxed for large n by the CLT), and continuous outcome. Equal variances
+are not assumed.
 
 **Mann-Whitney U test** is the non-parametric alternative. Instead of comparing
 means, it tests whether one group tends to have *larger values* than the other.
@@ -4401,6 +4406,12 @@ is their ratio: if the groups truly have the same mean, both numerator and
 denominator estimate the same variance, and F ≈ 1. A large F means the group
 means are more spread out than you'd expect from the within-group noise alone.
 
+This classic form assumes the groups share one variance. The app runs
+**Welch's ANOVA** instead, as R's `oneway.test` does with `var.equal = FALSE`: each
+group mean is weighted by n_k / s_k², its own sample size over its own variance,
+and the denominator degrees of freedom are adjusted, so unequal variances do not
+inflate the false-positive rate.
+
 A significant result tells you that *at least one* group differs — but not *which*
 groups differ (that requires post-hoc tests like Tukey's HSD).
 
@@ -4409,8 +4420,8 @@ Like Mann-Whitney, it makes no distributional assumptions.
 """)
 
         app_connection(
-            "The <strong>Hypothesis Testing</strong> page offers t-test / Mann-Whitney "
-            "for two groups and ANOVA / Kruskal-Wallis for multiple groups. The user "
+            f"The <strong>Hypothesis Testing</strong> page offers {TWO_SAMPLE_T_TEST} / Mann-Whitney "
+            f"for two groups and {K_SAMPLE_ANOVA} / Kruskal-Wallis for multiple groups. The user "
             "selects the grouping variable and outcome, and can toggle between "
             "parametric and non-parametric tests. Results include the test statistic, "
             "p-value, and effect size."
@@ -4582,14 +4593,14 @@ p-values for each variable.
 """)
 
         section("What Goes in Table 1")
-        st.markdown("""
+        st.markdown(f"""
 For each variable:
 - **Continuous variables:** Mean ± SD (if approximately normal) or Median [IQR]
   (if skewed). The appropriate summary depends on the distribution.
 - **Categorical variables:** Count (percentage) per level.
 
 For each variable, a between-group test is applied:
-- **Continuous, normal:** t-test (or ANOVA for >2 groups).
+- **Continuous, normal:** {TWO_SAMPLE_T_TEST} (or {K_SAMPLE_ANOVA} for >2 groups).
 - **Continuous, non-normal:** Mann-Whitney U (or Kruskal-Wallis).
 - **Categorical:** Chi-squared test (or Fisher's exact test for small expected counts).
 """)
