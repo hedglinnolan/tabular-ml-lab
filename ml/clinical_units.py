@@ -186,6 +186,17 @@ UNIT_TIE_MARGIN = 0.05
 #: The confidences at which a column's unit counts as known.
 CLEAR_CONFIDENCES = ('high', 'med')
 
+#: A unit is a candidate for a column only when at least this share of its
+#: values falls in the unit's plausible range. So a column checked under its
+#: candidates has at least half its values inside the hard limits, and a column
+#: no unit fits (HbA1c in mmol/mol) has no candidate and is not checked.
+CANDIDATE_MIN_FIT = 0.5
+
+
+def candidate_units(info: Optional[Dict[str, any]]) -> list:
+    """[(unit, conversion factor), ...] the column could be in; [] when none."""
+    return list((info or {}).get('candidates') or [])
+
 
 def unit_is_clear(info: Optional[Dict[str, any]]) -> bool:
     """Whether `infer_unit` told the column's unit apart with confidence.
@@ -193,9 +204,10 @@ def unit_is_clear(info: Optional[Dict[str, any]]) -> bool:
     True for a unit chosen at high or medium confidence with a conversion
     factor. A low-confidence unit is a guess, and a hard limit checked in a
     guessed unit flags rows for the guess rather than for the values (mmol/L
-    glucose read as mg/dL put every row below the 10 mg/dL floor). The Upload &
-    Audit card and the Preprocess plausibility filter both decide with this
-    one rule, so a column the card calls unclear is not gated either.
+    glucose read as mg/dL put every row below the 10 mg/dL floor). An unclear
+    column is checked only against what is impossible in every candidate unit
+    (`candidate_units`). The Upload & Audit card and the Preprocess
+    plausibility filter both decide with these rules.
     """
     if not info:
         return False
@@ -269,7 +281,7 @@ def infer_unit(
         extreme_penalty = (extreme_low + extreme_high) / len(clean_values) * 0.5
 
         score = fit_pct - extreme_penalty
-        fits.append((unit_name, fit_pct))
+        fits.append((unit_name, fit_pct, conversion_factor))
 
         if score > best_score:
             best_score = score
@@ -291,9 +303,18 @@ def infer_unit(
     # 66-200), a column that sits inside both fits each about equally, and
     # naming either one is a guess, however many values fit it.
     rival_unit, rival_fit = max(
-        ((u, f) for u, f in fits if u != unit_name),
+        ((u, f) for u, f, _ in fits if u != unit_name),
         key=lambda uf: uf[1], default=(None, 0.0))
     tied = rival_unit is not None and best_fit_pct - rival_fit < UNIT_TIE_MARGIN
+
+    # The units the column could be in: the chosen one and any the values fit
+    # about as well, each holding at least half the values. When the unit is
+    # unclear, a value is still impossible if it is impossible in every one of
+    # them (`ml.hard_limits.recorded_limits`); with none, nothing is checked.
+    # In the variable's own order (its primary unit first), so the card reads
+    # "kg or lb" whichever of the two the scores happened to favor.
+    candidates = [(u, f) for u, fit, f in fits
+                  if fit >= CANDIDATE_MIN_FIT and fit >= best_fit_pct - UNIT_TIE_MARGIN]
 
     # Determine confidence
     if tied:
@@ -346,6 +367,7 @@ def infer_unit(
         'confidence': confidence,
         'explanation': explanation,
         'conversion_factor': conversion_factor,
+        'candidates': candidates,
         'thresholds': var_config.get('thresholds', {}).get(unit_name),
         'fasting_note': fasting_note
     }

@@ -25,7 +25,7 @@ _TABLE_ROW_PX = 35
 
 def _signature(r: HardLimitReading) -> tuple:
     return (r.column, r.variable, r.n_outside, r.n_present, r.floor,
-            r.ceiling, r.unit, r.inferred_unit)
+            r.ceiling, r.unit, r.inferred_unit, tuple(r.candidates))
 
 
 def log_hard_limit_findings(readings: Sequence[HardLimitReading],
@@ -58,7 +58,8 @@ def log_hard_limit_findings(readings: Sequence[HardLimitReading],
             "floor": r.floor,
             "ceiling": r.ceiling,
             "unit": r.unit,
-            "read_in_unit": r.inferred_unit,
+            "read_in_unit": r.inferred_unit if r.unit_clear else None,
+            "unit_unclear_between": list(r.candidates) or None,
             "limits_checked": r.limits_text(),
             "floor_source": (r.sources or {}).get("floor", {}).get("source"),
             "ceiling_source": (r.sources or {}).get("ceiling", {}).get("source"),
@@ -98,7 +99,8 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
         "for that variable, and the values outside them. A value outside a hard "
         "limit is a suspected entry error, not an outlier: check it against the "
         "source records. Each column is checked in the unit the app reads it "
-        "in; when that unit is unclear, the column is not checked. This card "
+        "in; when that unit is unclear, only values impossible in every unit "
+        "it could be in are flagged. This card "
         f"changes nothing. It applies a fixed rule to all {len(df):,} rows, so "
         "it uses nothing learned from any held-out row. Columns are matched by "
         "exact name or a declared alias; a column that is not recognized gets "
@@ -114,8 +116,9 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
 
     if not n_flagged_cols:
         if any(r.checked for r in readings):
+            unchecked = any(r.unit_unclear and not r.checked for r in readings)
             st.success("No value in a checked column is outside its hard limits."
-                       if unclear else
+                       if unchecked else
                        "No value in a recognized column is outside its hard limits.")
         _render_sources(readings)
         return readings
@@ -136,7 +139,11 @@ def render_hard_limit_card(df: pd.DataFrame, numeric_cols: Sequence[str],
         if not r.n_outside:
             continue
         read_as = f" (read as {r.variable})" if r.column != r.variable else ""
-        if r.converted:
+        if r.unit_unclear:
+            lo, hi, unit = r.column_limits
+            limits = (f"{fmt_limit(lo)}–{fmt_limit(hi)}: impossible whether read as "
+                      f"{unit} (the hard limits of {r.stated_limits_text()})")
+        elif r.converted:
             lo, hi, unit = r.column_limits
             limits = (f"{fmt_limit(lo)}–{fmt_limit(hi)} {unit} (the hard limits "
                       f"of {r.stated_limits_text()}, in the column's unit)")

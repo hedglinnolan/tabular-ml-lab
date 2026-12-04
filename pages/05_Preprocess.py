@@ -853,8 +853,10 @@ else:
                           "Clip sets a value outside its limits to missing, to be imputed "
                           "like any other blank. Remove drops the rows that hold one; "
                           "while the held-out test set is sealed, its rows are kept. A "
-                          "column the app does not recognize is not checked, and "
-                          "neither is one whose unit Upload & Audit calls unclear. "
+                          "column the app does not recognize is not checked. Where "
+                          "Upload & Audit calls a column's unit unclear, only values "
+                          "impossible in every unit it could be in are caught, as "
+                          "on that card. "
                           "Runs only when Unit harmonization is also on, which "
                           "converts each recognized column to the unit its limits "
                           "are written in."),
@@ -1033,7 +1035,8 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
             any_plaus = any_unit and any(_get(mk, "plausibility_gating", False) for mk in model_keys)
             plausibility_bounds = build_plausibility_bounds(
                 numeric_features, unit_config["conversion_factors"],
-                unit_clear=unit_config.get("unit_clear")) if (unit_config and any_plaus) else None
+                unit_clear=unit_config.get("unit_clear"),
+                unit_candidates=unit_config.get("unit_candidates")) if (unit_config and any_plaus) else None
 
             def apply_interpretability_overrides(c: Dict[str, Any], imode: str) -> List[str]:
                 notes = []

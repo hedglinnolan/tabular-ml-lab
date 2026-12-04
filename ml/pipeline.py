@@ -28,7 +28,7 @@ except ImportError:
 from sklearn.base import BaseEstimator, TransformerMixin
 from ml.feature_steps import create_pca_step, KMeansFeatures
 from ml.preprocess_operators import UnitHarmonizer, PlausibilityGate, OutlierCapping, plausibility_row_mask
-from ml.clinical_units import infer_unit, unit_is_clear, CLINICAL_VARIABLES
+from ml.clinical_units import infer_unit, unit_is_clear, candidate_units, CLINICAL_VARIABLES
 from ml.physiology_reference import load_reference_bundle, match_variable_key, get_impossibility_band
 
 
@@ -250,6 +250,9 @@ def build_unit_harmonization_config(
     inferred_units = {}
     canonical_units = {}
     unit_clear = {}
+    # For each column whose unit is unclear: the units it could be in, as
+    # [unit, factor] pairs (`clinical_units.candidate_units`).
+    unit_candidates = {}
 
     for col in numeric_features:
         col_lower = col.lower()
@@ -273,12 +276,15 @@ def build_unit_harmonization_config(
         inferred_units[col] = inferred.get("inferred_unit")
         canonical_units[col] = inferred.get("canonical_unit")
         unit_clear[col] = unit_is_clear(inferred)
+        if not unit_clear[col]:
+            unit_candidates[col] = [[u, float(f)] for u, f in candidate_units(inferred)]
 
     return {
         "conversion_factors": conversion_factors,
         "inferred_units": inferred_units,
         "canonical_units": canonical_units,
         "unit_clear": unit_clear,
+        "unit_candidates": unit_candidates,
     }
 
 
@@ -286,6 +292,7 @@ def build_plausibility_bounds(
     numeric_features: List[str],
     conversion_factors: List[float],
     unit_clear: Optional[Dict[str, bool]] = None,
+    unit_candidates: Optional[Dict[str, List[List[Any]]]] = None,
 ) -> Dict[str, Any]:
     """The hard limits (impossibility band) aligned to numeric_features.
 
@@ -296,12 +303,16 @@ def build_plausibility_bounds(
     hard limits is one no assay reports or no person on record has measured.
     An unrecognized column, or one with no limits recorded, gets None.
 
-    So does a column whose `unit_clear` entry is False (the
-    `build_unit_harmonization_config` output): its unit was a guess, and
-    gating a guessed unit removes rows for the guess (mmol/L glucose read as
-    mg/dL sits wholly below the 10 mg/dL floor). The Upload & Audit card
-    reports the same column as unit unclear. `unclear_units` lists them.
+    A column whose `unit_clear` entry is False (the
+    `build_unit_harmonization_config` output) has a guessed unit, and gating
+    the guess removes rows for the guess (mmol/L glucose read as mg/dL sits
+    wholly below the 10 mg/dL floor). It is gated on what is impossible in
+    every unit it could be in (`unit_candidates`; `ml.hard_limits.
+    recorded_limits`, the rule the Upload & Audit card uses), carried into the
+    unit the harmonizer converts it to; with no candidate it gets None and is
+    listed in `unclear_units`.
     """
+    from ml.hard_limits import recorded_limits
     reference_bundle = load_reference_bundle()
     nhanes_ref = reference_bundle["nhanes"]
     lower_bounds = []
@@ -312,9 +323,21 @@ def build_plausibility_bounds(
     for col, factor in zip(numeric_features, conversion_factors):
         var_key = match_variable_key(col, nhanes_ref)
         hard = get_impossibility_band(nhanes_ref, var_key) if var_key else None
+        bounds_unclear_between = None
         if hard and unit_clear is not None and not unit_clear.get(col, True):
-            unclear_units.append(col)
-            hard = None
+            floor, ceiling, unit = hard
+            cands = [(u, f) for u, f in ((unit_candidates or {}).get(col) or [])]
+            own = recorded_limits(floor, ceiling, {"candidates": cands}) if cands else None
+            if own is None:
+                unclear_units.append(col)
+                hard = None
+            else:
+                # In the recorded numbers; the gate sees the column after the
+                # harmonizer multiplies it by `factor`, so the bounds are too.
+                lo, hi, units = own
+                f = float(factor or 1.0)
+                hard = (lo * f, hi * f, unit)
+                bounds_unclear_between = list(units)
         if hard:
             floor, ceiling, unit = hard
             lower_bounds.append(floor)
@@ -324,6 +347,8 @@ def build_plausibility_bounds(
                 "upper": ceiling,
                 "unit": unit
             }
+            if bounds_unclear_between:
+                bounds_by_feature[col]["unit_unclear_between"] = bounds_unclear_between
         else:
             lower_bounds.append(None)
             upper_bounds.append(None)

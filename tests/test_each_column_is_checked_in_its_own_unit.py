@@ -23,7 +23,8 @@ import pandas as pd
 import pytest
 import streamlit as st
 
-from ml.clinical_units import CLINICAL_VARIABLES, infer_unit, unit_is_clear
+from ml.clinical_units import (CLINICAL_VARIABLES, candidate_units, infer_unit,
+                               unit_is_clear)
 from ml.hard_limits import read_hard_limits, readings_table
 from ml.physiology_reference import (DEFAULT_NHANES_REFERENCE,
                                      get_impossibility_band)
@@ -137,7 +138,7 @@ def test_an_impossible_value_in_an_alternative_unit_is_still_flagged():
     assert list(glucose.flagged["Limit broken"]) == ["below 0.5556", "above 80.89"]
 
 
-# ── a unit that cannot be told apart flags nothing ─────────────────────────
+# ── a unit that cannot be told apart: only what is impossible in every unit ─
 
 def test_hba1c_in_mmol_per_mol_is_unit_unclear_and_flags_no_row():
     """IFCC HbA1c (mmol/mol) is not a unit the app knows; read as %, every
@@ -153,11 +154,57 @@ def test_hba1c_in_mmol_per_mol_is_unit_unclear_and_flags_no_row():
     assert row["Outside limits"] == "not checked"
 
 
-def test_a_column_that_fits_two_units_flags_no_row():
-    """70-130 is a plausible adult weight in kg and in lb."""
-    df = pd.DataFrame({"weight": np.r_[np.linspace(70, 130, 99), [900.0]]})
+def _two_unit_weight() -> pd.DataFrame:
+    """70-130 is a plausible adult weight in kg and in lb. 900 is impossible
+    in kg (above 635) but a possible 408 kg in lb; 0 and 9999 are impossible
+    in both."""
+    return pd.DataFrame({"weight": np.r_[np.linspace(70, 130, 97), [0.0, 900.0, 9999.0]]})
+
+
+def test_the_inference_names_the_units_a_column_could_be_in():
+    info = infer_unit("weight", _two_unit_weight()["weight"])
+    assert info["confidence"] == "low"
+    assert [u for u, _ in candidate_units(info)] == ["kg", "lb"]
+    assert dict(candidate_units(info))["lb"] == pytest.approx(0.453592)
+    rng = np.random.default_rng(3)
+    assert candidate_units(infer_unit("hba1c", pd.Series(rng.uniform(30, 90, 50)))) == []
+
+
+def test_a_column_that_fits_two_units_flags_only_values_impossible_in_both():
+    df = _two_unit_weight()
     (reading,) = read_hard_limits(df)
-    assert reading.unit_unclear and reading.n_outside == 0
+    assert reading.unit_unclear and reading.checked
+    assert reading.candidates == ["kg", "lb"]
+    w = REF["variables"]["weight"]
+    lo, hi, units = reading.column_limits
+    assert units == "kg or lb"
+    assert lo == pytest.approx(w["floor"])                       # kg's floor is the lower
+    assert hi == pytest.approx(w["ceiling"] / 0.453592)          # lb's ceiling, ~1,400
+    assert list(reading.flagged["Row"]) == [97, 99], "900 is possible as lb"
+    assert list(reading.flagged["Limit broken"]) == ["below 2.13", "above 1400"]
+    row = readings_table([reading]).iloc[0]
+    assert row["Unit (inferred)"] == "unclear (kg or lb)"
+    assert row["Outside limits"] == "2 of 100"
+    assert reading.limits_text() == "2.13–1400 in kg or lb (2.13–635 kg)"
+
+
+def test_the_card_says_only_impossible_values_are_flagged():
+    from ml.hard_limits import unclear_note
+    (reading,) = read_hard_limits(_two_unit_weight())
+    note = unclear_note(reading)
+    assert "Unit unclear (kg or lb): only values impossible in either unit are flagged." in note
+    assert "cannot be told apart" in note
+    assert "not checked" not in note
+
+
+def test_an_unclear_column_is_never_flagged_past_half():
+    """Each candidate holds at least half the values in its plausible range,
+    which lies inside the hard limits."""
+    rng = np.random.default_rng(9)
+    mixed = np.r_[rng.uniform(80, 200, 60), rng.uniform(4, 9, 40)]   # mg/dL with mmol/L entries
+    (reading,) = read_hard_limits(pd.DataFrame({"glucose": mixed}))
+    assert reading.unit_unclear and reading.candidates == ["mg/dL"]
+    assert 0 < reading.n_outside <= len(mixed) / 2
 
 
 @pytest.mark.parametrize("key", sorted(CLINICAL_VARIABLES))
@@ -217,6 +264,27 @@ def test_the_filter_removes_the_rows_the_card_flags_and_no_other():
     flagged = {row for r in read_hard_limits(df) for row in r.flagged.get("Row", [])}
     assert flagged == {0}
     assert set(df.index) - set(kept.index) == flagged
+
+
+def test_the_filter_gates_an_unclear_column_on_the_same_limits_as_the_card():
+    df = _two_unit_weight()
+    df["hba1c"] = np.random.default_rng(3).uniform(30, 90, len(df))   # no candidate
+    cols = list(df.columns)
+    config = build_unit_harmonization_config(df, cols)
+    assert config["unit_clear"] == {"weight": False, "hba1c": False}
+    bounds = build_plausibility_bounds(cols, config["conversion_factors"],
+                                       unit_clear=config["unit_clear"],
+                                       unit_candidates=config["unit_candidates"])
+    (card_w, card_h) = read_hard_limits(df)
+    f = config["conversion_factors"][0]
+    gate = bounds["bounds_by_feature"]["weight"]
+    lo, hi, _ = card_w.column_limits
+    assert (gate["lower"], gate["upper"]) == (pytest.approx(lo * f), pytest.approx(hi * f))
+    assert gate["unit_unclear_between"] == ["kg", "lb"]
+    assert bounds["bounds_by_feature"]["hba1c"] is None and not card_h.checked
+    assert bounds["unclear_units"] == ["hba1c"]
+    kept = apply_plausibility_filter(df, cols, bounds, config["conversion_factors"])
+    assert set(df.index) - set(kept.index) == set(card_w.flagged["Row"]) == {97, 99}
 
 
 # ── the card puts what to check before the citations ──────────────────────
