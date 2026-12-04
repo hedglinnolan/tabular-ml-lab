@@ -17,7 +17,11 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score, a
 
 from ml.eval import calculate_regression_metrics, calculate_classification_metrics
 from ml.clinical_units import infer_unit
-from ml.physiology_reference import load_reference_bundle, match_variable_key, get_improbability_band
+from ml.physiology_reference import (
+    load_reference_bundle, match_variable_key, get_improbability_band,
+    PLAUSIBILITY_PRESET_KEY, plausibility_band_exceeded, plausibility_flag_share,
+    plausibility_preset_label, plausibility_preset_name,
+)
 from ml.outliers import detect_outliers
 # The compute-cap axis. `ml.regime` holds the thresholds AND the sentence that
 # discloses each one, so the engine, the page and the tests quote the same
@@ -48,10 +52,17 @@ def plausibility_check(
 ) -> Dict[str, Any]:
     """
     Check physiologic plausibility for common clinical columns with unit inference.
-    
+
+    A column is warned about when more than the chosen preset's share of its
+    values falls outside the improbability band; the preset is read from
+    `session_state[PLAUSIBILITY_PRESET_KEY]` (default Standard).
+
     Returns:
-        Dict with 'findings', 'warnings', 'figures'
+        Dict with 'findings', 'warnings', 'figures', 'insights', and
+        'log_details' (the preset, for the decision log)
     """
+    preset = plausibility_preset_name(session_state.get(PLAUSIBILITY_PRESET_KEY))
+    flag_share = plausibility_flag_share(preset)
     findings = []
     warnings = []
     figures = []
@@ -134,7 +145,7 @@ def plausibility_check(
                         'Out of Range %': f"{out_rate:.1%}" if total_out > 0 else "0%"
                     })
 
-                    if out_rate > 0.05:
+                    if plausibility_band_exceeded(out_rate, preset):
                         warnings.append(
                             f"{col}: {out_rate:.1%} values outside the NHANES improbability band "
                             f"({improbable_low}-{improbable_high} {improbable_unit}) after conversion from {inferred_unit_info['inferred_unit']}"
@@ -175,6 +186,10 @@ def plausibility_check(
                         })
     
     findings.append(f"Checked {len(checked_cols)} columns with medical/nutritional patterns")
+    findings.append(
+        f"Flag setting: {preset} — a column is flagged when more than "
+        f"{flag_share:.0%} of its values fall outside the improbability band"
+    )
     
     if len(unit_inferences) > 0:
         unit_df = pd.DataFrame(unit_inferences)
@@ -239,6 +254,10 @@ def plausibility_check(
                 f"inconsistency or measurement error rather than true physiological "
                 f"extremes"
             )
+        manuscript += (
+            f"; a column was flagged for review when more than {flag_share:.0%} "
+            f"of its values fell outside the band ({preset} setting)"
+        )
         insights.append(Insight(
             id="eda_plausibility_out_of_range",
             source_page="02_EDA",
@@ -275,6 +294,8 @@ def plausibility_check(
                 "out_of_range_columns": list(out_of_range),
                 "n_empirical_flags": num_flags,
                 "unit_overrides_applied": sorted(unit_overrides.keys()),
+                "plausibility_preset": preset,
+                "plausibility_flag_share": flag_share,
             },
         ))
     
@@ -283,6 +304,9 @@ def plausibility_check(
         'warnings': warnings,
         'figures': figures,
         'insights': insights,
+        # Read by pages/02_EDA.py into the decision log, so the report's
+        # decision appendix states which setting produced these flags.
+        'log_details': {"plausibility_preset": plausibility_preset_label(preset)},
     }
 
 

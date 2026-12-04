@@ -150,6 +150,10 @@ _PLAIN_KEYS: Tuple[str, ...] = (
     # final evaluation" about data whose first one had already been opened —
     # the same disclosure `exploratory_used` above is persisted to protect.
     "test_lockbox_retired",
+    # The EDA plausibility flag setting (`ml.physiology_reference`). A restore
+    # without it would rerun the check at the default and change which columns
+    # the saved session's report says were flagged.
+    "plausibility_preset",
 )
 
 # Deferred widget keys -- stored separately because Streamlit requires setting

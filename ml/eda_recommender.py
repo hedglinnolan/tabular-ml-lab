@@ -8,7 +8,10 @@ import numpy as np
 from typing import Dict, List, Optional, Literal
 from dataclasses import dataclass, field
 from ml.clinical_units import infer_unit
-from ml.physiology_reference import load_reference_bundle, match_variable_key, get_improbability_band
+from ml.physiology_reference import (
+    load_reference_bundle, match_variable_key, get_improbability_band,
+    plausibility_band_exceeded, plausibility_flag_share,
+)
 from ml.outliers import detect_outliers
 from scipy import stats
 from sklearn.feature_selection import mutual_info_regression, mutual_info_classif
@@ -323,6 +326,7 @@ def compute_dataset_signals(
     sample_size: int = 5000,
     outlier_method: str = "iqr",
     feature_cols: Optional[List[str]] = None,
+    plausibility_preset: Optional[str] = None,
 ) -> DatasetSignals:
     """
     Compute dataset signals for EDA recommendations.
@@ -334,10 +338,14 @@ def compute_dataset_signals(
         cohort_type_final: Final cohort type (cross_sectional/longitudinal)
         entity_id_final: Final entity ID column name
         sample_size: Sample size for expensive computations
+        plausibility_preset: name in `ml.physiology_reference.PLAUSIBILITY_PRESETS`;
+            None is the default (Standard). Sets the out-of-band share above
+            which a column gets a plausibility flag.
         
     Returns:
         DatasetSignals object
     """
+    plausibility_flag_share(plausibility_preset)  # an unknown name fails here, not mid-scan
     signals = DatasetSignals(
         n_rows=len(df),
         n_cols=len(df.columns),
@@ -582,7 +590,10 @@ def compute_dataset_signals(
             improbable_low, improbable_high, improbable_unit = improbability
             converted = col_data * inferred_unit_info['conversion_factor']
             out_rate = ((converted < improbable_low) | (converted > improbable_high)).sum() / len(converted)
-            if out_rate > 0.05:
+            # The share is the chosen preset's (`PLAUSIBILITY_PRESETS`), not
+            # a literal: this used to be `out_rate > 0.05`, typed here and
+            # in two other modules.
+            if plausibility_band_exceeded(out_rate, plausibility_preset):
                 # `MISC-018`: p01–p99 is an improbability band, not a reference
                 # interval, and the caption on page 02 disavows the second name
                 # two lines above where this warning prints.

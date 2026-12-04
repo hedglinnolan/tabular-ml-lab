@@ -831,10 +831,12 @@ def ensure_dataset_profile(quiet: bool = True) -> Optional[Any]:
 
     try:
         from ml.dataset_profile import compute_dataset_profile
+        from ml.physiology_reference import PLAUSIBILITY_PRESET_KEY
         profile = compute_dataset_profile(
             train_df, target_col or feature_cols[0], feature_cols,
             task_type or "regression",
             st.session_state.get("eda_outlier_method", "iqr"),
+            plausibility_preset=st.session_state.get(PLAUSIBILITY_PRESET_KEY),
         )
     except Exception:
         # A profile that cannot be computed leaves the previous answer alone;

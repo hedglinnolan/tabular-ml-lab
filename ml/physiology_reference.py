@@ -87,6 +87,88 @@ DEFAULT_NHANES_REFERENCE: Dict[str, Any] = {
 }
 
 
+# ── When a column's share outside the improbability band gets it flagged ──────
+#
+# The improbability band is the reference's `p01`/`p99` pair: its middle 98%,
+# so about 2% of values from the reference population fall outside it by
+# design. A column is flagged when MORE than the chosen share of its values
+# falls outside. A clinical cohort can exceed 2% legitimately (a diabetes
+# clinic's glucose), which is why the share is a setting and not a constant
+# buried in three modules. The impossibility band
+# (`floor`/`ceiling`) does not move with it.
+#
+# These three presets are the only values the app offers. To use another
+# value, edit this dict — it is the one place the share is held; every check
+# and every sentence that states it reads it from here.
+PLAUSIBILITY_PRESETS: Dict[str, float] = {
+    "Sensitive": 0.03,
+    "Standard": 0.05,
+    "Lenient": 0.10,
+}
+DEFAULT_PLAUSIBILITY_PRESET = "Standard"
+# Session-state key holding the chosen preset. Never bound to a widget, so it
+# survives page switches; pages/02_EDA.py claims it into its control.
+PLAUSIBILITY_PRESET_KEY = "plausibility_preset"
+
+# The percentiles the band is built from, so the "98%" and "2%" printed beside
+# the control are computed rather than retyped.
+IMPROBABILITY_BAND_PERCENTILES: Tuple[int, int] = (1, 99)
+
+
+def plausibility_flag_share(preset: Optional[str] = None) -> float:
+    """The out-of-band share above which a column is flagged.
+
+    `None` means the default preset. An unknown name raises instead of falling
+    back, because a silently substituted cutoff is a different analysis.
+    """
+    name = DEFAULT_PLAUSIBILITY_PRESET if preset is None else preset
+    if name not in PLAUSIBILITY_PRESETS:
+        raise ValueError(
+            f"Unknown plausibility preset {preset!r}; "
+            f"expected one of {', '.join(PLAUSIBILITY_PRESETS)}.")
+    return float(PLAUSIBILITY_PRESETS[name])
+
+
+def plausibility_preset_name(preset: Optional[str] = None) -> str:
+    """The preset's name, with `None` read as the default (validated)."""
+    name = DEFAULT_PLAUSIBILITY_PRESET if preset is None else preset
+    plausibility_flag_share(name)
+    return name
+
+
+def plausibility_band_exceeded(out_rate: float, preset: Optional[str] = None) -> bool:
+    """True when `out_rate` is strictly above the preset's share."""
+    return float(out_rate) > plausibility_flag_share(preset)
+
+
+def plausibility_preset_label(preset: Optional[str] = None) -> str:
+    """`Sensitive (flag a column above 3%)` — the option label and the log entry."""
+    name = plausibility_preset_name(preset)
+    return f"{name} (flag a column above {plausibility_flag_share(name):.0%})"
+
+
+def _ordinal(n: int) -> str:
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def plausibility_preset_help() -> str:
+    """Hover text for the preset control. Every number is read from a constant."""
+    low, high = IMPROBABILITY_BAND_PERCENTILES
+    middle = (high - low) / 100.0
+    outside = 1.0 - middle
+    settings = "; ".join(plausibility_preset_label(n) for n in PLAUSIBILITY_PRESETS)
+    return (
+        f"A column is flagged when more than the chosen share of its values falls "
+        f"outside the NHANES improbability band. The band is the reference's "
+        f"{_ordinal(low)} to {_ordinal(high)} percentile (its middle {middle:.0%}), so about "
+        f"{outside:.0%} of values from the reference population fall outside it "
+        f"by design. Clinical cohorts can exceed that legitimately. Settings: "
+        f"{settings}. The hard physiological limits on impossible values do not "
+        f"change with this setting."
+    )
+
+
 def _build_clinical_guidelines() -> Dict[str, Any]:
     guidelines: Dict[str, Any] = {}
     for var_name, var_config in CLINICAL_VARIABLES.items():
