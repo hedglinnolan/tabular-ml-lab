@@ -602,7 +602,7 @@ def perform_cross_validation(
     return {
         'scores': scores,
         'mean': float(np.mean(scores)),
-        'std': float(np.std(scores)),
+        'std': float(np.std(scores, ddof=1)),
         # The fold count CONFIGURED, which is not the count that scored. Ask
         # `fold_failures` for the outcome — the same checkbox-versus-what-ran
         # distinction `AUDIT-026` drew for `use_cv`, one level down.
@@ -649,7 +649,7 @@ def analyze_residuals(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, Any]:
     return {
         'residuals': residuals,
         'mean_residual': float(np.mean(residuals)),
-        'std_residual': float(np.std(residuals)),
+        'std_residual': float(np.std(residuals, ddof=1)) if len(residuals) > 1 else float('nan'),
         'min_residual': float(np.min(residuals)),
         'max_residual': float(np.max(residuals)),
         'median_residual': float(np.median(residuals))
@@ -680,7 +680,7 @@ def analyze_residuals_extended(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[s
     return {
         'residuals': residuals,
         'mean_residual': float(np.mean(r)),
-        'std_residual': float(np.std(r)),
+        'std_residual': float(np.std(r, ddof=1)),
         'min_residual': float(np.min(r)),
         'max_residual': float(np.max(r)),
         'median_residual': float(np.median(r)),

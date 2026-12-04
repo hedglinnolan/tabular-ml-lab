@@ -120,7 +120,8 @@ def test_the_clean_path_numbers_are_bit_for_bit_what_they_were():
                                 scoring='neg_mean_squared_error')
     assert res['scores'].tolist() == expected.tolist()
     assert res['mean'] == float(np.mean(expected))
-    assert res['std'] == float(np.std(expected))
+    # The spread is the sample SD of the folds, as R's sd() is.
+    assert res['std'] == float(np.std(expected, ddof=1))
 
 
 # ── a partial failure is recorded, and stays an absence ──────────────────

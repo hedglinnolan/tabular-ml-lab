@@ -379,7 +379,7 @@ def sweep_k(
 
         null_scores = [s for s in null_scores if np.isfinite(s)]
         null_mean = float(np.mean(null_scores)) if null_scores else float("nan")
-        null_sd = float(np.std(null_scores)) if len(null_scores) > 1 else 0.0
+        null_sd = float(np.std(null_scores, ddof=1)) if len(null_scores) > 1 else 0.0
         # Empirical p: how often noise beat the real data at this k.
         if null_scores and np.isfinite(observed):
             p_value = (1 + sum(1 for s in null_scores if s >= observed)) / (1 + len(null_scores))
@@ -617,7 +617,7 @@ def cluster_profile(
 
     aligned = _df.iloc[_row_pos][cols].astype(float)
     means = aligned.mean()
-    stds = aligned.std(ddof=0).replace(0, np.nan)
+    stds = aligned.std(ddof=1).replace(0, np.nan)
     z = (aligned - means) / stds
 
     z = z.assign(_cluster=labels)

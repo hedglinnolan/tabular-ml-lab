@@ -943,7 +943,7 @@ elif test_type == "Normality test (one numeric variable)":
                 'p': p,
                 'test_name': test_name,
                 'mean': float(np.mean(data)),
-                'std': float(np.std(data)),
+                'std': float(np.std(data, ddof=1)),
                 'n': len(data)
             }
             log_methodology(step='Statistical Validation', action=test_name, details={

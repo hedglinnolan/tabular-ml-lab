@@ -435,7 +435,7 @@ def missingness_target_association(
             return empty
         _, norm_p, _ = normality_check(target_vals)
         parametric = not (np.isfinite(norm_p) and norm_p < 0.05)
-        target_sd = float(np.std(target_vals)) if len(target_vals) > 1 else 0.0
+        target_sd = float(np.std(target_vals, ddof=1)) if len(target_vals) > 1 else 0.0
         for col in ranked:
             missing_mask = df[col].isnull()
             t_missing = pd.to_numeric(df.loc[missing_mask, target], errors='coerce').dropna().to_numpy(dtype=float)
