@@ -625,7 +625,8 @@ def test_generate_latex_report_uses_analysis_population_and_human_model_labels()
         n_test=100,
     )
 
-    assert "A total of 950 participants were included in the analysis." in latex
+    assert ("The analysis included 950 observations in the analysis cohort: "
+            "700 training, 150 validation and 100 test.") in latex
     assert "Histogram Gradient Boosting (Regression)" in latex
     assert "Neural Network (MLP)" in latex
     assert "HISTGB_REG" not in latex

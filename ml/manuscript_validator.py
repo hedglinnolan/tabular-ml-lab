@@ -155,6 +155,9 @@ def _extract_analysis_n(text: str) -> Optional[int]:
         r"Of\s+[\d,]+\s+observations,\s+([\d,]+)\s+remained for analysis",
         r"A total of\s+([\d,]+)\s+observations were available for analysis",
         r"dataset of\s+([\d,]+)\s+observations",
+        # `ml.sample_size_claim.cohort_partition_phrase`, which every
+        # sample-size sentence now goes through.
+        r"([\d,]+)\s+observations(?:\s+with a recorded outcome)?\s+in the analysis cohort",
     ]
     for pattern in patterns:
         match = re.search(pattern, text or "", re.IGNORECASE)

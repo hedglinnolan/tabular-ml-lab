@@ -231,6 +231,61 @@ def _profile_scope_fields() -> Dict[str, Any]:
     return {'row_scope': rows, 'row_scope_n': n, 'row_scope_note': note}
 
 
+def _sufficiency_narrative_with_cohort(profile: Any,
+                                       population_counts: Optional[Dict[str, Any]]) -> str:
+    """The profile's sufficiency verdict, with the cohort its n is part of.
+
+    The verdict's "n=" counts the rows the profile saw (with a lockbox set,
+    the unsealed rows), which is not the study's sample size. Every stated
+    sample size reports the analysis cohort and its partition (owner
+    decision, Dec 2026), so the verdict is followed by both.
+    """
+    from ml.sample_size_claim import split_cohort_phrase
+    text = str(getattr(profile, "sufficiency_narrative", "") or "")
+    pc = population_counts or {}
+    cohort = split_cohort_phrase(pc.get('train_n'), pc.get('val_n'),
+                                 pc.get('test_n'), pc.get('analysis_total'))
+    scope = _profile_scope_fields().get('row_scope_note', '')
+    if cohort:
+        text += (f" The n in this check counts the rows it was run on "
+                 f"({scope}). The study's sample size is {cohort}.")
+    return text
+
+
+def _export_sample_size_claim(population_counts: Optional[Dict[str, Any]],
+                              profile_obj: Any = None) -> Optional[Dict[str, Any]]:
+    """The sample-size sentence both exports print, and whether it is a strength.
+
+    `AUDIT-022`: the count is a Strength only when the data-sufficiency check
+    rated it favorably, and it is stated either way. Computed once, here, and
+    carried in the manuscript context, so the markdown report and the LaTeX
+    manuscript cannot disagree about the same session.
+    """
+    from utils.workflow_provenance import get_provenance as _gp
+    from ml.candidate_predictors import candidate_count as _cand_count
+    from ml.sample_size_claim import sample_size_claim as _size_claim
+    try:
+        _prov = _gp()
+    except Exception:
+        _prov = None
+    _up = getattr(_prov, "upload", None)
+    pc = population_counts or {}
+    analysis_total = pc.get('analysis_total') or (len(df) if df is not None else 0)
+    profile_obj = profile_obj if profile_obj is not None else profile
+    claim = _size_claim(
+        analysis_total,
+        sufficiency=getattr(getattr(profile_obj, "data_sufficiency", None), "value", None),
+        n_candidate_predictors=_cand_count(
+            (data_config.feature_cols if data_config else None) or [], _prov).screened,
+        cohort_column=getattr(_up, "cohort_column", "") or "",
+        cohort_value=getattr(_up, "cohort_value", "") or "",
+        verdict_scope_note=_profile_scope_fields().get("row_scope_note", "") or "",
+        train_n=pc.get('train_n'), val_n=pc.get('val_n'), test_n=pc.get('test_n'))
+    if claim is None:
+        return None
+    return {'text': claim.text, 'is_strength': claim.is_strength, 'basis': claim.basis}
+
+
 def generate_metadata() -> Dict[str, Any]:
     """Generate comprehensive metadata for export."""
     git_info = get_git_info()
@@ -597,6 +652,12 @@ def _build_manuscript_context(
         # so toggling the mode off cannot launder exploratory results.
         'exploratory_mode': bool(st.session_state.get('exploratory_mode', False)
                                  or st.session_state.get('exploratory_used', False)),
+        # One sample-size sentence for both exports, with its AUDIT-022 gate:
+        # the markdown report and the LaTeX Strengths read this, not their own.
+        'sample_size_claim': _export_sample_size_claim({
+            'analysis_total': train_n + val_n + test_n,
+            'train_n': train_n, 'val_n': val_n, 'test_n': test_n,
+        }),
     }
 
 
@@ -1497,6 +1558,15 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
             f"{_run.get('n_total', len(df)):,} in the whole study) |")
     else:
         report_lines.append(f"| Rows | {len(df):,} |")
+    # The rows are the data; the sample size is the analysis cohort and its
+    # partition (owner decision, Dec 2026).
+    from ml.sample_size_claim import split_cohort_phrase as _split_cohort_phrase
+    _pop_summary = (manuscript_context or {}).get('population_counts', {}) or {}
+    _cohort_summary = _split_cohort_phrase(
+        _pop_summary.get('train_n'), _pop_summary.get('val_n'),
+        _pop_summary.get('test_n'), _pop_summary.get('analysis_total'))
+    if _cohort_summary:
+        report_lines.append(f"| Analysis cohort | {_cohort_summary} |")
     # Labeled the same way the Rows line above it is, and for the same
     # reason: inside a cohort the number of predictors the models were fitted
     # on is not the number selected, because the ones that go constant in this
@@ -1530,7 +1600,8 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     if profile and profile.sufficiency_narrative:
         report_lines.append("### Data Sufficiency Analysis")
         report_lines.append("")
-        report_lines.append(f"> {profile.sufficiency_narrative}")
+        report_lines.append("> " + _sufficiency_narrative_with_cohort(
+            profile, (manuscript_context or {}).get("population_counts")))
         report_lines.append("")
     
     # Task and cohort detection
@@ -2034,7 +2105,8 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     if profile and hasattr(profile, 'sufficiency_narrative') and profile.sufficiency_narrative:
         report_lines.append("## Data Assessment")
         report_lines.append("")
-        report_lines.append(f"> {profile.sufficiency_narrative}")
+        report_lines.append("> " + _sufficiency_narrative_with_cohort(
+            profile, (manuscript_context or {}).get("population_counts")))
         report_lines.append("")
         # Warnings from ledger
         _report_warnings = _report_ledger.get_unresolved(severity="warning")
@@ -2120,23 +2192,18 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     # reported either way, so the shelf is not shortened: a study that fails the
     # sufficiency check still has its N in the document, just not under
     # "Strengths".
-    from utils.workflow_provenance import get_provenance as _gp
-    try:
-        _prov10 = _gp()
-    except Exception:
-        _prov10 = None
-    _up = getattr(_prov10, "upload", None)
-    from ml.candidate_predictors import candidate_count as _cand_count10
-    from ml.sample_size_claim import sample_size_claim as _size_claim
-    _scope10 = _profile_scope_fields()
-    _claim = _size_claim(
-        analysis_total,
-        sufficiency=getattr(getattr(profile, "data_sufficiency", None), "value", None),
-        n_candidate_predictors=_cand_count10(
-            (data_config.feature_cols if data_config else None) or [], _prov10).screened,
-        cohort_column=getattr(_up, "cohort_column", "") or "",
-        cohort_value=getattr(_up, "cohort_value", "") or "",
-        verdict_scope_note=_scope10.get("row_scope_note", "") or "")
+    #
+    # The claim is computed once by `_export_sample_size_claim` and carried in
+    # the manuscript context, so the LaTeX Strengths applies the same gate to
+    # the same sentence. The cohort is stated with its partition (owner
+    # decision, Dec 2026).
+    from types import SimpleNamespace as _NS
+    _claim_d = manuscript_context.get('sample_size_claim')
+    if 'sample_size_claim' not in manuscript_context:
+        _claim_d = _export_sample_size_claim(
+            dict(manuscript_context.get('population_counts', {}) or {},
+                 analysis_total=analysis_total), profile)
+    _claim = _NS(**_claim_d) if _claim_d else None
     if _claim is not None and _claim.is_strength:
         strength_items.append(_claim.text)
     if export_ctx.get('bootstrap_results'):

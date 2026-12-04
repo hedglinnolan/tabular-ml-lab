@@ -824,9 +824,17 @@ class NarrativeEngine:
         target = self.ctx.get("target_name", "")
 
         if task_type and n_total:
+            # The cohort with its partition (owner decision, Dec 2026). The
+            # split is quoted only when its three counts add up to this N.
+            from ml.sample_size_claim import cohort_partition_phrase
+            _split_n = self.prov.split
+            _cohort_phrase = cohort_partition_phrase(
+                n_total,
+                test_n=getattr(_split_n, "test_n", None),
+                train_n=getattr(_split_n, "train_n", None),
+                val_n=getattr(_split_n, "val_n", None))
             parts.append(
-                f"A {task_type} analysis was performed on a dataset of "
-                f"{n_total:,} observations."
+                f"A {task_type} analysis was performed on {_cohort_phrase}."
             )
             # Immediately, not in a footnote: without it this N reads as the
             # study population when it is one group's.

@@ -163,14 +163,16 @@ class TestEveryExportSurfaceStatesIt:
         # two are never read apart.
         import inspect, ml.narrative_engine as ne
         src = inspect.getsource(ne)
-        i = src.index("A {task_type} analysis was performed on a dataset of")
+        i = src.index("A {task_type} analysis was performed on {_cohort_phrase}")
         assert "cohort_restriction_sentence" in src[i:i + 900]
 
     def test_strengths_no_longer_offer_a_restricted_n_bare(self):
         import inspect
         import ml.latex_report as lr
         src = inspect.getsource(lr)
-        i = src.index('Sample size of')
+        # The sentence is `ml.sample_size_claim`'s now, gated as the markdown
+        # report gates it; the restriction rides in with `cohort_column`.
+        i = src.index('_size_claim(')
         window = src[max(0, i - 700):i + 400]
         assert "cohort_column" in window, (
             "a restricted sample must not be listed as a plain strength")

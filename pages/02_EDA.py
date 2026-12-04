@@ -72,7 +72,7 @@ render_step_indicator(2, "Exploratory Data Analysis")
 st.title("📈 Explore Your Data")
 render_breadcrumb("02_EDA")
 from utils.test_lockbox import render_lockbox_status
-render_lockbox_status("Descriptive views below cover every row you are working with; automated selection and modeling decisions use training rows only.")
+render_lockbox_status("Every view on this page uses the training rows only: the held-out test rows are left out of every table, chart and check below.")
 render_page_navigation("02_EDA")
 
 # ============================================================================
@@ -114,6 +114,38 @@ if st.session_state.get("feature_engineering_applied"):
         "EDA now analyzes the engineered data. To revert: re-upload on Upload & Audit."
     )
 
+# ── Sealed rows: no view on this page reads them ─────────
+# `utils/test_lockbox.py`'s contract: "Every target-aware step upstream of
+# Train & Compare — feature-engineering fits, feature selection,
+# target-association views — operates on training rows only, via
+# train_row_mask()." This page used to mask only the dataset profile and the
+# quick baselines; its descriptive views (Features vs Target, correlations,
+# distributions, clustering, every EDA action) read every row, so a reader of
+# the held-out rows' outcome relationships could shape the analysis.
+#
+# `df` is rebound to the training rows HERE, before anything reads it, so
+# every view below is scoped by construction rather than call by call.
+# `_all_df` is kept only for the counts the page states about the whole table.
+#
+# Nothing on this page edits data: repairs, unit handling and cleaning live on
+# Upload & Audit, Preprocess and Train & Compare, which read `get_data()`
+# themselves and still apply to every row.
+from utils.test_lockbox import train_row_mask
+
+_all_df = df
+# train_row_mask already returns all-True in exploratory mode and with no
+# lockbox, so the scoping claim below follows from the mask rather than from a
+# second reading of the same state.
+_train_mask = train_row_mask(_all_df.index)
+_train_df = _all_df.loc[_train_mask]
+# A lockbox that sealed everything would leave nothing to show; fall back
+# rather than crash, and do not claim a scoping that did not happen.
+if _train_df.empty:
+    _train_df = _all_df
+    _train_mask = pd.Series(True, index=_all_df.index)
+_lockbox_scoped = bool((~_train_mask).any())
+df = _train_df
+
 target_col = data_config.target_col if data_config else None
 feature_cols = (
     data_config.feature_cols
@@ -152,53 +184,52 @@ _TYPE_COUNT_RULE = (
 # exist: 809:1 (21,849/27) inside a draft whose own first sentence said 6,297
 # observations (`DRIVE-066`). Every sentence below that quotes this number also
 # names its denominator.
+#
+# `_analysis_n` counts the rows this page reads, which with a lockbox set are
+# the unsealed rows — training AND validation, because validation rows are
+# divided off only on Train & Compare. The ratios below are computed on them.
+# The sentences that carry a sample size state the whole analysis cohort and
+# its partition (owner decision, Dec 2026), via `cohort_partition_phrase`:
+# "6,297 observations in the analysis cohort: 4,408 training, 944 validation
+# and 945 test", or, before the split, training and validation combined.
+from ml.sample_size_claim import cohort_partition_phrase
+
 _analysis_n = (int(df[target_col].notna().sum()) if _has_target else int(len(df)))
 _analysis_n_is_subset = _analysis_n < len(df)
-_ANALYSIS_POP_PHRASE = (
-    f"{_analysis_n:,} rows with a value for `{target_col}`"
-    if _analysis_n_is_subset else f"{_analysis_n:,} rows"
+_cohort_mask = (_all_df[target_col].notna() if _has_target
+                else pd.Series(True, index=_all_df.index))
+_cohort_n = int(_cohort_mask.sum())
+_cohort_test_n = int((_cohort_mask & ~_train_mask).sum())
+try:
+    from utils.workflow_provenance import get_provenance as _get_prov
+    _split_rec = _get_prov().split
+    _split_counts = ((_split_rec.train_n, _split_rec.val_n, _split_rec.test_n)
+                     if _split_rec is not None else (None, None, None))
+except Exception:
+    _split_counts = (None, None, None)
+# A recorded split is quoted only if it agrees with the rows sealed here.
+if _lockbox_scoped and _split_counts[2] != _cohort_test_n:
+    _split_counts = (None, None, None)
+_ANALYSIS_POP_PROSE = cohort_partition_phrase(
+    _cohort_n,
+    test_n=_split_counts[2] if _split_counts[2] is not None else _cohort_test_n,
+    train_n=_split_counts[0], val_n=_split_counts[1],
+    with_outcome=_cohort_n < len(_all_df),
 )
-_ANALYSIS_POP_PROSE = (
-    f"{_analysis_n:,} observations with a recorded outcome"
-    if _analysis_n_is_subset else f"{_analysis_n:,} observations"
-)
+_ANALYSIS_POP_PHRASE = _ANALYSIS_POP_PROSE
+# What the ratios below are computed on.
+_RATIO_BASE = (f"{_analysis_n:,} training and validation observations"
+               if _lockbox_scoped else f"{_analysis_n:,} observations")
 
-# ── Sealed rows, quarantined from the paths that model ───────────────────
-# `utils/test_lockbox.py`'s contract: "Every target-aware step upstream of
-# Train & Compare — feature-engineering fits, feature selection,
-# target-association views — operates on training rows only, via
-# train_row_mask()." This page did not call it. The two paths where that costs
-# something real are quarantined here, the same way pages/04 does it:
-#
-#   - the dataset profile, because it drives the model coach's picks, and a
-#     profile computed on held-out people lets the test set choose the models;
-#   - quick_probe_baselines, which runs its own 80/20 split and FITS models —
-#     a modeling step wearing an EDA costume, reporting a score for rows it
-#     has already been shown.
-#
-# Descriptive views elsewhere on this page still cover every row, which is what
-# the lockbox status line above states. See CONTRACT-017 for the remainder.
-from utils.test_lockbox import train_row_mask
-
-# train_row_mask already returns all-True in exploratory mode and with no
-# lockbox, so the scoping claim below follows from the mask rather than from a
-# second reading of the same state.
-_train_mask = train_row_mask(df.index)
-_train_df = df.loc[_train_mask]
-# A lockbox that sealed everything would leave nothing to profile; fall back
-# rather than crash, and do not claim a scoping that did not happen.
-if _train_df.empty:
-    _train_df = df
-    _train_mask = pd.Series(True, index=df.index)
-_lockbox_scoped = bool((~_train_mask).any())
-
-# quick_probe_baselines is the one EDA action that fits models. Anything added
-# here gets the masked frame and says so on screen.
+# quick_probe_baselines is the one EDA action that fits models, and it was the
+# first one scoped to training rows. Every action now gets them (`df` is the
+# training frame), so both branches below return the same rows; the roster is
+# kept because the modeling action says so on screen.
 _TRAIN_ONLY_ACTIONS = {"quick_probe_baselines"}
 
 
 def _frame_for_action(run_action: str) -> pd.DataFrame:
-    """The rows an EDA action may see: training rows only if it models."""
+    """The rows an EDA action sees: the training rows, for every action."""
     return _train_df if run_action in _TRAIN_ONLY_ACTIONS else df
 
 
@@ -313,14 +344,15 @@ st.session_state["dataset_profile"] = profile
 st.session_state["dataset_profile_scope"] = {
     "rows": "training" if _lockbox_scoped else "all",
     "n_rows": int(_train_mask.sum()),
-    "n_rows_total": int(len(df)),
+    "n_rows_total": int(len(_all_df)),
     "reason": ("held-out test rows are excluded to prevent selection leakage"
                if _lockbox_scoped else "no rows are sealed in this analysis"),
 }
 if _lockbox_scoped:
     st.caption(
-        f"The dataset profile and quick baselines see n={int(_train_mask.sum())} "
-        f"training rows; {_TRAIN_SCOPE_CAPTION}"
+        f"Every view on this page, the dataset profile and the quick baselines "
+        f"included, sees the n={int(_train_mask.sum())} training rows of the "
+        f"{len(_all_df):,} rows you are working with; {_TRAIN_SCOPE_CAPTION}"
     )
 
 # Signals (cached)
@@ -395,12 +427,12 @@ def _auto_generate_insights():
         ledger.upsert(Insight(
             id="eda_sufficiency_insufficient",
             source_page="02_EDA", category="sufficiency", severity="blocker",
-            finding=f"Sample size may be insufficient ({_ANALYSIS_POP_PHRASE}, {_cands.screened} candidate predictors, {_suff_ratio_str} observations per candidate)",
+            finding=f"Sample size may be insufficient ({_ANALYSIS_POP_PHRASE}; {_cands.screened} candidate predictors, {_suff_ratio_str} observations per candidate in the {_RATIO_BASE})",
             implication="Complex models will likely overfit. Prefer simple baselines.",
             recommended_action="Reduce features or gather more data",
             manuscript_text=(
                 f"the sample size was small relative to the number of candidate "
-                f"predictors ({_ANALYSIS_POP_PROSE}, {_cand_text}), "
+                f"predictors ({_ANALYSIS_POP_PROSE}; {_cand_text}), "
                 f"which limits statistical power and increases overfitting risk"
             ),
             relevant_pages=["04_Feature_Selection", "06_Train_and_Compare", "10_Report_Export"],
@@ -410,12 +442,12 @@ def _auto_generate_insights():
         ledger.upsert(Insight(
             id="eda_sufficiency_borderline",
             source_page="02_EDA", category="sufficiency", severity="warning",
-            finding=f"Data sufficiency is {sufficiency} ({_ANALYSIS_POP_PHRASE}, {_cands.screened} candidate predictors)",
+            finding=f"Data sufficiency is {sufficiency} ({_ANALYSIS_POP_PHRASE}; {_cands.screened} candidate predictors)",
             implication="Prefer simpler models and tighter regularization.",
             recommended_action="Consider feature reduction before complex modeling",
             manuscript_text=(
                 f"the modest ratio of observations to candidate predictors "
-                f"({_ANALYSIS_POP_PROSE}, {_cand_text}) constrained the "
+                f"({_ANALYSIS_POP_PROSE}; {_cand_text}) constrained the "
                 f"model complexity that could be reliably supported"
             ),
             relevant_pages=["04_Feature_Selection", "06_Train_and_Compare"],
@@ -794,18 +826,19 @@ def _auto_generate_insights():
             # manuscript prose by capturing what is between them, so the
             # ratio and its population travel together into the draft.
             finding=(f"Large sample-to-feature ratio ({n_p_ratio:.0f}:1 — "
-                     f"{_ANALYSIS_POP_PROSE} over {regime.n_features} "
-                     f"predictors) — plenty of data relative to complexity"),
+                     f"{_RATIO_BASE} over {regime.n_features} "
+                     f"predictors; {_ANALYSIS_POP_PROSE}) — plenty of data relative to complexity"),
             implication="You can afford more complex models (deep trees, neural nets) without overfitting. Cross-validation will be reliable.",
             manuscript_text=(f"the sample size was large relative to the number of "
                              f"predictors ({n_p_ratio:.0f}:1 observations per "
-                             f"predictor, computed on the {_ANALYSIS_POP_PROSE}), "
+                             f"predictor, computed on the {_RATIO_BASE}; "
+                             f"{_ANALYSIS_POP_PROSE}), "
                              f"supporting stable model estimation"),
             recommended_action="Consider full model suite in Train & Compare",
             relevant_pages=["06_Train_and_Compare"],
             metadata={"n_p_ratio": float(n_p_ratio),
                       "n_analysis_rows": int(_analysis_n),
-                      "n_uploaded_rows": int(len(df))},
+                      "n_uploaded_rows": int(len(_all_df))},
             resolved=True, resolved_by="Positive signal — no action needed",
             resolved_on_page="02_EDA", auto_generated=True,
         ))
@@ -1337,13 +1370,12 @@ with _eda_tabs[2]:
                 # alone is a single-column scan, not a frame-wide one.
                 _corr_missing_cells += int(df[target_col].isna().sum())
                 _corr_missing_known += 1
-        # The profile describes the TRAINING rows (`_train_df`), so its counts
-        # are exact for this purpose only when no rows are sealed. Where they
-        # are, fall back to the frame-wide flag: over-triggering costs a
-        # slower-but-exact rank path and a disclosed caveat, under-triggering
-        # costs the pairwise-complete cliff — 110.7 s at p=2,000 — that the
-        # substitution exists to avoid. Wrong in the safe direction, on purpose.
-        _corr_counts_exact = _corr_missing_known == len(corr_cols) and not _lockbox_scoped
+        # The profile and this correlation view both read the training rows
+        # (`df` is `_train_df`), so the profile's missing counts are exact for
+        # this view whether or not rows are sealed. They used to differ — the
+        # view read every row — and the sealed case fell back to the
+        # frame-wide flag, the safe direction.
+        _corr_counts_exact = _corr_missing_known == len(corr_cols)
         if _corr_counts_exact:
             _corr_has_missing = _corr_missing_cells > 0
             _corr_missing_fraction = (
