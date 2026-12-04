@@ -854,7 +854,7 @@ class NarrativeEngine:
             parts.append(f"The outcome variable was {target}.")
             if task_type == "classification":
                 from ml.event_class import event_sentence
-                _event = event_sentence(target, self.manuscript_context.get("event_class"))
+                _event = event_sentence(target)
                 if _event:
                     parts.append(_event)
 
