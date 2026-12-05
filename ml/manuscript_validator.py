@@ -545,8 +545,16 @@ def validate_manuscript_bundle(
 
     original_count = feature_counts.get("original")
     selected_count = feature_counts.get("selected")
+    # Selection reduces the set it SCREENED, which is the candidate set when
+    # engineering added columns. Comparing against the original count alone
+    # failed a correct abstract whenever engineering added k columns and
+    # selection removed k (10 -> 11 -> 10): the set did shrink, from 11. A
+    # reduction is denied only when neither count is larger than the result.
+    candidate_count = feature_counts.get("candidate")
     reduction_language = bool(re.search(r"feature selection|retained .* predictors|reduced", abstract_section or "", re.IGNORECASE))
-    should_not_reduce = original_count is not None and selected_count is not None and original_count == selected_count
+    should_not_reduce = (original_count is not None and selected_count is not None
+                         and original_count == selected_count
+                         and (candidate_count is None or candidate_count == selected_count))
     checks.append(
         ManuscriptValidationCheck(
             name="Abstract feature-selection language matches actual reduction",
@@ -555,7 +563,8 @@ def validate_manuscript_bundle(
             detail=(
                 "No reduction language detected."
                 if not (should_not_reduce and reduction_language)
-                else f"Abstract still describes feature reduction even though original={original_count} and selected={selected_count}."
+                else (f"Abstract still describes feature reduction even though original={original_count}, "
+                      f"candidate={candidate_count} and selected={selected_count}.")
             ),
             # `MISC-029`. `should_not_reduce` needs BOTH counts; with either
             # absent it is False and the verdict is PASS whatever the abstract
