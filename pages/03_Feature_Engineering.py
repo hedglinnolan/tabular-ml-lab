@@ -863,12 +863,18 @@ as supplementary features alongside originals.
     )
     
     if dimred_method == "PCA":
-        n_components_pca = st.slider(
-            "Components",
-            2, min(20, len(numeric_features)),
-            min(10, len(numeric_features))
-        )
-        
+        if len(numeric_features) > 2:
+            n_components_pca = st.slider(
+                "Components",
+                2, min(20, len(numeric_features)),
+                min(10, len(numeric_features))
+            )
+        else:
+            # A slider needs a range, and two numeric features or fewer leave
+            # none: one component per feature is the only choice.
+            n_components_pca = len(numeric_features)
+            st.caption(f"Components: {n_components_pca} (one per numeric feature).")
+
         if st.button("🔬 Compute PCA", key="pca_btn"):
             with st.spinner("Computing PCA..."):
                 try:
