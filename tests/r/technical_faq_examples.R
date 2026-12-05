@@ -190,14 +190,20 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
 # Validity checks on the fit: overfitting gap, fold stability, influential rows, events per parameter, separation
 .faq_print('validity-fit-checks', local({
   x <- c(0, 1, 2, 3, 4, 8); y <- c(1, 2, 2, 4, 5, 4); D <- cooks.distance(lm(y ~ x))
-  c(gap = 0.92 - 0.78, gap_warns = 1, epp = 30 / 4, epp_warns = 1, cook_max = max(D), cook_cut = qf(0.5, 2, 4), rows_above_cut = sum(D > qf(0.5, 2, 4)))
+  sep <- function(x, y) c(max(x[y == 0]) <= min(x[y == 1]), max(x[y == 0]) < min(x[y == 1]))   # one predictor, events on the right
+  a <- sep(1:4, c(0, 0, 1, 1)); b <- sep(c(1, 2, 3, 3, 4, 5), c(0, 0, 0, 1, 1, 1))
+  c(gap = 0.92 - 0.78, gap_warns = 1, epp = 30 / 4, epp_warns = 1, cook_max = max(D), cook_cut = qf(0.5, 2, 4), rows_above_cut = sum(D > qf(0.5, 2, 4)),
+    `A separated` = a[1], `A complete` = a[2], `B separated` = b[1], `B complete` = b[2])
 }))
 
 # Calibration curve, Brier score, ECE and MCE
 .faq_print('calibration-curve-brier-ece', local({
-  y <- c(0, 1, 0, 0, 1, 1, 0, 1, 1, 1); p <- c(.12, .18, .33, .37, .55, .64, .66, .82, .86, .93)
-  b <- cut(p, seq(0, 1, 0.1), right = FALSE, include.lowest = TRUE); g <- abs(tapply(y, b, mean) - tapply(p, b, mean)); n <- table(b)
-  c(Brier = mean((p - y)^2), ECE = sum(n * g, na.rm = TRUE) / length(y), MCE = max(g, na.rm = TRUE), bins_used = sum(n > 0))
+  y <- c(0, 1, 0, 0, 1, 1, 0, 1, 1, 1); p <- c(.12, .18, .3, .37, .55, .64, .7, .82, .86, .93)
+  gaps <- function(b) { g <- abs(tapply(y, b, mean) - tapply(p, b, mean)); n <- table(b); list(g = g, n = n) }
+  a <- gaps(pmin(floor(10 * (p + 1e-9)), 9))                                  # the app's rule
+  k <- gaps(cut(p, seq(0, 1, 0.1), right = FALSE, include.lowest = TRUE))      # for contrast
+  c(Brier = mean((p - y)^2), ECE = sum(a$n * a$g) / 10, MCE = max(a$g), bins_used = length(a$n),
+    ECE_cut = sum(k$n * k$g, na.rm = TRUE) / 10)
 }))
 
 # Calibration slope and calibration-in-the-large
@@ -257,7 +263,7 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
 .faq_print('permutation-importance', local({
   x <- 1:6; s <- rbind(c(5, 1, 6, 3, 2, 4), c(3, 1, 2, 6, 5, 4), c(3, 1, 4, 5, 2, 6))
   d <- apply(s, 1, function(z) sum((x - z)^2)) / sum((x - mean(x))^2)
-  c(x1_repeat_1 = d[1], x1_repeat_2 = d[2], x1_repeat_3 = d[3], x1_importance = mean(d), x1_std = sqrt(mean((d - mean(d))^2)), x2_importance = 0)
+  c(x1_repeat_1 = d[1], x1_repeat_2 = d[2], x1_repeat_3 = d[3], x1_importance = mean(d), x1_sd = sd(d), x1_std_sklearn = sqrt(mean((d - mean(d))^2)), x2_importance = 0)
 }))
 
 # Partial dependence
@@ -278,6 +284,14 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
   miss <- c(1, -1, 2, -2, 0, 0, 3, -1, 1, -1, 1, 0.5, -0.5, 1); g <- rep(c("F", "M", "X"), c(6, 5, 3))
   rmse <- tapply(miss, g, function(e) sqrt(mean(e^2)))
   c(overall = sqrt(mean(miss^2)), F = rmse[["F"]], M = rmse[["M"]], `groups shown` = sum(table(g) >= 5))
+}))
+
+# GLM coefficients: each level of a categorical predictor against a reference level
+.faq_print('glm-coefficients', local({
+  smoke <- factor(rep(c("current", "former", "never"), c(3, 3, 4))); y <- c(130, 134, 138, 126, 128, 130, 118, 122, 120, 124)
+  b <- coef(lm(y ~ smoke))
+  c(intercept = b[[1]], former = b[["smokeformer"]], never = b[["smokenever"]],
+    `rank with every level kept` = qr(cbind(1, model.matrix(~ smoke - 1)))$rank)
 }))
 
 # Seed sensitivity: mean, SD, range and coefficient of variation across seeds

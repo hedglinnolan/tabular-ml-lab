@@ -144,6 +144,10 @@
    "spread_warns": 1.0
   },
   "validity-fit-checks": {
+   "A complete": 1.0,
+   "A separated": 1.0,
+   "B complete": 0.0,
+   "B separated": 1.0,
    "cook_cut": 0.8284271247461898,
    "cook_max": 6.514285714285725,
    "epp": 7.5,
@@ -153,10 +157,11 @@
    "rows_above_cut": 1.0
   },
   "calibration-curve-brier-ece": {
-   "Brier": 0.17572000000000002,
-   "ECE": 0.254,
-   "MCE": 0.44999999999999996,
-   "bins_used": 6.0
+   "Brier": 0.17927,
+   "ECE": 0.32699999999999996,
+   "ECE_cut": 0.255,
+   "MCE": 0.7,
+   "bins_used": 7.0
   },
   "calibration-slope-and-citl": {
    "citl": 0.49041462650586315,
@@ -219,7 +224,8 @@
    "x1_repeat_1": 2.2857142857142856,
    "x1_repeat_2": 0.8,
    "x1_repeat_3": 0.9142857142857143,
-   "x1_std": 0.675049338920737,
+   "x1_sd": 0.8267632157794553,
+   "x1_std_sklearn": 0.675049338920737,
    "x2_importance": 0.0
   },
   "partial-dependence": {
@@ -243,6 +249,12 @@
    "M": 1.61245154965971,
    "groups shown": 2.0,
    "overall": 1.3228756555322954
+  },
+  "glm-coefficients": {
+   "former": -5.9999999999999805,
+   "intercept": 133.99999999999994,
+   "never": -12.999999999999979,
+   "rank with every level kept": 3.0
   },
   "seed-sensitivity": {
    "cv_percent": 73.57328385899815,

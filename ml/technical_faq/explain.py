@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from ml.technical_faq.model import F, S, T, Convention, Entry, Example, TableRow, Value
+from ml.technical_faq.model import ANALYSIS_ROWS, F, S, T, Convention, Entry, Example, TableRow, Value
 
 SKL = "scikit-learn 1.9.0"
 
@@ -13,30 +13,33 @@ _SS = 17.5
 _PI = (40 / _SS, 14 / _SS, 16 / _SS)
 _PI_MEAN = sum(_PI) / 3
 _PI_SD0 = math.sqrt(sum((v - _PI_MEAN) ** 2 for v in _PI) / 3)
+_PI_SD1 = math.sqrt(sum((v - _PI_MEAN) ** 2 for v in _PI) / 2)
 
 PERMUTATION_IMPORTANCE = Entry(
     anchor="permutation-importance",
     title="Permutation importance",
     group="explain",
-    summary="How much a model's score on the test rows drops when one predictor's values are shuffled, averaged over repeated shuffles: $R^2$ for a continuous outcome, accuracy for a class outcome.",
+    summary="How much a model's score drops when one predictor's values are shuffled, averaged over repeated shuffles: $R^2$ for a continuous outcome, accuracy for a class outcome. It is computed on the validation rows, or the training rows when there are none.",
     surfaces=("Explainability: Permutation Importance", "Report Export (Methods, figures)"),
     kind="library",
     formula=(
         F(r"I_j = \frac{1}{K}\sum_{k=1}^{K}\big(s_0 - s_{jk}\big)",
-          "$s_0$ is the score on the test rows ($R^2$ or accuracy); $s_{jk}$ the score after shuffling predictor $j$ in repeat $k$"),
-        F(r"\mathrm{Std}_j = \sqrt{\frac{1}{K}\sum_{k=1}^{K}\big(s_0 - s_{jk} - I_j\big)^2}",
-          "scikit-learn's spread over repeats, dividing by $K$"),
+          "$s_0$ is the score on the rows used ($R^2$ or accuracy); $s_{jk}$ the score after shuffling predictor $j$ in repeat $k$"),
+        F(r"\mathrm{SD}_j = \sqrt{\frac{1}{K-1}\sum_{k=1}^{K}\big(s_0 - s_{jk} - I_j\big)^2}",
+          "the sample SD over repeats, as every SD the app reports"),
     ),
     implementation=(
         "`sklearn.inspection.permutation_importance(estimator, X, y, n_repeats=<slider, default "
         "10>, scoring='r2' or 'accuracy', random_state=42, n_jobs=-1)` in "
-        "`pages/07_Explainability.py`. `X` is the test rows after the model's own preprocessing, "
+        "`pages/07_Explainability.py`, on " + ANALYSIS_ROWS + ", after the model's own preprocessing, "
         "so the columns shuffled are the ones the model sees (one-hot columns separately). "
         "`scoring` is passed explicitly (`ml/regime.py` `permutation_scoring`) so the label "
-        "names the metric used. The table's *Importance* is `importances_mean`, *Std* is "
-        "`importances_std`."),
+        "names the metric used. The table's *Importance* is `importances_mean`; its *SD* is the "
+        "sample SD of scikit-learn's `importances` across repeats (`ml/regime.py` "
+        "`permutation_importance_sd`), not `importances_std`. Each result names the rows it "
+        "used."),
     meaning=(
-        "An importance of 0.15 for HbA1c means the model's $R^2$ on the test rows falls by 0.15, "
+        "An importance of 0.15 for HbA1c means the model's $R^2$ on those rows falls by 0.15, "
         "on average, when HbA1c is scrambled. It measures how much this model relies on the "
         "predictor, not whether the predictor causes the outcome. Two correlated predictors "
         "share credit: shuffling one leaves the other to carry the information, so both can "
@@ -51,14 +54,16 @@ PERMUTATION_IMPORTANCE = Entry(
                    "documentation check; tests/test_importance_and_pdp_say_what_they_measure.py; worked example agrees with R 4.6.0"),),
     pytests=("tests/test_importance_and_pdp_say_what_they_measure.py",),
     conventions=(
-        Convention("Std divides by the number of repeats",
-                   "The *Std* column is scikit-learn's `importances_std`, NumPy's default "
-                   "standard deviation, which divides by the number of repeats rather than "
-                   "repeats − 1. It is the one SD on the page that does; with the default 10 "
-                   "repeats the sample SD would be $\\sqrt{10/9} = 1.054$ times larger."),
-        Convention("Test rows versus training rows",
-                   "Computed on training rows, permutation importance reflects what the model "
-                   "memorized as well as what generalizes. The app uses the test rows."),
+        Convention("Sample SD, not scikit-learn's importances_std",
+                   "scikit-learn's `importances_std` divides by the number of repeats. The app "
+                   "reports the sample SD, dividing by repeats − 1, as R's `sd()` and every other "
+                   "SD in the app do; with the default 10 repeats it is $\\sqrt{10/9} = 1.054$ "
+                   "times `importances_std`."),
+        Convention("Which rows",
+                   "On validation rows the importance reflects what generalizes. On training rows "
+                   "(when there is no validation set) it also reflects what the model memorized, "
+                   "and the caption calls it optimistic. The test rows are used only for a model "
+                   "marked for the paper, after its test set is opened."),
     ),
     references=("Breiman L. Random forests. Machine Learning 2001;45:5-32.",
                 "Fisher A, Rudin C, Dominici F. All models are wrong, but many are useful. JMLR 2019;20:1-81.",
@@ -75,15 +80,20 @@ PERMUTATION_IMPORTANCE = Entry(
         data_note="A linear regression fits these rows exactly, so the score before shuffling is 1.",
         code=(
             "import numpy as np\n"
+            "from joblib import parallel_config\n"
             "from sklearn.inspection import permutation_importance\n"
             "from sklearn.linear_model import LinearRegression\n"
+            "from ml.regime import permutation_importance_sd\n"
             "X = np.array([[1, 5], [2, 3], [3, 6], [4, 2], [5, 4], [6, 1.0]])\n"
             "y = 1 + 2 * X[:, 0]\n"
             "model = LinearRegression().fit(X, y)\n"
-            "pi = permutation_importance(model, X, y, n_repeats=3, scoring='r2', random_state=42, n_jobs=-1)\n"
+            "with parallel_config(backend='threading'):     # no worker processes for the page\n"
+            "    pi = permutation_importance(model, X, y, n_repeats=3, scoring='r2', random_state=42, n_jobs=-1)\n"
             "result = {'x1_repeat_1': pi.importances[0, 0], 'x1_repeat_2': pi.importances[0, 1],\n"
             "          'x1_repeat_3': pi.importances[0, 2], 'x1_importance': pi.importances_mean[0],\n"
-            "          'x1_std': pi.importances_std[0], 'x2_importance': pi.importances_mean[1]}"),
+            "          'x1_sd': permutation_importance_sd(pi.importances)[0],\n"
+            "          # for contrast only: scikit-learn's importances_std divides by the repeats\n"
+            "          'x1_std_sklearn': pi.importances_std[0], 'x2_importance': pi.importances_mean[1]}"),
         steps=(
             S(r"The fit is exact ($\hat y = 1 + 2x_1$), so after shuffling, the drop in $R^2$ is",
               r"s_0 - s_k = \frac{\sum_i (x_{1i} - x^{\text{shuf}}_{1i})^2}{\sum_i (x_{1i} - 3.5)^2} = \frac{\sum_i (x_{1i} - x^{\text{shuf}}_{1i})^2}{17.5}"),
@@ -91,19 +101,21 @@ PERMUTATION_IMPORTANCE = Entry(
             S("Repeat 2: differences $(-2, 1, 1, -2, 0, 2)$", r"14 / 17.5 = 0.8"),
             S("Repeat 3: differences $(-2, 1, -1, -1, 3, 0)$", r"16 / 17.5 = 0.914286"),
             S("Importance of $x_1$", r"I_1 = \tfrac{1}{3}(2.285714 + 0.8 + 0.914286) = 1.333333"),
-            S("Std over the three repeats, dividing by 3", r"\mathrm{Std}_1 = 0.675049"),
+            S("SD over the three repeats, dividing by $3 - 1$", r"\mathrm{SD}_1 = \sqrt{\tfrac{1}{2}\big(0.952381^2 + 0.533333^2 + 0.419048^2\big)} = 0.826763"),
+            S("For contrast, scikit-learn's `importances_std` divides by 3", r"0.675049"),
             S("$x_2$ has coefficient 0, so shuffling it changes nothing", r"I_2 = 0"),
         ),
         r_code=(
             "x <- 1:6; s <- rbind(c(5, 1, 6, 3, 2, 4), c(3, 1, 2, 6, 5, 4), c(3, 1, 4, 5, 2, 6))\n"
             "d <- apply(s, 1, function(z) sum((x - z)^2)) / sum((x - mean(x))^2)\n"
-            "c(x1_repeat_1 = d[1], x1_repeat_2 = d[2], x1_repeat_3 = d[3], x1_importance = mean(d), x1_std = sqrt(mean((d - mean(d))^2)), x2_importance = 0)"),
+            "c(x1_repeat_1 = d[1], x1_repeat_2 = d[2], x1_repeat_3 = d[3], x1_importance = mean(d), x1_sd = sd(d), x1_std_sklearn = sqrt(mean((d - mean(d))^2)), x2_importance = 0)"),
         values=(
             Value("x1_repeat_1", "$x_1$, repeat 1", _PI[0]),
             Value("x1_repeat_2", "$x_1$, repeat 2", _PI[1]),
             Value("x1_repeat_3", "$x_1$, repeat 3", _PI[2]),
             Value("x1_importance", "$x_1$ importance (mean)", _PI_MEAN),
-            Value("x1_std", "$x_1$ Std (divisor 3)", _PI_SD0),
+            Value("x1_sd", "$x_1$ SD (divisor $3 - 1$)", _PI_SD1),
+            Value("x1_std_sklearn", "scikit-learn's `importances_std` (contrast)", _PI_SD0),
             Value("x2_importance", "$x_2$ importance", 0.0),
         ),
         note=("The shuffles are the ones scikit-learn drew from its seed; R is given them rather "
@@ -130,8 +142,9 @@ PARTIAL_DEPENDENCE = Entry(
     ),
     implementation=(
         "`sklearn.inspection.partial_dependence(model, X, features=[j], kind='average', "
-        "percentiles=(0.05, 0.95), grid_resolution=100)` in `pages/07_Explainability.py`, on the "
-        "rows after the model's preprocessing (at most 2,000, drawn with seed 42), for the four "
+        "percentiles=(0.05, 0.95), grid_resolution=100)` in `pages/07_Explainability.py`, on "
+        + ANALYSIS_ROWS + ", after the model's preprocessing (at most 2,000, drawn with seed "
+        "42), for the four "
         "predictors with the largest permutation importance; pairs use `grid_resolution=15` on "
         "at most 1,000 rows (seed 43). For a two-class outcome the curve is the predicted "
         "probability of the event (column 1; see *F1*)."),
@@ -204,7 +217,7 @@ SHAP_VALUES = Entry(
         "`shap.LinearExplainer(model, X_background)` for linear models; otherwise "
         "`shap.KernelExplainer(model.predict_proba or model.predict, 50 background rows)` on at "
         "most 50 explained rows, after asking first when it would be slow. Background (slider, "
-        "default 100) and explained rows (default 200) are a random sample of the test rows "
+        "default 100) and explained rows (default 200) are a random sample of " + ANALYSIS_ROWS + ", "
         "drawn with the session seed (`ml/regime.py` `shap_row_sample`), after the model's "
         "preprocessing. Tree models explain the raw model output: log-odds for gradient-boosted "
         "classifiers, probability for random forests."),
@@ -359,4 +372,95 @@ SUBGROUP_ANALYSIS = Entry(
     ),
 )
 
-ENTRIES = (PERMUTATION_IMPORTANCE, PARTIAL_DEPENDENCE, SHAP_VALUES, SUBGROUP_ANALYSIS)
+GLM_COEFFICIENTS = Entry(
+    anchor="glm-coefficients",
+    title="GLM coefficients: each level of a categorical predictor against a reference level",
+    group="explain",
+    summary="The unpenalized GLM's coefficients, as the exported coefficient table lists them: a categorical predictor gets one coefficient per level except the first in sorted order, each a difference from that reference level and labeled '(vs <level>)'.",
+    surfaces=("Report Export: coefficient table", "Preprocess: the model's notes name the reference level"),
+    kind="library",
+    formula=(
+        F(r"y_i = \beta_0 + \sum_{l \ne r} \beta_l\,\mathbf{1}[\text{level}_i = l] + \cdots",
+          "one indicator per level except the reference $r$, the first level in sorted order (R's treatment contrasts)"),
+        F(r"\text{one predictor only:}\quad \hat\beta_0 = \bar y_r,\qquad \hat\beta_l = \bar y_l - \bar y_r",
+          "numeric outcome (least squares); for a class outcome $\\beta_l$ is a log odds ratio against the reference level"),
+    ),
+    implementation=(
+        "`ml/pipeline.py` builds the one-hot encoder with `drop=onehot_drop_for(model)`: `'first'` "
+        "for the unpenalized GLM and the Huber GLM (`UNPENALIZED_LINEAR_MODELS`), `'if_binary'` for "
+        "penalized models, which keep every level of a feature with three or more levels. "
+        "scikit-learn's `OneHotEncoder` sorts the levels, so the dropped one is the first in "
+        "sorted order. The GLM is `sklearn.linear_model.LinearRegression()` for a numeric outcome "
+        "and `LogisticRegression(C=np.inf, tol=1e-8, max_iter=1000)` for a class outcome "
+        "(`models/glm.py`). Report Export lists the intercept and the coefficients, largest first "
+        "in absolute value, and `label_reference_levels` adds '(vs <reference>)' to each level's "
+        "name."),
+    meaning=(
+        "A level's coefficient is its difference from the reference level, the other predictors "
+        "held fixed: 'smoke_former (vs current)' of −6 mmHg says former smokers are predicted 6 "
+        "mmHg lower than current smokers. Another reference changes every level's coefficient "
+        "but not the predictions. With every level kept and an intercept, a feature's indicator "
+        "columns add up to the intercept column and the coefficients have no unique values; "
+        "dropping the reference removes that. For a class outcome, $e^{\\beta_l}$ is the odds "
+        "ratio against the reference level."),
+    verification=(
+        "R 4.6.0 `lm(y ~ smoke)` with its default treatment contrasts reproduces the worked "
+        "example. `tests/r/glm_reference_level_reference.R` fits `lm` and `glm(binomial)` on 36 "
+        "rows, and `tests/test_the_unpenalized_glm_gets_a_reference_level.py` holds the app to "
+        "them."),
+    rows=(TableRow("GLMWrapper (models/glm.py) with onehot_drop_for, label_reference_levels (ml/pipeline.py)", SKL,
+                   "R 4.6.0 lm()/glm() with treatment contrasts (tests/r/glm_reference_level_reference.R), pinned in tests/test_the_unpenalized_glm_gets_a_reference_level.py; worked example agrees with R 4.6.0"),),
+    r_scripts=("tests/r/glm_reference_level_reference.R",),
+    pytests=("tests/test_the_unpenalized_glm_gets_a_reference_level.py",),
+    conventions=(
+        Convention("The reference is the first level in sorted order",
+                   "R and the app both take the first level in sorted order, so 'current' is the "
+                   "reference ahead of 'former' and 'never'. Many analyses would rather compare "
+                   "with a natural baseline such as never smokers, or the largest group; rename "
+                   "the levels so that one sorts first (R's `relevel()` does the same job)."),
+        Convention("Penalized models keep every level",
+                   "Ridge, lasso and elastic net keep an indicator for every level of a feature "
+                   "with three or more levels. The penalty makes their coefficients unique, but "
+                   "they are not differences from a reference level."),
+    ),
+    example=Example(
+        data=(T(("Smoking", "Systolic BP (mmHg)"), ("current", "130, 134, 138"), ("former", "126, 128, 130"),
+                ("never", "118, 122, 120, 124"), align="ll"),),
+        code=(
+            "import numpy as np, pandas as pd\n"
+            "from ml.pipeline import (build_preprocessing_pipeline, get_feature_names_after_transform,\n"
+            "                         label_reference_levels, onehot_drop_for)\n"
+            "from models.glm import GLMWrapper\n"
+            "X = pd.DataFrame({'smoke': ['current'] * 3 + ['former'] * 3 + ['never'] * 4})\n"
+            "y = np.array([130, 134, 138, 126, 128, 130, 118, 122, 120, 124.0])\n"
+            "pipe = build_preprocessing_pipeline([], ['smoke'], onehot_drop=onehot_drop_for('glm'))\n"
+            "glm = GLMWrapper('regression')\n"
+            "glm.fit(pipe.fit_transform(X), y)\n"
+            "labels = label_reference_levels(get_feature_names_after_transform(pipe, ['smoke']), pipe)\n"
+            "every_level = np.column_stack([np.ones(10), pd.get_dummies(X['smoke']).to_numpy(float)])\n"
+            "result = {'intercept': glm.model.intercept_, 'former': glm.model.coef_[0],\n"
+            "          'never': glm.model.coef_[1], 'labels': '; '.join(labels),\n"
+            "          'rank with every level kept': np.linalg.matrix_rank(every_level)}"),
+        steps=(
+            S("The levels sort as current, former, never; current is the reference and gets no column",
+              r"r = \text{current}"),
+            S("Group means",
+              r"\bar y_{\text{current}} = \tfrac{130 + 134 + 138}{3} = 134,\quad \bar y_{\text{former}} = \tfrac{126 + 128 + 130}{3} = 128,\quad \bar y_{\text{never}} = \tfrac{118 + 122 + 120 + 124}{4} = 121"),
+            S("Coefficients",
+              r"\hat\beta_0 = 134,\quad \hat\beta_{\text{former}} = 128 - 134 = -6,\quad \hat\beta_{\text{never}} = 121 - 134 = -13"),
+            S("With every level kept, the three indicators add up to the intercept column: 4 columns, rank",
+              r"3"),
+        ),
+        r_code=(
+            "smoke <- factor(rep(c(\"current\", \"former\", \"never\"), c(3, 3, 4))); y <- c(130, 134, 138, 126, 128, 130, 118, 122, 120, 124)\n"
+            "b <- coef(lm(y ~ smoke))\n"
+            "c(intercept = b[[1]], former = b[[\"smokeformer\"]], never = b[[\"smokenever\"]],\n"
+            "  `rank with every level kept` = qr(cbind(1, model.matrix(~ smoke - 1)))$rank)"),
+        values=(Value("intercept", r"$\hat\beta_0$ (current)", 134.0),
+                Value("former", "smoke_former (vs current)", -6.0),
+                Value("never", "smoke_never (vs current)", -13.0),
+                Value("rank with every level kept", "Rank with every level kept (4 columns)", 3)),
+    ),
+)
+
+ENTRIES = (PERMUTATION_IMPORTANCE, PARTIAL_DEPENDENCE, SHAP_VALUES, SUBGROUP_ANALYSIS, GLM_COEFFICIENTS)

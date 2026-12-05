@@ -169,7 +169,7 @@ MISSINGNESS_SCREEN = Entry(
         F(r"\text{class outcome: } \max_k \big\lvert \Pr(y = k \mid \text{missing}) - \Pr(y = k \mid \text{present}) \big\rvert",
           "tested by Fisher's exact test on a 2×2 table, chi-square on larger ones"),
         F(r"\text{numeric outcome: } \bar y_{\text{missing}} - \bar y_{\text{present}} \ \text{ and } \ \frac{\bar y_{\text{missing}} - \bar y_{\text{present}}}{\mathrm{SD}(y)}",
-          "tested by Welch's t-test when the whole outcome passes Shapiro–Wilk ($p \\ge 0.05$), else by the Wilcoxon rank-sum test"),
+          "tested by Welch's t-test when the whole outcome passes the app's normality rule ($p \\ge 0.05$; Shapiro–Wilk up to 5,000 values, D'Agostino–Pearson above), else by the Wilcoxon rank-sum test"),
         F(r"q_{(i)} = \min_{j \ge i}\ \min\!\left(1,\ \frac{m\,p_{(j)}}{j}\right)", "Benjamini–Hochberg over the $m$ columns tested"),
     ),
     implementation=(
@@ -283,7 +283,11 @@ MUTUAL_INFORMATION = Entry(
         "1,000 rows (seed 42) of up to 30 numeric predictors, with missing values filled by "
         "each column's median rather than dropped, it calls the same function for the "
         "outcome type (`random_state=42`), scores the product of each pair among the ten "
-        "highest-ranked predictors, and reports the gain over the better of the two alone."),
+        "highest-ranked predictors, and reports the gain over the better of the two alone.\n\n"
+        "When a class among a predictor's complete cases has fewer than 8 rows "
+        "(`ml/eda_actions.py` `MI_MIN_CLASS_ROWS`), the estimate is kept but marked "
+        "'(unreliable)', with a warning naming the class; the interaction gains are marked the "
+        "same way."),
     meaning=(
         "Unlike a correlation, mutual information catches U-shaped and threshold relationships. "
         "With a class outcome it cannot exceed the outcome's entropy ($\\ln 2 = 0.693$ nats for "
@@ -518,12 +522,14 @@ RESIDUAL_NORMALITY = Entry(
     kind="custom",
     formula=(
         F(r"W = \frac{\left(\sum_i a_i\, e_{(i)}\right)^2}{\sum_i (e_i - \bar e)^2}",
-          "$e$ = residuals of OLS of $y$ on the numeric predictors (median-filled), first 5,000 rows; $a_i$ from Royston's approximation; $p$ from his normalizing transformation (see *Shapiro–Wilk*)"),
+          "$e$ = residuals of OLS of $y$ on the numeric predictors (median-filled), every row; $a_i$ from Royston's approximation; $p$ from his normalizing transformation (see *Shapiro–Wilk*). Above 5,000 residuals the test is D'Agostino–Pearson's instead"),
     ),
     implementation=(
         "The application's own code around a library test: `ml/eda_actions.py` "
-        "`normality_residuals` fits `LinearRegression`, then calls `scipy.stats.shapiro` on the "
-        "residuals (`scipy.stats.probplot` draws the Q–Q plot). Same refusal gate as the "
+        "`normality_residuals` fits `LinearRegression`, then tests the residuals with "
+        "`ml/stats_tests.py` `normality_check`: `scipy.stats.shapiro` up to 5,000 values, "
+        "`scipy.stats.normaltest` (D'Agostino–Pearson) above, always on every value "
+        "(`scipy.stats.probplot` draws the Q–Q plot). Same refusal gate as the "
         "influence screen."),
     meaning=(
         "Normal residuals matter for the confidence intervals and p-values of a linear model's "
@@ -539,10 +545,11 @@ RESIDUAL_NORMALITY = Entry(
     r_scripts=("tests/r/residual_normality_reference.R",),
     pytests=("tests/test_eda_diagnostics_match_r.py",),
     conventions=(
-        Convention("First 5,000 rows here, a random 5,000 on Hypothesis Testing",
-                   "Shapiro–Wilk is defined up to $n = 5{,}000$. This screen takes the first 5,000 "
-                   "residuals; the Hypothesis Testing page draws 5,000 at random (seed 42). Above "
-                   "5,000 rows the two can differ."),
+        Convention("One rule above 5,000 values",
+                   "Royston's approximation to the Shapiro–Wilk $p$ holds up to 5,000 values, and "
+                   "R's `shapiro.test` refuses more. Above that the app uses D'Agostino–Pearson on "
+                   "every value, here, on Hypothesis Testing and in Table 1 alike, rather than "
+                   "Shapiro–Wilk on a subsample."),
     ),
     references=("Royston P. Remark AS R94: a remark on algorithm AS 181. Applied Statistics 1995;44:547-551.",),
     example=Example(

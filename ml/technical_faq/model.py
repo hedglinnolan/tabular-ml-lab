@@ -26,6 +26,12 @@ from typing import Any, Dict, Optional, Tuple
 #: What computes the number. "library" is a call to a published package whose
 #: result the app reports; "custom" is the application's own code; "rule" is
 #: a decision rule with a stated cut point; "reference" is reference data.
+#: Which rows Explainability and the seed sweep use (utils/analysis_rows.py).
+ANALYSIS_ROWS = (
+    "the validation rows for every model (the training rows, labeled optimistic, when "
+    "there is no validation set), and the test rows only for a model marked for the paper "
+    "after its test set is opened (`utils/analysis_rows.py`)")
+
 #: How the event of a two-class outcome is set, for every entry whose number
 #: is read for one class (F1, average precision, calibration, decision curves).
 EVENT_CLASS = (
