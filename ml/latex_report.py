@@ -1241,12 +1241,19 @@ def generate_latex_report(
 
         baselines = manuscript_facts.get('baseline_results') or {}
         if baselines:
+            # The baselines' plain names, as Train & Compare shows them ("Plain
+            # logistic regression", not "Baseline: Logistic Regression", which
+            # read as the researcher's model), and F1 named for its class.
+            from ml.baseline_models import baseline_display_name, baseline_metric_label
+            from ml.eval import f1_display_name as _f1_name
             b_parts = []
             b_recipes = []
             for bname, bdata in baselines.items():
                 metrics = (bdata or {}).get('metrics', {})
-                m_txt = ", ".join(f"{_escape_latex(str(k))} = {v:.4f}" for k, v in metrics.items())
-                b_parts.append(f"{_escape_latex(str(bname))} ({m_txt})")
+                m_txt = ", ".join(
+                    f"{_escape_latex(baseline_metric_label(k, _f1_name()))} = {v:.4f}"
+                    for k, v in metrics.items())
+                b_parts.append(f"{_escape_latex(baseline_display_name(bname))} ({m_txt})")
                 recipe = (bdata or {}).get('preprocessing')
                 if recipe and recipe not in b_recipes:
                     b_recipes.append(recipe)
