@@ -234,7 +234,10 @@ def _profile_scope_fields() -> Dict[str, Any]:
     n = scope.get('n_rows')
     total = scope.get('n_rows_total')
     if rows == 'training' and n is not None:
-        note = f"training rows only, n={n:,}"
+        # Every row that is not a test row: the training AND validation rows,
+        # as Train & Compare later divides them. "Training rows only, n=510"
+        # beside "420 training" read as a contradiction because it was one.
+        note = f"non-test rows only (training and validation together), n={n:,}"
         if total:
             note += f" of {total:,}; {scope.get('reason', '')}".rstrip('; ')
     elif rows == 'all' and n is not None:

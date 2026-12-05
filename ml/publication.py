@@ -1118,7 +1118,9 @@ def generate_methods_section(
         _scope_n = missing_data_summary.get('row_scope_n')
         _counted_in = ""
         if _scope == 'training' and _scope_n:
-            _counted_in = f", counted on the {_scope_n:,} training rows"
+            # The non-test rows: training and validation together.
+            _counted_in = (f", counted on the {_scope_n:,} non-test rows "
+                           f"(training and validation together)")
         _rates_over = ""
         if (missing_data_summary.get('rates_row_scope') == 'all'
                 and missing_data_summary.get('rates_n_rows')):

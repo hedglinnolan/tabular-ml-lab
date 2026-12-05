@@ -888,9 +888,11 @@ def ensure_dataset_profile(quiet: bool = True) -> Optional[Any]:
                    if _scoped else "no rows are sealed in this analysis"),
     }
     if not quiet:
+        # The non-test rows: training and validation together, once Train &
+        # Compare has divided them. "Training rows" named the smaller set.
         st.caption(
             f"Dataset profile recomputed for the current {len(feature_cols)} "
-            f"predictor(s) on n={int(train_mask.sum())} training rows."
+            f"predictor(s) on the n={int(train_mask.sum())} non-test rows."
         )
     return profile
 

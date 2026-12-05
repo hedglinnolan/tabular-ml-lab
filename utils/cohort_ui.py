@@ -362,7 +362,7 @@ def _runs_table(done: Sequence[Any]) -> pd.DataFrame:
                 metric_keys.append(k)
     any_constant = any(getattr(r, "dropped_features", None) for r in done)
     for r in done:
-        row = {"Group": r.label, "Trained on": f"{r.n_train:,}",
+        row = {"Group": r.label, "Training + validation rows": f"{r.n_train:,}",
                "Held out": f"{r.n_test:,}"}
         for k in metric_keys:
             v = r.metrics.get(k)

@@ -163,7 +163,10 @@ def comparison_table(runs: Sequence[Any]) -> pd.DataFrame:
     for r in runs:
         row: Dict[str, Any] = {
             "Group": getattr(r, "label", ""),
-            "Trained on": getattr(r, "n_train", None),
+            # Every non-test row of the group: training and validation
+            # together. "Trained on" named the training partition alone, which
+            # the group's manifest reports as a smaller `n_train`.
+            "Training + validation rows": getattr(r, "n_train", None),
             "Held out": getattr(r, "n_test", None),
         }
         for k in metric_keys:
