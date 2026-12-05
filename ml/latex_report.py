@@ -492,13 +492,11 @@ def _build_structured_abstract_sections(
     if not results_bits:
         results_bits.append("[INVESTIGATOR: summarize the key results and any leading predictors].")
 
+    # The conclusion is the author's. A fixed sentence calling the results
+    # "measurable predictive signal" was printed here whatever they were.
     conclusions_bits = [
         "[INVESTIGATOR: interpret the practical importance of these findings and note key limitations]."
     ]
-    if task_type == 'regression':
-        conclusions_bits.insert(0, "These results indicate measurable predictive signal but still leave substantial unexplained variation.")
-    else:
-        conclusions_bits.insert(0, "These results indicate measurable predictive signal that requires domain interpretation before use.")
 
     return {
         'background_objective': " ".join(background_bits),
