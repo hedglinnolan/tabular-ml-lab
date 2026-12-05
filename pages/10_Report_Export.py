@@ -740,9 +740,10 @@ def _build_manuscript_context(
         _upload_features = list(getattr(getattr(_gp_fc(), 'upload', None), 'feature_cols', None) or [])
     except Exception:
         _upload_features = []
+    _logged_steps = generate_methods_from_log()
     feature_counts = _resolve_workflow_feature_counts(
         workflow_feature_names,
-        logged_steps=generate_methods_from_log(),
+        logged_steps=_logged_steps,
         data_config={'feature_cols': list(st.session_state.get('pre_fe_feature_cols')
                                           or _upload_features)},
     )
@@ -759,6 +760,21 @@ def _build_manuscript_context(
         'primary_selection_criteria': primary_selection_criteria,
         # Nothing in this export was chosen on the test set (D14).
         'selected_on_holdout': False,
+        # What the Methods state that the draft never did: the methodology log
+        # (stability selection's q, cutoff and bound; the rows explainability
+        # and sensitivity used), whether the LASSO kept a predictor any class
+        # used, and each model's imputation as its pipeline was built.
+        'logged_steps': _logged_steps,
+        'lasso_any_class': any(
+            str(getattr(r, 'method', '')).upper() == 'LASSO'
+            and (getattr(r, 'details', None) or {}).get('selected_if')
+            for r in (st.session_state.get('feature_selection_results') or [])),
+        'missing_data_by_model': {
+            mk: {'numeric_imputation': cfg.get('numeric_imputation'),
+                 'categorical_imputation': cfg.get('categorical_imputation'),
+                 'numeric_missing_indicators': bool(cfg.get('numeric_missing_indicators'))}
+            for mk, cfg in (st.session_state.get('preprocessing_config_by_model') or {}).items()
+            if isinstance(cfg, dict) and mk in (trained_models or {})},
         # Each reported model's test-set headline, composed once from its full
         # result: for classification the AUC with its interval, the calibration
         # slope and calibration-in-the-large, then F1 and accuracy at the 0.5

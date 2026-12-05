@@ -53,6 +53,7 @@ class ManuscriptDraft:
     data_preprocessing: str = ""
     model_development: str = ""
     model_evaluation: str = ""
+    explainability: str = ""
     sensitivity_analysis: str = ""
     statistical_validation: str = ""
 
@@ -81,6 +82,7 @@ class ManuscriptDraft:
             ("Data Preprocessing", self.data_preprocessing),
             ("Model Development", self.model_development),
             ("Model Evaluation", self.model_evaluation),
+            ("Explainability", self.explainability),
             ("Sensitivity Analysis", self.sensitivity_analysis),
             ("Statistical Validation", self.statistical_validation),
             ("Data Observations", self.data_observations),
@@ -99,6 +101,7 @@ class ManuscriptDraft:
             ("Data Preprocessing", self.data_preprocessing),
             ("Model Development", self.model_development),
             ("Model Evaluation", self.model_evaluation),
+            ("Explainability", self.explainability),
             ("Sensitivity Analysis", self.sensitivity_analysis),
             ("Statistical Validation", self.statistical_validation),
             ("Data Observations", self.data_observations),
@@ -546,6 +549,7 @@ class NarrativeEngine:
         draft.data_preprocessing = self._gen_data_preprocessing()
         draft.model_development = self._gen_model_development()
         draft.model_evaluation = self._gen_model_evaluation()
+        draft.explainability = self._gen_explainability()
         draft.sensitivity_analysis = self._gen_sensitivity_analysis()
         draft.statistical_validation = self._gen_statistical_validation()
         draft.data_observations = self._gen_data_observations()
@@ -1178,6 +1182,25 @@ class NarrativeEngine:
                     )
                 )
 
+        # Stability selection as what it is: Meinshausen-Bühlmann, with q, the
+        # cutoff and the error bound the run used (`ml.publication`). The
+        # paragraph named it among the consensus methods and said nothing more.
+        _raw_methods = [str(m).strip().lower() for m in
+                        (self.ctx.get("fs_consensus_methods") or [])]
+        if fs_method and any(m in ("stability", "stability_selection") for m in _raw_methods):
+            from ml.publication import stability_methods_sentence
+            _params = None
+            for _entry in (self._logged_steps().get("Feature Selection") or []):
+                if (_entry.get("details") or {}).get("stability"):
+                    _params = _entry["details"]["stability"]
+            parts.append(stability_methods_sentence(_params).strip())
+        # With three or more outcome classes the LASSO has one coefficient row
+        # per class, and a predictor any class uses is kept.
+        if (fs_method and self.manuscript_context.get("lasso_any_class")
+                and any(m == "lasso" for m in _raw_methods)):
+            parts.append("With three or more outcome classes, LASSO kept a predictor "
+                         "when any class's coefficient for it was non-zero.")
+
         # Final feature count
         if n_final and n_final <= 15 and features:
             feat_list = ", ".join(features)
@@ -1223,6 +1246,11 @@ class NarrativeEngine:
     def _gen_missing_data(self) -> str:
         """Missing data handling."""
         pp = self.ctx.get("preprocessing_per_model", {})
+        recorded = self.manuscript_context.get("missing_data_by_model") or {}
+        if recorded:
+            said = self._missing_data_from_pipelines(recorded)
+            if said:
+                return said
         if not pp:
             return ""
 
@@ -1260,6 +1288,55 @@ class NarrativeEngine:
                 f"Missing values were handled using model-specific imputation strategies: "
                 f"{method_list}.{missing_pct_str}"
             )
+
+    def _missing_data_from_pipelines(self, recorded: Dict[str, Any]) -> str:
+        """Imputation as each model's pipeline was built: numeric and categorical
+        strategies and missing-value indicators. Read only `imputation`, the
+        draft said "median imputation" and nothing about categorical columns or
+        indicators."""
+        _label = {"median": "the median", "mean": "the mean",
+                  "constant": "a constant (0)", "iterative": "iterative imputation",
+                  "most_frequent": "the most frequent category"}
+        groups: Dict[tuple, List[str]] = {}
+        for model_key, cfg in recorded.items():
+            if not isinstance(cfg, dict):
+                continue
+            key = (str(cfg.get("numeric_imputation") or ""),
+                   str(cfg.get("categorical_imputation") or ""),
+                   bool(cfg.get("numeric_missing_indicators")))
+            groups.setdefault(key, []).append(model_key)
+        if not groups:
+            return ""
+
+        def _one(key) -> str:
+            num, cat, ind = key
+            bits = []
+            if num:
+                bits.append(f"numeric predictors with {_label.get(num, num)}")
+            if cat:
+                bits.append(f"categorical predictors with {_label.get(cat, cat)}")
+            text = ("missing values were imputed within each model's preprocessing "
+                    "pipeline, " + " and ".join(bits)) if bits else ""
+            if ind:
+                text += ("; an indicator column marking which values were missing "
+                         "was added for each numeric predictor with missing values")
+            return text
+
+        parts = []
+        if len(groups) == 1:
+            said = _one(next(iter(groups)))
+            if said:
+                parts.append(said[0].upper() + said[1:] + ".")
+        else:
+            for key, models in groups.items():
+                said = _one(key)
+                if said:
+                    names = _oxford_join([self._model_name(m) for m in models])
+                    parts.append(f"For {names}, {said}.")
+        n_missing = self.ctx.get("n_features_with_missing", 0)
+        if n_missing:
+            parts.append(f"{n_missing} features contained missing values.")
+        return " ".join(parts)
 
     def _gen_data_preprocessing(self) -> str:
         """Data preprocessing: per-model pipeline description.
@@ -1358,6 +1435,15 @@ class NarrativeEngine:
                 f"informed this shortlist ({coach_probe}); screen scores were "
                 f"advisory and are not reported as results."
             )
+
+        # The GLM has no penalty, and the draft never said so beside a
+        # "Logistic Regression" that has one (`models/glm.py`).
+        if "glm" in models:
+            parts.append(
+                f"{self._model_name('glm')} was fitted without a penalty: "
+                + ("unpenalized maximum-likelihood logistic regression."
+                   if self.ctx.get("task_type") == "classification"
+                   else "ordinary least squares."))
 
         # Hyperparameters — describe per model with human-readable prose
         hyperparams = self.ctx.get("hyperparameters", {})
@@ -1639,10 +1725,49 @@ class NarrativeEngine:
 
         return " ".join(parts)
 
+    def _logged_steps(self) -> Dict[str, Any]:
+        """The methodology log by step: the export's copy, else the session's."""
+        steps = self.manuscript_context.get("logged_steps")
+        if isinstance(steps, dict):
+            return steps
+        try:
+            from ml.publication import generate_methods_from_log
+            return generate_methods_from_log() or {}
+        except Exception:
+            return {}
+
+    def _gen_explainability(self) -> str:
+        """What each explainability analysis measured, for which models, on
+        which rows (the development rows; the test rows too for models whose
+        test set was opened). The draft never said."""
+        from ml.publication import interpretability_methods_text
+        methods = (self.manuscript_context.get("explainability_methods")
+                   or self.ctx.get("explainability_methods") or [])
+        if not methods:
+            return ""
+        n_test = getattr(self.prov.split, "test_n", 0) if self.prov.split else 0
+        try:
+            return interpretability_methods_text(
+                self._logged_steps(), list(methods),
+                self.ctx.get("task_type", "") or "", int(n_test or 0))
+        except Exception:
+            return ""
+
     def _gen_sensitivity_analysis(self) -> str:
-        """Sensitivity analysis."""
+        """Sensitivity analysis: what was re-run, on which rows."""
         if not self.ctx.get("seed_stability") and not self.ctx.get("feature_dropout"):
             return ""
+
+        # The recorded procedure and its rows (`ml.publication.
+        # sensitivity_methods_text`). The two generic sentences below said what
+        # the analyses are for and nothing about the rows they used.
+        try:
+            from ml.publication import sensitivity_methods_text
+            said = sensitivity_methods_text(self._logged_steps())
+        except Exception:
+            said = ""
+        if said:
+            return said
 
         parts = []
         if self.ctx.get("seed_stability"):
@@ -1772,8 +1897,9 @@ class NarrativeEngine:
         return (
             "All analyses were conducted using the Tabular ML Lab, "
             "an open-source research workbench for reproducible machine learning "
-            "on tabular data (Python, scikit-learn, Streamlit). "
-            "The complete analysis workflow, including all preprocessing configurations, "
+            "on tabular data"
+            + (f" ({versions})" if versions else " (Python, scikit-learn, Streamlit)")
+            + ". The complete analysis workflow, including all preprocessing configurations, "
             "model hyperparameters, and evaluation metrics, was automatically documented "
             "by the platform's provenance tracking system."
         )
@@ -2453,8 +2579,13 @@ class NarrativeEngine:
             loss_names = {"huber": "Huber loss", "weighted_huber": "weighted Huber loss", "mae": "MAE loss"}
             desc_parts.append(loss_names.get(params["loss_function"], params["loss_function"]))
         
+        # Logistic regression names its penalty; C is its inverse strength.
+        if "C" in params and model_key in ("logreg", "logistic"):
+            penalty = str(params.get("penalty") or "l2").upper()
+            desc_parts.append(f"an {penalty} penalty, C={self._fmt_param(params['C'])} "
+                              f"(inverse regularization strength)")
         # SVM
-        if "C" in params:
+        elif "C" in params:
             desc_parts.append(f"C={self._fmt_param(params['C'])} (regularization)")
         
         if "kernel" in params:
