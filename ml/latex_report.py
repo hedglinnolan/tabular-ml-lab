@@ -543,6 +543,13 @@ def _split_draft_markdown(markdown_text: str) -> List[Tuple[str, str]]:
     return sections
 
 
+#: The draft's "How to read this draft" blockquote (`ManuscriptDraft.
+#: OWNERSHIP_PREAMBLE`), up to the blank line that ends it.
+_OWNERSHIP_PREAMBLE_RE = re.compile(
+    r"^[ \t]*>[ \t]*\*\*How to read this draft\.\*\*.*?(?:\n[ \t]*\n|\Z)",
+    re.DOTALL | re.MULTILINE)
+
+
 def _convert_markdown_to_latex(markdown_text: str) -> Dict[str, Any]:
     """Convert the compiled markdown draft to LaTeX, section by section.
 
@@ -656,8 +663,12 @@ def _convert_markdown_to_latex(markdown_text: str) -> Dict[str, Any]:
         return text
     
     for heading, body in _split_draft_markdown(markdown_text):
-        # The text before the first heading is the draft's ownership preamble;
-        # it introduces the Methods, which is where it already appeared.
+        # The text before the first heading is the draft's ownership preamble,
+        # a note to the author on how to read the Markdown draft. It is not
+        # manuscript text, and it used to open the .tex/PDF Methods section.
+        # Anything else written before the first heading still goes there.
+        if heading == "":
+            body = _OWNERSHIP_PREAMBLE_RE.sub("", body)
         key = 'methods' if heading == "" else _draft_section_key(heading)
         latex = convert_section(body)
         if not latex.strip():
