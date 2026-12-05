@@ -61,7 +61,10 @@ def _metrics_rows(model_results: Any) -> List[Dict[str, Any]]:
     if not isinstance(model_results, dict):
         return rows
     for name, results in model_results.items():
-        if not isinstance(results, dict):
+        # K7: test metrics exist only for models whose test set was opened
+        # (`utils.paper_marks`); an unmarked model's `metrics` is empty, and it
+        # has no test row to export.
+        if not isinstance(results, dict) or not results.get("metrics"):
             continue
         row: Dict[str, Any] = {"Model": str(name).upper()}
         metrics = results.get("metrics")

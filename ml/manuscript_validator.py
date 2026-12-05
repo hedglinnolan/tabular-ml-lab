@@ -155,6 +155,9 @@ def _extract_analysis_n(text: str) -> Optional[int]:
         r"Of\s+[\d,]+\s+observations,\s+([\d,]+)\s+remained for analysis",
         r"A total of\s+([\d,]+)\s+observations were available for analysis",
         r"dataset of\s+([\d,]+)\s+observations",
+        # `ml.sample_size_claim.cohort_partition_phrase`, which every
+        # sample-size sentence now goes through.
+        r"([\d,]+)\s+observations(?:\s+with a recorded outcome)?\s+in the analysis cohort",
     ]
     for pattern in patterns:
         match = re.search(pattern, text or "", re.IGNORECASE)
@@ -163,16 +166,44 @@ def _extract_analysis_n(text: str) -> Optional[int]:
     return None
 
 
+#: Every way the abstract (`ml.latex_report._format_abstract_predictor_sentence`)
+#: and the Methods (`ml.narrative_engine._gen_predictor_variables`, and
+#: `ml.publication.generate_methods_section` on the fallback path) state the
+#: final predictor count. Only the first three were read, so a run without
+#: feature selection, whose Methods say "All 7 candidate predictors were
+#: retained for final modeling", read as no count at all and the check failed
+#: although both sections said 7.
+_FINAL_PREDICTOR_PATTERNS = (
+    r"retained\s+([\d,]+)\s+predictors?\s+for final modeling",
+    r"final modeling set contained\s+([\d,]+)\s+predictors?",
+    r"from\s+[\d,]+\s+to\s+([\d,]+)\s+(?:predictors?\s+)?for final modeling",
+    r"([\d,]+)\s+predictors?\s+for final modeling",
+    r"yielded\s+([\d,]+)\s+candidate predictors,\s+all of which were retained for final modeling",
+    r"\ball\s+([\d,]+)\s+candidate predictors\s+were retained",
+    r"([\d,]+)\s+predictors?\s+were retained for final modeling",
+    r"giving\s+([\d,]+)\s+predictors? in the final modeling set",
+    r"a total of\s+([\d,]+)\s+predictor variables were included",
+)
+#: A selection that kept nothing: the count is a real zero.
+_ZERO_PREDICTOR_PATTERNS = (
+    r"retained none of the\s+[\d,]+\s+candidate predictors",
+    r"retained no predictors",
+)
+
+
 def _extract_final_predictor_count(text: str) -> Optional[int]:
-    patterns = [
-        r"retained\s+([\d,]+)\s+predictors?\s+for final modeling",
-        r"final modeling set contained\s+([\d,]+)\s+predictors?",
-        r"([\d,]+)\s+predictors?\s+for final modeling",
-    ]
-    for pattern in patterns:
+    for pattern in _FINAL_PREDICTOR_PATTERNS:
         match = re.search(pattern, text or "", re.IGNORECASE)
         if match:
             return int(match.group(1).replace(",", ""))
+    for pattern in _ZERO_PREDICTOR_PATTERNS:
+        if re.search(pattern, text or "", re.IGNORECASE):
+            return 0
+    # The fallback Methods list the predictors instead of counting them.
+    listed = re.search(r"The following predictor variables were included:\s+([^\n]+?)\.(?:\s|$)",
+                       text or "")
+    if listed:
+        return len([n for n in listed.group(1).split(", ") if n.strip()])
     return None
 
 

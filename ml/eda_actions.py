@@ -6,7 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import plotly.graph_objects as go
 import plotly.express as px
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 from scipy import stats
 from sklearn.feature_selection import mutual_info_regression, mutual_info_classif
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -17,7 +17,11 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score, a
 
 from ml.eval import calculate_regression_metrics, calculate_classification_metrics
 from ml.clinical_units import infer_unit
-from ml.physiology_reference import load_reference_bundle, match_variable_key, get_improbability_band
+from ml.physiology_reference import (
+    load_reference_bundle, match_variable_key, get_improbability_band,
+    PLAUSIBILITY_PRESET_KEY, plausibility_band_exceeded, plausibility_flag_share,
+    plausibility_preset_label, plausibility_preset_name,
+)
 from ml.outliers import detect_outliers
 # The compute-cap axis. `ml.regime` holds the thresholds AND the sentence that
 # discloses each one, so the engine, the page and the tests quote the same
@@ -48,10 +52,17 @@ def plausibility_check(
 ) -> Dict[str, Any]:
     """
     Check physiologic plausibility for common clinical columns with unit inference.
-    
+
+    A column is warned about when more than the chosen preset's share of its
+    values falls outside the improbability band; the preset is read from
+    `session_state[PLAUSIBILITY_PRESET_KEY]` (default Standard).
+
     Returns:
-        Dict with 'findings', 'warnings', 'figures'
+        Dict with 'findings', 'warnings', 'figures', 'insights', and
+        'log_details' (the preset, for the decision log)
     """
+    preset = plausibility_preset_name(session_state.get(PLAUSIBILITY_PRESET_KEY))
+    flag_share = plausibility_flag_share(preset)
     findings = []
     warnings = []
     figures = []
@@ -134,7 +145,7 @@ def plausibility_check(
                         'Out of Range %': f"{out_rate:.1%}" if total_out > 0 else "0%"
                     })
 
-                    if out_rate > 0.05:
+                    if plausibility_band_exceeded(out_rate, preset):
                         warnings.append(
                             f"{col}: {out_rate:.1%} values outside the NHANES improbability band "
                             f"({improbable_low}-{improbable_high} {improbable_unit}) after conversion from {inferred_unit_info['inferred_unit']}"
@@ -175,6 +186,10 @@ def plausibility_check(
                         })
     
     findings.append(f"Checked {len(checked_cols)} columns with medical/nutritional patterns")
+    findings.append(
+        f"Flag setting: {preset} — a column is flagged when more than "
+        f"{flag_share:.0%} of its values fall outside the improbability band"
+    )
     
     if len(unit_inferences) > 0:
         unit_df = pd.DataFrame(unit_inferences)
@@ -239,6 +254,10 @@ def plausibility_check(
                 f"inconsistency or measurement error rather than true physiological "
                 f"extremes"
             )
+        manuscript += (
+            f"; a column was flagged for review when more than {flag_share:.0%} "
+            f"of its values fell outside the band ({preset} setting)"
+        )
         insights.append(Insight(
             id="eda_plausibility_out_of_range",
             source_page="02_EDA",
@@ -259,14 +278,17 @@ def plausibility_check(
                 "abnormal. Clinical thresholds are informational only."
             ),
             recommended_action=(
-                "Confirm the inferred units in Upload & Audit (unit overrides), then correct "
-                "or filter the rows that remain implausible."
+                "Check the unit Upload & Audit reads each column in (its hard-limits "
+                "card shows the unit and how sure the app is). If one is wrong, convert "
+                "that column in your file and upload it again; the app cannot set a "
+                "unit by hand. Then correct or filter the rows that remain implausible."
             ),
             manuscript_text=manuscript,
             affected_features=list(out_of_range),
             relevant_pages=["01_Upload_and_Audit", "10_Report_Export"],
-            # Explicit: the category default for data_quality is TRIPOD 9
+            # Explicit: the category default for data_quality is TRIPOD+AI 11
             # (missing data), and a units check does not satisfy that item.
+            # A declaration only; `ml.tripod_ai` reads 9b from the predictor list.
             tripod_keys=["predictors_defined"],
             # model_scope omitted -> implausible values affect every model family.
             metadata={
@@ -275,6 +297,8 @@ def plausibility_check(
                 "out_of_range_columns": list(out_of_range),
                 "n_empirical_flags": num_flags,
                 "unit_overrides_applied": sorted(unit_overrides.keys()),
+                "plausibility_preset": preset,
+                "plausibility_flag_share": flag_share,
             },
         ))
     
@@ -283,6 +307,9 @@ def plausibility_check(
         'warnings': warnings,
         'figures': figures,
         'insights': insights,
+        # Read by pages/02_EDA.py into the decision log, so the report's
+        # decision appendix states which setting produced these flags.
+        'log_details': {"plausibility_preset": plausibility_preset_label(preset)},
     }
 
 
@@ -435,7 +462,7 @@ def missingness_target_association(
             return empty
         _, norm_p, _ = normality_check(target_vals)
         parametric = not (np.isfinite(norm_p) and norm_p < 0.05)
-        target_sd = float(np.std(target_vals)) if len(target_vals) > 1 else 0.0
+        target_sd = float(np.std(target_vals, ddof=1)) if len(target_vals) > 1 else 0.0
         for col in ranked:
             missing_mask = df[col].isnull()
             t_missing = pd.to_numeric(df.loc[missing_mask, target], errors='coerce').dropna().to_numpy(dtype=float)
@@ -681,6 +708,61 @@ def target_profile(
     }
 
 
+#: Fewer rows than this in an outcome class and scikit-learn's k-nearest-
+#: neighbor mutual-information estimate (Ross 2014; `mutual_info_classif`,
+#: k = 3) is not stable: it depends on how ties among the few neighbors are
+#: broken, which differs between neighbor-search algorithms. The estimate is
+#: still computed, and reported as unreliable for that feature, rather than
+#: replaced: the app does not reimplement the estimator.
+MI_MIN_CLASS_ROWS = 8
+
+
+def small_classes(y: Any, minimum: int = MI_MIN_CLASS_ROWS) -> List[Any]:
+    """The outcome classes with fewer than `minimum` rows, smallest first."""
+    counts = pd.Series(np.asarray(y)).value_counts()
+    return list(counts[counts < minimum].sort_values().index)
+
+
+def mi_unreliable_note(classes: List[Any], minimum: int = MI_MIN_CLASS_ROWS) -> str:
+    """What to say beside a mutual-information estimate with a class that small."""
+    if not classes:
+        return ""
+    names = ", ".join(str(c) for c in classes)
+    return (f"unreliable: outcome class{'es' if len(classes) > 1 else ''} {names} "
+            f"{'have' if len(classes) > 1 else 'has'} fewer than {minimum} rows, and "
+            f"the nearest-neighbor estimate is not stable that small")
+
+
+def _mutual_information_ranking(
+    df: pd.DataFrame,
+    features: List[str],
+    target: str,
+    sample_size: int = 1000,
+    random_state: int = 42,
+) -> List[Tuple[str, float, int, List[Any]]]:
+    """Mutual information (nats) of each numeric feature with a class target.
+
+    Each feature is scored on its own complete cases (rows where it and the
+    target are both present), so a missing value costs only that feature its
+    row. `mutual_info_classif` raises on a NaN, and the callers used to fall
+    back to |Pearson r| with the class codes while still calling the ranking
+    an association ranking; with complete cases there is no fallback. Returns
+    (feature, MI, n used, small classes), highest MI first. `small classes`
+    lists the classes with fewer than `MI_MIN_CLASS_ROWS` of those rows; when
+    it is not empty the estimate is unreliable and is reported as such.
+    """
+    sample = df.sample(sample_size, random_state=random_state) if len(df) > sample_size else df
+    ranked: List[Tuple[str, float, int, List[Any]]] = []
+    for feat in features:
+        pair = sample[[feat, target]].dropna()
+        if len(pair) < 5 or pair[target].nunique() < 2:
+            continue
+        mi = mutual_info_classif(pair[[feat]], pair[target], random_state=random_state)[0]
+        ranked.append((feat, float(mi), int(len(pair)), small_classes(pair[target])))
+    ranked.sort(key=lambda t: t[1], reverse=True)
+    return ranked
+
+
 def dose_response_trends(
     df: pd.DataFrame,
     target: Optional[str],
@@ -721,28 +803,16 @@ def dose_response_trends(
         correlations.sort(key=lambda x: x[1], reverse=True)
         top_features = [f[0] for f in correlations[:k]]
     else:
-        # Use mutual information (sample for speed)
-        sample_size = min(1000, len(df))
-        df_sample = df.sample(sample_size, random_state=42) if len(df) > sample_size else df
-        
-        try:
-            mi_scores = mutual_info_classif(
-                df_sample[numeric_features],
-                df_sample[target],
-                random_state=42
-            )
-            feature_mi = list(zip(numeric_features, mi_scores))
-            feature_mi.sort(key=lambda x: x[1], reverse=True)
-            top_features = [f[0] for f in feature_mi[:k]]
-        except:
-            # Fallback to correlation
-            correlations = []
-            for feat in numeric_features:
-                corr = abs(df[feat].corr(df[target]))
-                if not np.isnan(corr):
-                    correlations.append((feat, corr))
-            correlations.sort(key=lambda x: x[1], reverse=True)
-            top_features = [f[0] for f in correlations[:k]]
+        # Mutual information, each feature on its complete cases (sampled to
+        # 1,000 rows for speed).
+        feature_mi = _mutual_information_ranking(df, numeric_features, target)
+        top_features = [f[0] for f in feature_mi[:k]]
+        _small = next((f[3] for f in feature_mi[:k] if f[3]), None)
+        if _small:
+            warnings.append(
+                f"The features below were chosen by mutual information, which is "
+                f"{mi_unreliable_note(_small)}; the choice may change with a "
+                f"different sample.")
     
     # Plot binned trends
     for feat in top_features:
@@ -777,8 +847,12 @@ def dose_response_trends(
             )
             figures.append(('plotly', fig))
     
-    findings.append(f"Analyzed top {len(top_features)} features by association with target")
-    
+    if signals.task_type_final == 'regression':
+        findings.append(f"Analyzed top {len(top_features)} features by |Pearson r| with {target}")
+    else:
+        findings.append(f"Analyzed top {len(top_features)} features by mutual information "
+                        f"with {target}, each feature on its complete cases")
+
     return {
         'findings': findings,
         'warnings': warnings,
@@ -1048,16 +1122,29 @@ def linearity_scatter(
     k = min(6, len(numeric))
     if signals.task_type_final == 'regression':
         corrs = [(f, abs(df[f].corr(df[target]))) for f in numeric if not np.isnan(df[f].corr(df[target]))]
+        corrs.sort(key=lambda x: x[1], reverse=True)
+        top = [c[0] for c in corrs[:k]]
+        stats_dict["feature_correlations"] = corrs[:k]
     else:
-        try:
-            sample = df.sample(min(1000, len(df)), random_state=42) if len(df) > 1000 else df
-            mi = mutual_info_classif(sample[numeric], sample[target], random_state=42)
-            corrs = list(zip(numeric, [float(m) for m in mi]))
-        except Exception:
-            corrs = [(f, abs(df[f].corr(df[target]))) for f in numeric if not np.isnan(df[f].corr(df[target]))]
-    corrs.sort(key=lambda x: x[1], reverse=True)
-    top = [c[0] for c in corrs[:k]]
-    stats_dict["feature_correlations"] = corrs[:k]
+        # Mutual information, NOT a correlation: stored under its own key so
+        # nothing downstream prints it as |r| (`narrative_eda_linearity`, the
+        # LLM context both read `feature_correlations` as |r|).
+        ranked = _mutual_information_ranking(df, numeric, target)
+        top = [r[0] for r in ranked[:k]]
+        stats_dict["feature_mutual_information"] = [(f, mi) for f, mi, _n, _s in ranked[:k]]
+        stats_dict["feature_mutual_information_unreliable"] = {
+            f: mi_unreliable_note(s) for f, _mi, _n, s in ranked[:k] if s}
+        if ranked:
+            findings.append(
+                f"Top features by mutual information with {target} (nats; each "
+                f"feature on its complete cases): "
+                + ", ".join(f"{f} {mi:.3f}" + (" (unreliable)" if s else "")
+                            for f, mi, _n, s in ranked[:3]))
+            _small = next((s for _f, _mi, _n, s in ranked[:3] if s), None)
+            if _small:
+                warnings.append(
+                    f"The mutual-information estimates marked unreliable are "
+                    f"{mi_unreliable_note(_small)}. Read their ranking with care.")
 
     if signals.task_type_final == 'regression' and top:
         _norm = normality_check(df[target].dropna().values)
@@ -1254,10 +1341,11 @@ def influence_diagnostics(
     lm = LinearRegression().fit(X_arr[:, 1:], y_arr)
     y_pred = lm.predict(X_arr[:, 1:])
     res = y_arr - y_pred
-    mse = np.mean(res ** 2) + 1e-12
     H = X_arr @ np.linalg.solve(X_arr.T @ X_arr, X_arr.T)
     h = np.diag(H)
     k = X_arr.shape[1]
+    # Residual variance on n - k degrees of freedom, as R's cooks.distance(lm).
+    mse = np.sum(res ** 2) / (len(res) - k) + 1e-12
     cook = (res ** 2 / (k * mse)) * (h / (1 - h) ** 2)
 
     stats_dict["max_leverage"] = float(np.max(h))
@@ -1281,7 +1369,8 @@ def influence_diagnostics(
         stats_dict["n_high_leverage"] = None
         warnings.append(
             f"High-leverage points were not counted: the usual 2k/n cut-off is "
-            f"{lev_threshold:.2f} at {k - 1:,} predictors and {len(X_arr):,} "
+            f"{lev_threshold:.2f} with k = {k:,} fitted coefficients ({k - 1:,} "
+            f"predictors plus the intercept) and n = {len(X_arr):,} "
             f"observations, and leverage cannot exceed 1, so no observation can "
             f"cross it. Max leverage was {stats_dict['max_leverage']:.4f}."
         )
@@ -1370,7 +1459,10 @@ def normality_residuals(
     lm = LinearRegression().fit(X, y)
     res = (y - lm.predict(X)).ravel()
     osq, osr = stats.probplot(res, dist='norm')
-    stats_dict["shapiro_stat"], stats_dict["shapiro_p"] = stats.shapiro(res[:min(5000, len(res))])
+    # The app's one normality rule (`ml.stats_tests.normality_check`): this
+    # tested the FIRST 5,000 residuals with Shapiro–Wilk.
+    stats_dict["shapiro_stat"], stats_dict["shapiro_p"], _norm_name = normality_check(res)
+    stats_dict["normality_test"] = _norm_name
 
     slope, inter = np.polyfit(osq[0], osq[1], 1)
     fig = go.Figure()
@@ -1379,7 +1471,7 @@ def normality_residuals(
     fig.update_layout(title='Q–Q plot of residuals', xaxis_title='Theoretical', yaxis_title='Sample')
     figures.append(('plotly', fig))
 
-    findings.append(f"Shapiro–Wilk p={stats_dict['shapiro_p']:.4f}.")
+    findings.append(f"{_norm_name} p={stats_dict['shapiro_p']:.4f}.")
     if stats_dict['shapiro_p'] < 0.05:
         warnings.append("Residuals deviate from normality (p < 0.05); inference may be affected.")
     return {'findings': findings, 'warnings': warnings, 'figures': figures, 'stats': stats_dict}
@@ -1768,9 +1860,13 @@ def quick_probe_baselines(
     if grouped:
         probe_frame[entity_col] = df.loc[valid_mask, entity_col]
 
+    # The event the researcher named on Upload & Audit, so the probe's F1 is
+    # about the same class as Train & Compare's.
+    _dc = session_state.get('data_config') if hasattr(session_state, 'get') else None
     spec = SplitSpec(train_size=0.70, val_size=0.10, test_size=0.20,
                      random_state=42, use_group_split=grouped,
-                     entity_id_col=entity_col if grouped else None)
+                     entity_id_col=entity_col if grouped else None,
+                     event_class=getattr(_dc, 'event_class', None))
     try:
         split = make_split(probe_frame, list(X.columns), target,
                            signals.task_type_final or 'regression', spec)
@@ -1855,11 +1951,21 @@ def quick_probe_baselines(
         majority_class = y_train.mode()[0] if len(y_train.mode()) > 0 else y_train.iloc[0]
         constant_pred = np.full(len(y_test), majority_class)
         acc_const = accuracy_score(y_test, constant_pred)
-        f1_const = f1_score(y_test, constant_pred, average='weighted')
+        # Positive-class F1 (binary) or macro F1, named for what it is
+        # (`ml.eval.f1_metric`); the classes are the whole outcome's.
+        from ml.eval import f1_metric, f1_label
+        _f1_classes = np.unique(np.concatenate([np.asarray(y_train), np.asarray(y_test)]))
+        # A text outcome was encoded by the split; name the positive class by
+        # its original level, as Train & Compare does.
+        _f1_pos = ((split.class_encoding or {}).get('positive_class')
+                   if len(_f1_classes) == 2 else None)
+        _f1_name = f1_label(_f1_classes, _f1_pos, target=target,
+                            assigned_by=(split.class_encoding or {}).get('assigned_by'))
+        f1_const = f1_metric(y_test, constant_pred, classes=_f1_classes)
         results.append({
             'Model': 'Constant (Majority)',
             'Accuracy': f"{acc_const:.3f}",
-            'F1 (weighted)': f"{f1_const:.3f}"
+            _f1_name: f"{f1_const:.3f}"
         })
         
         # Simple Logistic
@@ -1868,11 +1974,11 @@ def quick_probe_baselines(
             logreg.fit(X_train, y_train)
             y_pred_log = logreg.predict(X_test)
             acc_log = accuracy_score(y_test, y_pred_log)
-            f1_log = f1_score(y_test, y_pred_log, average='weighted')
+            f1_log = f1_metric(y_test, y_pred_log, classes=_f1_classes)
             results.append({
                 'Model': 'Logistic Regression',
                 'Accuracy': f"{acc_log:.3f}",
-                'F1 (weighted)': f"{f1_log:.3f}"
+                _f1_name: f"{f1_log:.3f}"
             })
         except Exception as e:
             warnings.append(f"Logistic regression failed: {str(e)}")
@@ -1883,11 +1989,11 @@ def quick_probe_baselines(
             rf.fit(X_train, y_train)
             y_pred_rf = rf.predict(X_test)
             acc_rf = accuracy_score(y_test, y_pred_rf)
-            f1_rf = f1_score(y_test, y_pred_rf, average='weighted')
+            f1_rf = f1_metric(y_test, y_pred_rf, classes=_f1_classes)
             results.append({
                 'Model': 'RF (10 trees, depth=3)',
                 'Accuracy': f"{acc_rf:.3f}",
-                'F1 (weighted)': f"{f1_rf:.3f}"
+                _f1_name: f"{f1_rf:.3f}"
             })
         except Exception as e:
             warnings.append(f"RF failed: {str(e)}")

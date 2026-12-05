@@ -182,22 +182,19 @@ class TestState010SelectionDoesNotDependOnUnits:
 # ── MINE-011 ──────────────────────────────────────────────────────────────
 
 
-class _FlakyModel:
-    """A Lasso stand-in that fails on a fixed fraction of fits."""
+class _FlakySubsample:
+    """A per-subsample fit that fails on a fixed fraction of subsamples and
+    otherwise selects the first feature only."""
 
-    fail_every = 2  # fail when the call index is odd
-    calls = 0
+    def __init__(self, fail_every):
+        self.fail_every = fail_every
+        self.calls = 0
 
-    def __init__(self, *a, **k):
-        pass
-
-    def fit(self, X, y):
-        cls = type(self)
-        cls.calls += 1
-        if cls.calls % cls.fail_every != 0:
+    def __call__(self, X_sub, y_sub, q, task_type):
+        self.calls += 1
+        if self.calls % self.fail_every != 0:
             raise ValueError("this subsample contains a single class")
-        self.coef_ = np.array([1.0] + [0.0] * (X.shape[1] - 1))
-        return self
+        return frozenset({0})
 
 
 class TestMine011StabilityDenominator:
@@ -205,11 +202,11 @@ class TestMine011StabilityDenominator:
 
     @staticmethod
     def _patch(monkeypatch, fail_every):
-        import sklearn.linear_model as lm
+        import ml.feature_selection as fs
 
-        cls = type("Flaky", (_FlakyModel,), {"fail_every": fail_every, "calls": 0})
-        monkeypatch.setattr(lm, "Lasso", cls)
-        return cls
+        flaky = _FlakySubsample(fail_every)
+        monkeypatch.setattr(fs, "_subsample_selection", flaky)
+        return flaky
 
     def test_probabilities_divide_by_the_fits_that_succeeded(self, monkeypatch):
         self._patch(monkeypatch, fail_every=2)  # half the fits fail
@@ -217,7 +214,7 @@ class TestMine011StabilityDenominator:
         y = np.random.RandomState(1).randn(40)
 
         result = stability_selection(X, y, ["a", "b", "c"], "regression",
-                                     n_bootstrap=10, threshold=0.6)
+                                     n_bootstrap=10, cutoff=0.6, q=1)
 
         assert result.details["n_fits_succeeded"] == 5
         assert result.details["n_fits_failed"] == 5
@@ -235,7 +232,7 @@ class TestMine011StabilityDenominator:
         y = np.random.RandomState(1).randn(40)
 
         result = stability_selection(X, y, ["a", "b", "c"], "regression",
-                                     n_bootstrap=10, threshold=0.6)
+                                     n_bootstrap=10, cutoff=0.6, q=1)
 
         assert "across 10 subsamples" not in result.description, (
             "the result string asserts a subsample count the run did not achieve")
@@ -250,7 +247,7 @@ class TestMine011StabilityDenominator:
 
         with pytest.raises(RuntimeError) as exc:
             stability_selection(X, y, ["a", "b", "c"], "regression",
-                                n_bootstrap=10, threshold=0.6)
+                                n_bootstrap=10, cutoff=0.6, q=1)
         assert "subsample fits succeeded" in str(exc.value), (
             "a run where most fits failed returned quietly deflated "
             "probabilities instead of refusing")

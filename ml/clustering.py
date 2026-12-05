@@ -379,7 +379,7 @@ def sweep_k(
 
         null_scores = [s for s in null_scores if np.isfinite(s)]
         null_mean = float(np.mean(null_scores)) if null_scores else float("nan")
-        null_sd = float(np.std(null_scores)) if len(null_scores) > 1 else 0.0
+        null_sd = float(np.std(null_scores, ddof=1)) if len(null_scores) > 1 else 0.0
         # Empirical p: how often noise beat the real data at this k.
         if null_scores and np.isfinite(observed):
             p_value = (1 + sum(1 for s in null_scores if s >= observed)) / (1 + len(null_scores))
@@ -562,9 +562,7 @@ def feature_dominance(
                 crosstab = pd.crosstab(lab, series[valid].astype(str).values)
                 if min(crosstab.shape) < 2:
                     continue
-                chi2 = float(stats.chi2_contingency(crosstab)[0])
-                n = int(crosstab.values.sum())
-                score = float(np.sqrt(chi2 / (n * (min(crosstab.shape) - 1))))
+                score = _cramers_v(crosstab)
                 metric = "Cramer's V"
         except Exception:
             continue
@@ -617,7 +615,7 @@ def cluster_profile(
 
     aligned = _df.iloc[_row_pos][cols].astype(float)
     means = aligned.mean()
-    stds = aligned.std(ddof=0).replace(0, np.nan)
+    stds = aligned.std(ddof=1).replace(0, np.nan)
     z = (aligned - means) / stds
 
     z = z.assign(_cluster=labels)
@@ -644,6 +642,23 @@ def cluster_profile(
         "ranked_features": ranked,
         "f_scores": {c: round(f_scores.get(c, 0.0), 3) for c in ranked},
     }
+
+
+def _cramers_v(table: pd.DataFrame) -> float:
+    """Cramer's V from the UNCORRECTED chi-square statistic.
+
+    sqrt(X2 / (n * (min(r, c) - 1))). scipy applies Yates' continuity
+    correction to a 2x2 table by default, which understates V; convention and
+    R's `DescTools::CramerV(correct = FALSE)` use the uncorrected statistic.
+    """
+    from scipy import stats
+
+    n = int(table.values.sum())
+    min_dim = min(table.shape) - 1
+    if n <= 0 or min_dim <= 0:
+        return float("nan")
+    chi2 = float(stats.chi2_contingency(table, correction=False)[0])
+    return float(np.sqrt(chi2 / (n * min_dim)))
 
 
 @_cache_data(show_spinner=False)
@@ -679,10 +694,10 @@ def target_association(
     if task_type == "classification" or not pd.api.types.is_numeric_dtype(frame["target"]):
         table = pd.crosstab(frame["cluster"], frame["target"])
         try:
-            chi2, p, _, _ = stats.chi2_contingency(table)
-            n = int(table.values.sum())
-            min_dim = min(table.shape) - 1
-            cramers_v = float(np.sqrt(chi2 / (n * min_dim))) if n > 0 and min_dim > 0 else float("nan")
+            # The p-value keeps scipy's default (Yates on a 2x2, as R's
+            # chisq.test); V does not (`_cramers_v`).
+            _chi2, p, _, _ = stats.chi2_contingency(table)
+            cramers_v = _cramers_v(table)
         except Exception:
             return {"error": "Chi-square test could not be computed."}
         proportions = table.div(table.sum(axis=1), axis=0).round(3)

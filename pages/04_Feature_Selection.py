@@ -19,6 +19,20 @@ from utils.storyline import render_breadcrumb, render_page_navigation
 from utils.theme import inject_custom_css, render_guidance, render_reviewer_concern, render_step_indicator, render_sidebar_workflow
 from utils.table_export import table
 from data_processor import get_numeric_columns
+from ml.feature_selection import (
+    STABILITY_DEFAULT_CUTOFF, STABILITY_DEFAULT_PFER, STABILITY_N_SUBSAMPLES, STABILITY_NOTE,
+    stability_bound_sentence, stability_parameters,
+)
+
+
+def _count(n: int, singular: str, plural: str = None) -> str:
+    """'1 feature', '3 features': a count with the noun in the right number."""
+    return f"{n} {singular if n == 1 else (plural or singular + 's')}"
+
+
+# The score column each method's table shows: stability selection's score is
+# the share of halves that selected the feature.
+_SCORE_COLUMN = {"Stability Selection": "Selection frequency"}
 
 init_session_state()
 
@@ -78,7 +92,10 @@ invalidates the p-values of the model you fit on the survivors. Stepwise selecti
 objection — unstable variable sets, biased coefficients, and confidence intervals with wrong
 coverage. The preferred routes are pre-specifying predictors on clinical grounds, or a penalized
 fit (LASSO, ridge, elastic net) that shrinks rather than testing and dropping — and LASSO is
-itself unstable in small samples, which is what Stability Selection is here to show you.
+itself unstable in small samples, which is what Stability Selection is here to deal with.
+It fits the lasso to 100 random halves of your rows and keeps the features chosen in most of
+them, with a stated limit on how many of the kept features are expected to be unrelated to the
+outcome (Meinshausen and Bühlmann, 2010).
 (PROBAST: Wolff et al., *Ann Intern Med* 2019. Harrell, *Regression Modeling Strategies*, 2nd ed.)
 
 Nothing here is taken away by that: these methods are the right tool for high-dimensional
@@ -126,12 +143,14 @@ st.caption(f"📊 {len(numeric_features)} numeric features available · Target: 
 
 if categorical_excluded:
     st.info(
-        f"ℹ️ **{len(categorical_excluded)} non-numeric feature(s)** "
+        f"ℹ️ **{_count(len(categorical_excluded), 'non-numeric feature')}** "
         f"({', '.join(categorical_excluded[:5])}"
         f"{'...' if len(categorical_excluded) > 5 else ''}) "
-        f"are excluded from ranking — selection methods require numeric inputs. "
-        f"They are carried through into the modeling feature set when you apply "
-        f"a selection below, and the manual selector lets you drop them by hand."
+        f"{'is' if len(categorical_excluded) == 1 else 'are'} excluded from ranking — "
+        f"selection methods require numeric inputs. "
+        f"{'It is' if len(categorical_excluded) == 1 else 'They are'} carried through into "
+        f"the modeling feature set when you apply a selection below, and the manual "
+        f"selector lets you drop {'it' if len(categorical_excluded) == 1 else 'them'} by hand."
     )
 
 
@@ -267,15 +286,49 @@ with col2:
         "high-dimensional discovery, where the survivors are hypotheses rather than a predictor set — "
         "so tick it if that is what you are doing (Wolff et al., *Ann Intern Med* 2019)."
     )
-    run_stability = st.checkbox("Stability Selection", value=False,
-                                help="Runs LASSO on many random subsamples. Features selected consistently are most robust. Slower but very reliable.")
+    run_stability = st.checkbox("Stability Selection", value=False, help=STABILITY_NOTE)
+
+# Stability selection's two choices (stabs' cutoff and PFER); q follows from them
+# and the number of candidate features (`ml.feature_selection.stability_parameters`).
+stability_kwargs: Dict = {}
+stability_params_error = None
+if run_stability:
+    with st.container(border=True):
+        st.markdown("**Stability Selection settings**")
+        s_col1, s_col2 = st.columns(2)
+        with s_col1:
+            stability_cutoff = st.slider(
+                "Cutoff: share of the halves a feature must be selected in",
+                0.6, 0.9, float(STABILITY_DEFAULT_CUTOFF), 0.05, key="fs_stability_cutoff",
+                help="Meinshausen and Bühlmann suggest a value between 0.6 and 0.9. "
+                     "A higher cutoff keeps fewer features.")
+        with s_col2:
+            set_q = st.checkbox("Set q (features selected per half) directly",
+                                value=False, key="fs_stability_set_q")
+            if set_q:
+                stability_q = st.number_input(
+                    "q: features the lasso selects in each half", 1,
+                    max(1, len(numeric_features)), min(3, max(1, len(numeric_features))), 1,
+                    key="fs_stability_q")
+                stability_kwargs = {"cutoff": stability_cutoff, "q": int(stability_q)}
+            else:
+                stability_pfer = st.number_input(
+                    "Error bound: expected number of selected features unrelated to the outcome, at most",
+                    0.1, 10.0, float(STABILITY_DEFAULT_PFER), 0.1, key="fs_stability_pfer")
+                stability_kwargs = {"cutoff": stability_cutoff, "pfer": float(stability_pfer)}
+        try:
+            _sp = stability_parameters(len(numeric_features), **stability_kwargs)
+            st.caption(
+                f"With {len(numeric_features)} candidate features, each half selects up to "
+                f"**q = {_sp['q']}** features. {stability_bound_sentence(_sp['pfer_bound'])}")
+        except ValueError as e:
+            stability_params_error = str(e)
+            st.warning(f"⚠️ {stability_params_error}")
 
 # Advanced settings
 with st.expander("⚙️ Advanced Settings", expanded=False):
     cv_folds = st.slider("Cross-validation folds", 3, 10, 5, key="fs_cv_folds")
     fdr_alpha = st.number_input("FDR significance level (α)", 0.01, 0.20, 0.05, 0.01, key="fs_alpha")
-    stability_threshold = st.slider("Stability selection threshold", 0.3, 0.9, 0.6, 0.05, key="fs_stability_thresh")
-    n_stability_bootstrap = st.slider("Stability bootstrap resamples", 50, 200, 100, key="fs_n_bootstrap")
     random_seed = st.session_state.get("random_seed", 42)
 
 # ============================================================================
@@ -380,13 +433,15 @@ if st.button("🔍 Run Feature Selection", type="primary"):
                 st.warning(f"⚠️ Univariate screening could not run: {_explain_method_failure(e)}")
 
         elif method == "stability":
-            status.text(f"Running stability selection ({n_stability_bootstrap} bootstraps × {n_features} features)...")
+            status.text(f"Running stability selection ({STABILITY_N_SUBSAMPLES} random halves × {n_features} features)...")
             try:
+                if stability_params_error:
+                    raise ValueError(stability_params_error)
                 result = stability_selection(
                     X, y, numeric_features, task_type,
-                    n_bootstrap=n_stability_bootstrap,
-                    threshold=stability_threshold,
+                    n_bootstrap=STABILITY_N_SUBSAMPLES,
                     random_state=random_seed,
+                    **stability_kwargs,
                 )
                 results.append(result)
             except Exception as e:
@@ -438,6 +493,11 @@ if st.button("🔍 Run Feature Selection", type="primary"):
             'n_features_after': len(consensus),
             'selected': list(consensus),
             'consensus_threshold': consensus_threshold,
+            # What the Methods sentence for stability selection states.
+            'stability': next(({'q': r.details.get('q'), 'cutoff': r.details.get('cutoff'),
+                                'pfer_bound': r.details.get('pfer_bound'),
+                                'n_subsamples': r.details.get('n_fits_succeeded')}
+                               for r in results if r.method == "Stability Selection"), None),
         }
     )
     # `DRIVE-063`. Provenance is what the Methods draft is written from, and it
@@ -479,7 +539,7 @@ if st.button("🔍 Run Feature Selection", type="primary"):
     if n_completed == 0:
         st.error(
             f"❌ **Feature selection did not run.** All "
-            f"{len(methods_to_run)} requested method(s) "
+            f"{_count(len(methods_to_run), 'requested method')} "
             f"({', '.join(methods_to_run)}) failed — see the reason above each. "
             f"No features were selected, nothing was recorded, and the Methods "
             f"draft will not report a selection for this run. Fix the cause and "
@@ -510,11 +570,20 @@ if results:
     ])
     for result, _method_tab in zip(results, _method_tabs):
         with _method_tab:
+            # The Technical FAQ entry for the methods that compute numbers of their own.
+            _faq = {"Stability Selection": "stability-selection", "LASSO": "lasso-path",
+                    "RFE-CV": "rfe-cv"}.get(result.method,
+                    "univariate-screening" if result.method.startswith("Univariate") else None)
+            if _faq:
+                from utils.faq_links import render_faq_link
+                render_faq_link(_faq)
             st.markdown(result.description)
 
             # Score table
             scores_df = pd.DataFrame([
-                {"Feature": f, "Score": s, "Selected": "✅" if f in result.selected_features else ""}
+                {"Feature": f,
+                 (result.details.get("score_label") or _SCORE_COLUMN.get(result.method, "Score")): s,
+                 "Selected": "✅" if f in result.selected_features else ""}
                 for f, s in sorted(result.scores.items(), key=lambda x: -x[1])
             ])
             # Use method name in key to avoid duplicates in loop
@@ -564,25 +633,38 @@ if results:
                 try:
                     import plotly.express as px
                     probs = result.details["selection_probabilities"]
+                    d = result.details
                     prob_df = pd.DataFrame([
-                        {"Feature": f, "Selection Probability": p}
+                        {"Feature": f, "Share of halves selecting it": p}
                         for f, p in sorted(probs.items(), key=lambda x: -x[1])
                     ])
                     fig = px.bar(
-                        prob_df, x="Feature", y="Selection Probability",
-                        title="Stability Selection Probabilities",
+                        prob_df, x="Feature", y="Share of halves selecting it",
+                        title=f"Selection frequency over {d.get('n_fits_succeeded')} random halves "
+                              f"(q = {d.get('q')} features per half)",
                     )
+                    fig.update_yaxes(range=[0, 1])
                     fig.add_hline(
-                        y=stability_threshold, line_dash="dash", line_color="red",
-                        annotation_text=f"Threshold ({stability_threshold})",
+                        y=d.get("cutoff"), line_dash="dash", line_color="red",
+                        annotation_text=f"Cutoff ({d.get('cutoff'):.2f})",
                     )
                     fig.update_layout(height=400)
                     st.plotly_chart(fig)
                 except Exception:
                     pass
+                _d = result.details
+                st.info(
+                    f"**{_count(len(result.selected_features), 'stable feature')}** "
+                    f"(selected in at least {_d.get('cutoff', 0):.0%} of the halves). "
+                    f"{_d.get('bound_sentence', '')}")
+                st.caption(
+                    STABILITY_NOTE + " The bound holds if the features unrelated to the outcome "
+                    "are equally likely to be selected and the lasso does no worse than chance.")
 
     # Consensus features
     st.header("Consensus Features")
+    from utils.faq_links import render_faq_link as _consensus_faq_link
+    _consensus_faq_link("consensus-features")
     consensus = st.session_state.get("consensus_features", [])
 
     if consensus:
@@ -626,9 +708,9 @@ if results:
         st.markdown("---")
         if categorical_excluded:
             st.caption(
-                f"Applying will model on the {len(consensus)} consensus "
-                f"predictor(s) plus the {len(categorical_excluded)} non-ranked "
-                f"feature(s) listed above ({', '.join(categorical_excluded[:5])}"
+                f"Applying will model on the {_count(len(consensus), 'consensus predictor')} "
+                f"plus the {_count(len(categorical_excluded), 'non-ranked feature')} "
+                f"listed above ({', '.join(categorical_excluded[:5])}"
                 f"{'...' if len(categorical_excluded) > 5 else ''}). Use manual "
                 f"selection below to drop any of them."
             )
@@ -673,9 +755,9 @@ if results:
                 pass  # Provenance recording should never break the workflow
             _carried = len(applied_features) - len(consensus)
             st.success(
-                f"Updated feature set to {len(applied_features)} features: "
-                f"{len(consensus)} consensus predictors"
-                + (f" plus {_carried} non-ranked feature(s) carried through"
+                f"Updated feature set to {_count(len(applied_features), 'feature')}: "
+                f"{_count(len(consensus), 'consensus predictor')}"
+                + (f" plus {_count(_carried, 'non-ranked feature')} carried through"
                    if _carried else "")
                 + ". Proceed to Preprocessing."
             )

@@ -28,8 +28,8 @@ except ImportError:
 from sklearn.base import BaseEstimator, TransformerMixin
 from ml.feature_steps import create_pca_step, KMeansFeatures
 from ml.preprocess_operators import UnitHarmonizer, PlausibilityGate, OutlierCapping, plausibility_row_mask
-from ml.clinical_units import infer_unit, CLINICAL_VARIABLES
-from ml.physiology_reference import load_reference_bundle, match_variable_key, get_improbability_band
+from ml.clinical_units import infer_unit, unit_is_clear, candidate_units, CLINICAL_VARIABLES
+from ml.physiology_reference import load_reference_bundle, match_variable_key, get_impossibility_band
 
 
 class AppendedKMeansFeatures(BaseEstimator, TransformerMixin):
@@ -148,6 +148,96 @@ NUMERIC_IMPUTATION_COST = {
     ),
 }
 
+#: Registry groups whose models split on thresholds. Rescaling a numeric column
+#: cannot change where a tree splits it, so Smart Defaults give these models no
+#: scaling ("tree models → minimal preprocessing", as the Preprocess page says).
+TREE_MODEL_GROUPS = frozenset({"Trees", "Boosting"})
+
+
+def is_tree_model(model_key: str, registry: Optional[Dict[str, Any]] = None) -> bool:
+    """Whether the registry files `model_key` under a tree group."""
+    if registry is None:
+        try:
+            from ml.model_registry import get_registry
+            registry = get_registry()
+        except Exception:
+            return False
+    spec = (registry or {}).get(model_key)
+    return getattr(spec, "group", None) in TREE_MODEL_GROUPS
+
+
+def smart_default_scaling(model_key: str, data_choice: str,
+                          registry: Optional[Dict[str, Any]] = None) -> str:
+    """The scaling Smart Defaults choose where the recipe table requires none.
+
+    'none' for a tree model; otherwise `data_choice` (robust scaling when the EDA
+    found outliers, standard otherwise), so linear models such as the GLM keep
+    their scaling. Where the recipe table does require a scaler, its row wins
+    (`scaling_from_recipe`); this is only the fallback it is folded into.
+    """
+    return "none" if is_tree_model(model_key, registry) else data_choice
+
+
+#: Linear models fitted without a penalty (the Huber GLM's default alpha is 0).
+#: With an intercept, one-hot columns for EVERY level of a categorical feature
+#: sum to the intercept column, so the design matrix is singular and the level
+#: coefficients (and odds ratios) have no unique values. These models get one
+#: reference level dropped per categorical feature. Penalized models keep every
+#: level: the penalty makes their coefficients unique.
+UNPENALIZED_LINEAR_MODELS = frozenset({"glm", "huber"})
+
+#: Which level is the reference: the first in sorted order. scikit-learn's
+#: OneHotEncoder sorts the levels, and this builder already dropped the first of
+#: a two-level feature (`drop='if_binary'`); it is also R's default (treatment
+#: contrasts on a factor whose levels sort alphabetically).
+REFERENCE_LEVEL_RULE = "the first level in sorted order"
+
+
+def onehot_drop_for(model_key: str) -> str:
+    """The OneHotEncoder `drop` for a model: 'first' for an unpenalized linear model."""
+    return "first" if model_key in UNPENALIZED_LINEAR_MODELS else "if_binary"
+
+
+def reference_levels(pipeline: Any) -> Dict[str, str]:
+    """{categorical feature: its reference level} for every level the encoder dropped.
+
+    A dropped level has no column; each remaining column of that feature is a
+    contrast against it. Empty when no one-hot encoder ran or nothing was dropped.
+    """
+    out: Dict[str, str] = {}
+    try:
+        pre = pipeline.named_steps.get("preprocessor")
+        for name, trans, cols in getattr(pre, "transformers_", []) or []:
+            enc = (getattr(trans, "named_steps", {}) or {}).get("encoder")
+            if not isinstance(enc, OneHotEncoder) or getattr(enc, "drop_idx_", None) is None:
+                continue
+            for col, cats, idx in zip(cols, enc.categories_, enc.drop_idx_):
+                if idx is not None:
+                    out[str(col)] = str(cats[int(idx)])
+    except Exception:
+        return {}
+    return out
+
+
+def label_reference_levels(names: List[str], pipeline: Any) -> List[str]:
+    """Coefficient labels that name the reference level: 'smoking_former (vs current)'.
+
+    One-hot columns are named `<feature>_<level>`; a column of a feature with a
+    dropped reference level gets "(vs <reference>)" appended. Others are returned
+    unchanged.
+    """
+    refs = reference_levels(pipeline)
+    if not refs:
+        return list(names)
+    out = []
+    for n in names:
+        s = str(n)
+        feat = next((f for f in sorted(refs, key=len, reverse=True)
+                     if s.startswith(f + "_")), None)
+        out.append(f"{s} (vs {refs[feat]})" if feat is not None else s)
+    return out
+
+
 # Every scaler this builder can actually construct, read off the branches in
 # `build_preprocessing_pipeline` below. It exists so a caller can ask whether a
 # variant it was handed is buildable instead of naming one this module would
@@ -238,11 +328,21 @@ def build_unit_harmonization_config(
     numeric_features: List[str],
     unit_overrides: Optional[Dict[str, str]] = None
 ) -> Dict[str, Any]:
-    """Compute conversion factors to canonical units for numeric features."""
+    """Compute conversion factors to canonical units for numeric features.
+
+    `unit_clear` records, for each column with a unit reading, whether
+    `clinical_units.unit_is_clear` holds: the rule the Upload & Audit
+    hard-limits card uses, which `build_plausibility_bounds` applies so the
+    filter gates exactly the columns the card checked.
+    """
     unit_overrides = unit_overrides or {}
     conversion_factors = []
     inferred_units = {}
     canonical_units = {}
+    unit_clear = {}
+    # For each column whose unit is unclear: the units it could be in, as
+    # [unit, factor] pairs (`clinical_units.candidate_units`).
+    unit_candidates = {}
 
     for col in numeric_features:
         col_lower = col.lower()
@@ -257,6 +357,7 @@ def build_unit_harmonization_config(
                 conversion_factors.append(conv_factor)
                 inferred_units[col] = unit_name
                 canonical_units[col] = var_config.get("canonical_unit")
+                unit_clear[col] = True
                 continue
 
         inferred = infer_unit(col, df[col].dropna())
@@ -264,37 +365,80 @@ def build_unit_harmonization_config(
         conversion_factors.append(conv if conv is not None else 1.0)
         inferred_units[col] = inferred.get("inferred_unit")
         canonical_units[col] = inferred.get("canonical_unit")
+        unit_clear[col] = unit_is_clear(inferred)
+        if not unit_clear[col]:
+            unit_candidates[col] = [[u, float(f)] for u, f in candidate_units(inferred)]
 
     return {
         "conversion_factors": conversion_factors,
         "inferred_units": inferred_units,
-        "canonical_units": canonical_units
+        "canonical_units": canonical_units,
+        "unit_clear": unit_clear,
+        "unit_candidates": unit_candidates,
     }
 
 
 def build_plausibility_bounds(
     numeric_features: List[str],
-    conversion_factors: List[float]
+    conversion_factors: List[float],
+    unit_clear: Optional[Dict[str, bool]] = None,
+    unit_candidates: Optional[Dict[str, List[List[Any]]]] = None,
 ) -> Dict[str, Any]:
-    """Build NHANES-based plausibility bounds aligned to numeric_features."""
+    """The hard limits (impossibility band) aligned to numeric_features.
+
+    Not the NHANES p01-p99 improbability band: that band puts about 2% of
+    genuine values outside it by construction, so gating on it clipped or
+    removed real measurements (an HbA1c above 10%), which is the "excluding
+    abnormal values removes the sickest patients" error. A value outside the
+    hard limits is one no assay reports or no person on record has measured.
+    An unrecognized column, or one with no limits recorded, gets None.
+
+    A column whose `unit_clear` entry is False (the
+    `build_unit_harmonization_config` output) has a guessed unit, and gating
+    the guess removes rows for the guess (mmol/L glucose read as mg/dL sits
+    wholly below the 10 mg/dL floor). It is gated on what is impossible in
+    every unit it could be in (`unit_candidates`; `ml.hard_limits.
+    recorded_limits`, the rule the Upload & Audit card uses), carried into the
+    unit the harmonizer converts it to; with no candidate it gets None and is
+    listed in `unclear_units`.
+    """
+    from ml.hard_limits import recorded_limits
     reference_bundle = load_reference_bundle()
     nhanes_ref = reference_bundle["nhanes"]
     lower_bounds = []
     upper_bounds = []
     bounds_by_feature = {}
+    unclear_units = []
 
     for col, factor in zip(numeric_features, conversion_factors):
         var_key = match_variable_key(col, nhanes_ref)
-        improbability = get_improbability_band(nhanes_ref, var_key) if var_key else None
-        if improbability:
-            improbable_low, improbable_high, improbable_unit = improbability
-            lower_bounds.append(improbable_low)
-            upper_bounds.append(improbable_high)
+        hard = get_impossibility_band(nhanes_ref, var_key) if var_key else None
+        bounds_unclear_between = None
+        if hard and unit_clear is not None and not unit_clear.get(col, True):
+            floor, ceiling, unit = hard
+            cands = [(u, f) for u, f in ((unit_candidates or {}).get(col) or [])]
+            own = recorded_limits(floor, ceiling, {"candidates": cands}) if cands else None
+            if own is None:
+                unclear_units.append(col)
+                hard = None
+            else:
+                # In the recorded numbers; the gate sees the column after the
+                # harmonizer multiplies it by `factor`, so the bounds are too.
+                lo, hi, units = own
+                f = float(factor or 1.0)
+                hard = (lo * f, hi * f, unit)
+                bounds_unclear_between = list(units)
+        if hard:
+            floor, ceiling, unit = hard
+            lower_bounds.append(floor)
+            upper_bounds.append(ceiling)
             bounds_by_feature[col] = {
-                "lower": improbable_low,
-                "upper": improbable_high,
-                "unit": improbable_unit
+                "lower": floor,
+                "upper": ceiling,
+                "unit": unit
             }
+            if bounds_unclear_between:
+                bounds_by_feature[col]["unit_unclear_between"] = bounds_unclear_between
         else:
             lower_bounds.append(None)
             upper_bounds.append(None)
@@ -304,6 +448,7 @@ def build_plausibility_bounds(
         "lower_bounds": lower_bounds,
         "upper_bounds": upper_bounds,
         "bounds_by_feature": bounds_by_feature,
+        "unclear_units": unclear_units,
         "reference_version": nhanes_ref.get("version")
     }
 
@@ -314,7 +459,9 @@ def apply_plausibility_filter(
     plausibility_bounds: Dict[str, Any],
     unit_conversion_factors: Optional[List[float]] = None,
 ) -> pd.DataFrame:
-    """Keep the rows whose plausibility-gated numeric columns are in NHANES range.
+    """Keep the rows with no gated value outside its hard limits.
+
+    A missing value is not outside a limit, so it does not remove its row.
 
     The returned frame keeps the row labels it came in with. Those labels are
     identities here, not decoration: the test-set lockbox seals a set of labels
@@ -361,6 +508,7 @@ def build_preprocessing_pipeline(
     categorical_encoding: str = 'onehot',  # 'onehot', 'target' (if enabled)
     categorical_target_type: str = 'auto',  # TargetEncoder: 'auto', 'continuous', 'binary', 'multiclass'
     handle_unknown: str = 'ignore',  # For one-hot encoding
+    onehot_drop: str = 'if_binary',  # 'if_binary', or 'first' for unpenalized linear models (`onehot_drop_for`)
     # Optional feature engineering steps
     use_kmeans_features: bool = False,
     kmeans_n_clusters: int = 5,
@@ -480,11 +628,17 @@ def build_preprocessing_pipeline(
                 unknown_value=-1,
             )))
         else:
-            # Default: one-hot
+            # Default: one-hot. Every level is kept except the first of a
+            # two-level feature; an unpenalized linear model drops the first
+            # level of every feature (`onehot_drop_for`), so its coefficients
+            # are contrasts against a named reference level and have unique
+            # values. An unseen level encodes as all zeros, the reference.
+            if onehot_drop not in ('if_binary', 'first'):
+                raise ValueError(f"onehot_drop must be 'if_binary' or 'first', not {onehot_drop!r}")
             categorical_steps.append(('encoder', OneHotEncoder(
                 sparse_output=True,
                 handle_unknown=handle_unknown,
-                drop='if_binary',
+                drop=onehot_drop,
             )))
         
         categorical_pipeline = Pipeline(categorical_steps)
@@ -624,8 +778,74 @@ def _describe_scaler(t: Any) -> str:
     return f"Scaling ({type(t).__name__})"
 
 
+def coefficient_scale_note(pipeline: Optional[Pipeline]) -> str:
+    """The scale a linear model's coefficients are on, read from its fitted pipeline.
+
+    A coefficient is "per one standard deviation" only when a StandardScaler
+    actually ran on that model's numeric columns; this states the scale that
+    applies instead of assuming one. One-hot indicators are never scaled, and
+    a model fitted on principal components has coefficients per component.
+    """
+    if pipeline is None or not hasattr(pipeline, "named_steps"):
+        return ("The preprocessing used for this model was not recorded, so the "
+                "scale of its coefficients is not stated.")
+    if "pca" in pipeline.named_steps:
+        return ("The model was fitted on principal components, so each "
+                "coefficient is per unit of a component, not of an original "
+                "predictor.")
+    pre = pipeline.named_steps.get("preprocessor")
+    blocks = getattr(pre, "transformers_", None) or getattr(pre, "transformers", None) or []
+    scalers, transforms, onehot = [], [], False
+    for name, trans, _cols in blocks:
+        steps = getattr(trans, "named_steps", {}) or {}
+        if name.startswith("numeric"):
+            scalers.append(steps.get("scaler"))
+            if "log" in steps:
+                transforms.append("a log transform")
+            if "power_transform" in steps:
+                transforms.append("a Yeo–Johnson transform")
+        elif name == "categorical" and isinstance(steps.get("encoder"), OneHotEncoder):
+            onehot = True
+    parts = []
+    if scalers:
+        after = f" after {' and '.join(sorted(set(transforms)))}" if transforms else ""
+        kinds = {type(s).__name__ if s is not None else None for s in scalers}
+        if kinds == {"StandardScaler"}:
+            parts.append(f"Numeric predictors were standardized{after} (mean 0, SD 1 "
+                         "in the training rows), so each numeric coefficient is per "
+                         "one standard deviation of that predictor.")
+        elif kinds == {"RobustScaler"}:
+            parts.append(f"Numeric predictors were robust-scaled{after} (median "
+                         "subtracted, divided by the interquartile range), so each "
+                         "numeric coefficient is per one interquartile range of that "
+                         "predictor.")
+        elif kinds == {"MinMaxScaler"}:
+            parts.append(f"Numeric predictors were rescaled to 0–1{after} over the "
+                         "training rows, so each numeric coefficient is the change "
+                         "across that predictor's training range.")
+        elif kinds == {None}:
+            parts.append(f"Numeric predictors were not scaled{after}, so each "
+                         "numeric coefficient is per one unit of that predictor as "
+                         "recorded.")
+        else:
+            parts.append("Numeric predictors were scaled in more than one way, so "
+                         "their coefficients are not on one common scale.")
+    if onehot:
+        parts.append("One-hot indicator columns are 0/1 and were not scaled.")
+        if reference_levels(pipeline):
+            parts.append("Each indicator's coefficient is a contrast against its "
+                         "feature's reference level, named in the table (\"vs ...\").")
+    if not parts:
+        return ("The preprocessing used for this model was not recorded, so the "
+                "scale of its coefficients is not stated.")
+    return " ".join(parts)
+
+
 def _describe_encoder(t: Any) -> str:
     if isinstance(t, OneHotEncoder):
+        if getattr(t, "drop", None) == "first":
+            return ("One-hot encoding (sparse; the first level of each feature, in sorted "
+                    "order, is the reference)")
         return "One-hot encoding (sparse)"
     if isinstance(t, OrdinalEncoder):
         return "Ordinal encoding"
@@ -641,7 +861,7 @@ def _describe_recipe_step(step_name: str, t: Any) -> str:
     if step_name == 'unit_harmonize':
         return "Unit harmonization"
     if step_name == 'plausibility_gate':
-        return "Plausibility gate (NHANES)"
+        return "Plausibility gate (hard limits; a value outside them is set to missing)"
     if step_name == 'imputer':
         return _describe_imputer(t)
     if step_name == 'log':
@@ -676,7 +896,7 @@ def get_pipeline_recipe(pipeline: Pipeline, plausibility_mode: Optional[str] = N
 
     Args:
         pipeline: sklearn Pipeline
-        plausibility_mode: If 'filter', note that rows were filtered to NHANES range before pipeline.
+        plausibility_mode: If 'filter', note that rows with a value outside its hard limits were removed before the pipeline.
 
     Returns:
         String description of pipeline. Every transformer block and every step
@@ -684,7 +904,7 @@ def get_pipeline_recipe(pipeline: Pipeline, plausibility_mode: Optional[str] = N
     """
     steps = []
     if plausibility_mode == "filter":
-        steps.append("Plausibility: rows filtered to NHANES range (before pipeline).")
+        steps.append("Plausibility: rows filtered out where a value is outside its hard limits (before pipeline).")
 
     preprocessor = pipeline.named_steps.get('preprocessor')
     if preprocessor is not None and hasattr(preprocessor, 'transformers_'):

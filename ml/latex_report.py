@@ -77,8 +77,12 @@ def _normalize_generated_latex_text(text: str) -> str:
 
 def _format_metrics_list(model_results: Optional[Dict[str, Dict]], task_type: str = "regression") -> str:
     """Return a human-readable list of metrics known to be available."""
+    from ml.eval import f1_display_name
+    # F1 is named for what it holds: the positive class's F1, or macro F1
+    # (`ml.eval.f1_label`). Escaped because a class name is data.
+    _f1 = _escape_latex(f1_display_name("F1 score"))
     if not model_results:
-        return "RMSE, MAE, R$^2$, and MedianAE" if task_type == "regression" else "accuracy, F1 score, and AUC"
+        return "RMSE, MAE, R$^2$, and MedianAE" if task_type == "regression" else f"accuracy, {_f1}, and AUC"
 
     preferred = ["RMSE", "MAE", "R2", "MedianAE"] if task_type == "regression" else ["Accuracy", "F1", "AUC"]
     present = []
@@ -90,9 +94,9 @@ def _format_metrics_list(model_results: Optional[Dict[str, Dict]], task_type: st
                 seen.add(metric)
 
     ordered = [metric for metric in preferred if metric in seen] + [metric for metric in present if metric not in preferred]
-    display_map = {"R2": "R$^2$", "F1": "F1 score", "AUC": "AUC"}
+    display_map = {"R2": "R$^2$", "F1": _f1, "AUC": "AUC"}
     return ", ".join(display_map.get(metric, metric) for metric in ordered) if ordered else (
-        "RMSE, MAE, R$^2$, and MedianAE" if task_type == "regression" else "accuracy, F1 score, and AUC"
+        "RMSE, MAE, R$^2$, and MedianAE" if task_type == "regression" else f"accuracy, {_f1}, and AUC"
     )
 
 
@@ -114,6 +118,7 @@ def _resolve_latex_manuscript_context(
         'manuscript_primary_model': context.get('manuscript_primary_model'),
         'best_model_by_metric': context.get('best_model_by_metric'),
         'best_metric_name': context.get('best_metric_name'),
+        'primary_selection_criteria': context.get('primary_selection_criteria'),
         'feature_counts': dict(context.get('feature_counts') or {}),
         'population_counts': dict(context.get('population_counts') or {}),
         # `MODELS-009`: the Results section reads `manuscript_facts` for the
@@ -158,16 +163,27 @@ def _styled_placeholder(text: str) -> str:
     return rf"\textcolor{{gray}}{{\textit{{{text}}}}}"
 
 
-def _format_abstract_population_sentence(upload_n: int, analysis_n: int) -> str:
-    """Describe the abstract population without contradicting split counts."""
+def _format_abstract_population_sentence(upload_n: int, analysis_n: int,
+                                         n_train: Optional[int] = None,
+                                         n_val: Optional[int] = None,
+                                         n_test: Optional[int] = None) -> str:
+    """Describe the abstract population without contradicting split counts.
+
+    The analysis cohort is stated with its partition (owner decision, Dec
+    2026), through `ml.sample_size_claim`.
+    """
+    from ml.sample_size_claim import cohort_partition_phrase, partition_clause
     if analysis_n and upload_n and analysis_n != upload_n:
+        clause = partition_clause(analysis_n, test_n=n_test, train_n=n_train, val_n=n_val)
         sentence = (
             f"Of {upload_n:,} observations, {analysis_n:,} remained for analysis "
-            "after trimming/exclusion criteria were applied prior to splitting."
+            "after trimming/exclusion criteria were applied prior to splitting"
+            + (f": {clause}." if clause else ".")
         )
     else:
         total = analysis_n or upload_n
-        sentence = f"A total of {total:,} observations were available for analysis."
+        sentence = (f"The analysis used "
+                    f"{cohort_partition_phrase(total, test_n=n_test, train_n=n_train, val_n=n_val)}.")
     # A cohort run makes this N the GROUP's, not the study's, and stating it
     # bare tells a reviewer the model was fitted on everyone. Appended after
     # BOTH branches — the first version of this fix patched only one, and the
@@ -195,12 +211,28 @@ def _format_abstract_predictor_sentence(feature_counts: Dict[str, Any], feature_
             f"feature engineering yielded {candidate_count} candidates, and "
             f"feature selection retained {selected_count} predictors for final modeling."
         )
+    # Engineering added columns and selection kept them all. "Began with 10 and
+    # retained 13" read as if more were kept than there were.
+    if (original_count and candidate_count and selected_count
+            and candidate_count != original_count and selected_count == candidate_count
+            and feature_engineering_ran(feature_counts)):
+        return (
+            f"The raw dataset contained {original_count} predictor variables, and "
+            f"feature engineering yielded {candidate_count} candidate predictors, all of "
+            f"which were retained for final modeling."
+        )
     if original_count and selected_count and selected_count != original_count:
         return (
             f"The workflow began with {original_count} predictor variables and retained "
             f"{selected_count} predictors for final modeling."
         )
-    return f"The final modeling set contained {selected_count or 'N'} predictors."
+    # A recorded zero is a result; an unknown count is not printed as a
+    # placeholder "N".
+    if feature_counts.get('selected') == 0 and not feature_names:
+        return "Feature selection retained no predictors, so no final modeling set was produced."
+    if not selected_count:
+        return "The number of predictors in the final modeling set was not recorded."
+    return f"The final modeling set contained {selected_count} predictors."
 
 
 _CALIBRATION_METRIC_LABELS = (
@@ -209,9 +241,9 @@ _CALIBRATION_METRIC_LABELS = (
     ('mce', 'maximum calibration error', 4),
     ('c_statistic', 'c-statistic', 3),
     ('weak_slope', 'weak calibration slope', 3),
-    ('weak_intercept', 'weak calibration intercept', 3),
+    ('weak_intercept', 'calibration-in-the-large', 3),
     ('calibration_slope', 'calibration slope', 3),
-    ('calibration_intercept', 'calibration intercept', 3),
+    ('calibration_intercept', 'calibration-in-the-large', 3),
     ('calibration_r2', r'calibration $R^2$', 3),
 )
 
@@ -341,11 +373,17 @@ def _build_structured_abstract_sections(
     if cohort_type:
         background_bits.append(f"The workflow treated the dataset as a {str(cohort_type).replace('_', ' ')} cohort.")
 
+    # The population sentence states the partition when the split adds up to
+    # the analysis cohort; the separate split sentence is kept only otherwise.
+    _split_in_population = (n_train > 0 and n_test > 0
+                            and n_train + n_val + n_test == (analysis_n or upload_n))
+    _split_sentence = ("" if _split_in_population else
+                       f"These observations were split into training (n={n_train:,}), "
+                       f"validation (n={n_val:,}), and test (n={n_test:,}) sets. ")
     methods_sentence = (
-        f"{_format_abstract_population_sentence(upload_n, analysis_n)} "
+        f"{_format_abstract_population_sentence(upload_n, analysis_n, n_train, n_val, n_test)} "
         f"{_format_abstract_predictor_sentence(feature_counts, resolved_feature_names)} "
-        f"These observations were split into training (n={n_train:,}), validation (n={n_val:,}), "
-        f"and test (n={n_test:,}) sets. {len(resolved_results)} models were compared."
+        f"{_split_sentence}{len(resolved_results)} models were compared."
     )
 
     results_bits = []
@@ -359,7 +397,9 @@ def _build_structured_abstract_sections(
                 ci = resolved_bootstrap.get(best_model_key, {}).get('RMSE')
                 if ci and hasattr(ci, 'ci_lower') and hasattr(ci, 'ci_upper'):
                     rmse_str += f" (95% CI: [{ci.ci_lower:.4f}, {ci.ci_upper:.4f}])"
-                results_bits.append(f"The best-performing model was {model_label} (RMSE {rmse_str}).")
+                # Not "the best-performing model": that is a ranking on the
+                # test set, which chooses nothing (K7, D14).
+                results_bits.append(f"On the test set, {model_label} had an RMSE of {rmse_str}.")
                 std_val = target_stats.get('std')
                 if std_val:
                     results_bits.append(
@@ -375,7 +415,7 @@ def _build_structured_abstract_sections(
             primary_val = metrics_dict.get(primary_metric)
             if primary_val is not None:
                 results_bits.append(
-                    f"The best-performing model was {model_label} ({primary_metric} {primary_val:.4f})."
+                    f"On the test set, {model_label} had {primary_metric} {primary_val:.4f}."
                 )
             # ml/eval.py stores the metric as 'ROC-AUC'; 'AUC' is the key the
             # bootstrap and the baselines use. Reading only 'AUC' here kept this
@@ -631,7 +671,9 @@ def _metrics_to_latex_table(
     
     lines.append(f"\\begin{{tabular}}{{{col_spec}}}")
     lines.append(r"\toprule")
-    header = "Model & " + " & ".join(metric_names) + r" \\"
+    from ml.eval import f1_display_name
+    _headers = [_escape_latex(f1_display_name("F1")) if m == "F1" else m for m in metric_names]
+    header = "Model & " + " & ".join(_headers) + r" \\"
     lines.append(header)
     lines.append(r"\midrule")
 
@@ -938,6 +980,11 @@ def generate_latex_report(
 \subsection{Outcome Definition}
 """)
         sections.append(f"The outcome variable was {_escape_latex(target_name)}.")
+        if task_type == "classification":
+            from ml.event_class import event_sentence
+            _event = event_sentence(target_name)
+            if _event:
+                sections.append(_escape_latex(_event))
         sections.append(r"""
 \subsection{Predictor Variables}""")
         if feature_names:
@@ -972,7 +1019,11 @@ def generate_latex_report(
 \subsection{Study Population}""")
 
     if analysis_n > 0:
-        sections.append(f"A total of {analysis_n:,} participants were included in the analysis.")
+        # The cohort with its partition (owner decision, Dec 2026).
+        from ml.sample_size_claim import cohort_partition_phrase
+        sections.append(
+            "The analysis included "
+            f"{cohort_partition_phrase(analysis_n, test_n=n_test, train_n=n_train, val_n=n_val)}.")
     from utils.workflow_provenance import cohort_restriction_sentence
     _restriction = cohort_restriction_sentence()
     if _restriction:
@@ -990,18 +1041,23 @@ def generate_latex_report(
 
     if model_results:
         primary_model = manuscript_facts.get('manuscript_primary_model')
+        # The marked model that ranked first on unseen rows (K7, D14): the
+        # export hands it in, and the test metrics below never rank the models.
         best_model_by_metric = manuscript_facts.get('best_model_by_metric')
-        best_metric_name = manuscript_facts.get('best_metric_name') or 'held-out metric'
+        best_metric_name = manuscript_facts.get('best_metric_name') or 'unseen rows'
         if primary_model:
             sections.append(f"The manuscript-primary model was \\textbf{{{_escape_latex(_model_display_name(primary_model))}}}.")
             if best_model_by_metric and best_model_by_metric != primary_model:
                 sections.append(
-                    f"The best model by {_escape_latex(best_metric_name)} was \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}}."
+                    f"Of the models marked for the paper, \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}} "
+                    f"ranked first on {_escape_latex(best_metric_name)}."
                 )
         elif best_model_by_metric:
+            why = manuscript_facts.get('primary_selection_criteria') or (
+                f"its rank among the models marked for the paper on {best_metric_name}")
             sections.append(
-                f"The best model by {_escape_latex(best_metric_name)} was \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}}. "
-                "No manuscript-primary model was explicitly selected in the workflow."
+                f"The primary model was \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}}, "
+                f"chosen on {_escape_latex(why)}."
             )
         sections.append("Table \\ref{tab:model_performance} summarizes held-out performance across the evaluated models.")
         sections.append(_metrics_to_latex_table(model_results, task_type, bootstrap_results))
@@ -1262,21 +1318,29 @@ def generate_latex_report(
     
         # Auto-fill methodological strengths from what we know
         strength_items = []
-        if analysis_n > 0:
+        # `AUDIT-022`, as the markdown report applies it: the sample size is a
+        # Strength only when the data-sufficiency check rated it favorably;
+        # otherwise the same sentence goes under Limitations. The export page
+        # computes the claim once and carries it in the manuscript context, so
+        # both documents say the same thing. Without it no sufficiency verdict
+        # is known here, and a count with no verdict is not a strength.
+        size_claim = (manuscript_context or {}).get('sample_size_claim')
+        if size_claim is None and analysis_n > 0:
             from utils.workflow_provenance import get_provenance as _gp
             try:
                 _up = getattr(_gp(), "upload", None)
             except Exception:
                 _up = None
-            if _up is not None and getattr(_up, "cohort_column", ""):
-                # Listing a restricted sample as a plain strength invites the reader
-                # to treat it as the study's size. Name the group it is a sample of.
-                strength_items.append(
-                    f"Sample size of {analysis_n:,} observations within "
-                    f"{_up.cohort_column} = {_up.cohort_value} "
-                    f"(the analysis was restricted to this group)")
-            else:
-                strength_items.append(f"Sample size of {analysis_n:,} observations")
+            from ml.sample_size_claim import sample_size_claim as _size_claim
+            _c = _size_claim(
+                analysis_n,
+                cohort_column=getattr(_up, "cohort_column", "") if _up is not None else "",
+                cohort_value=getattr(_up, "cohort_value", "") if _up is not None else "",
+                train_n=n_train, val_n=n_val, test_n=n_test)
+            size_claim = ({'text': _c.text, 'is_strength': _c.is_strength}
+                          if _c is not None else None)
+        if size_claim and size_claim.get('is_strength'):
+            strength_items.append(_escape_latex(size_claim['text']))
         if bootstrap_results:
             strength_items.append("Bootstrap confidence intervals for uncertainty quantification")
         if explainability_summary:
@@ -1302,6 +1366,12 @@ def generate_latex_report(
 
 \paragraph{Limitations}
 """)
+        if size_claim and not size_claim.get('is_strength'):
+            # Corrected, not deleted: the count stays in the document.
+            sections.append(r"\begin{itemize}")
+            sections.append(f"\\item {_escape_latex(size_claim['text'])}")
+            sections.append(r"\end{itemize}")
+            sections.append("")
         sections.append(_escape_latex(limitations))
     
         sections.append(r"""
@@ -1317,7 +1387,7 @@ def generate_latex_report(
 \begin{spacing}{1.0}
 \begin{enumerate}""")
     sections.append(r"\item " + _styled_placeholder("[PLACEHOLDER: Add references in journal format]"))
-    sections.append(r"\item Collins GS, et al. Transparent reporting of a multivariable prediction model for individual prognosis or diagnosis (TRIPOD). BMJ. 2015;350:g7594.")
+    sections.append(r"\item Collins GS, Moons KGM, Dhiman P, et al. TRIPOD+AI statement: updated guidance for reporting clinical prediction models that use regression or machine learning methods. BMJ. 2024;385:e078378.")
     sections.append(r"\item Steyerberg EW, et al. Assessing the performance of prediction models: a framework for some traditional and novel measures. Epidemiology. 2010;21(1):128--138.")
     sections.append(r"\item Efron B, Tibshirani RJ. An Introduction to the Bootstrap. New York: Chapman \& Hall; 1993.")
     if explainability_summary and explainability_summary.get('shap_available'):
@@ -1334,8 +1404,8 @@ def generate_latex_report(
 \renewcommand{\thesubsection}{S\arabic{subsection}}
 \section{Supplementary Material}
 
-\subsection{TRIPOD Checklist}""")
-    sections.append(_styled_placeholder("[See exported TRIPOD checklist CSV/PDF]"))
+\subsection{TRIPOD+AI Checklist}""")
+    sections.append(_styled_placeholder("[See the exported TRIPOD+AI checklist CSV]"))
     sections.append(r"""
 \subsection{Reproducibility}
 This analysis was conducted using Tabular ML Lab (Python). Full reproducibility manifest including software versions, random seeds, and data hashes is available in the exported analysis package.

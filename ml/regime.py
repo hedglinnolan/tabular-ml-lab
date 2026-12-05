@@ -12,7 +12,7 @@ rung on the display ladder. See the "Compute caps" section for why the two must
 not be the same ladder.
 """
 from dataclasses import dataclass
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 import pandas as pd
 import numpy as np
 
@@ -578,6 +578,48 @@ def permutation_importance_availability(
             f"{int(n_repeats)} repeats{total}. Tick to run it."
         )
     return out
+
+
+def shap_row_sample(n_rows: int, n_background: int, n_eval: int,
+                    seed: int = 42) -> Tuple[np.ndarray, np.ndarray]:
+    """Row positions for SHAP's background and explained rows: a seeded random sample.
+
+    The page used to take the first rows, so a test set stored in any order
+    (by date, by site, sorted by outcome) gave SHAP its first block. The two
+    draws are made with the session's seed and kept in random order, so any
+    prefix later kept (the result-size guard, the Kernel cap of 50) is itself
+    a random sample. A frame smaller than the request uses every row.
+    """
+    rng = np.random.RandomState(seed)
+    n = max(int(n_rows), 0)
+    background = rng.permutation(n)[:min(int(n_background), n)]
+    explained = rng.permutation(n)[:min(int(n_eval), n)]
+    return background, explained
+
+
+def permutation_scoring(task_type: str) -> Tuple[str, str]:
+    """The scoring permutation importance uses, as (scikit-learn name, label).
+
+    What `estimator.score` computes for a scikit-learn estimator: R² for a
+    regressor, accuracy for a classifier. Passed explicitly so the label the
+    page and the Methods print is the metric that was used.
+    """
+    if str(task_type).lower().startswith("classif"):
+        return ("accuracy", "accuracy")
+    return ("r2", "R²")
+
+
+def permutation_importance_sd(importances: Any) -> np.ndarray:
+    """The sample SD (denominator R - 1) of each feature's importance across repeats.
+
+    scikit-learn's `importances_std` divides by R, the number of repeats; every
+    other SD the app reports is a sample SD, as R's `sd()` is. `importances` is
+    scikit-learn's (features × repeats) `importances` array. NaN with one repeat.
+    """
+    a = np.asarray(importances, dtype=float)
+    if a.ndim != 2 or a.shape[1] < 2:
+        return np.full(a.shape[0] if a.ndim else 0, np.nan)
+    return np.std(a, axis=1, ddof=1)
 
 
 def shap_result_guard(

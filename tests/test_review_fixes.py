@@ -259,9 +259,13 @@ class TestNarrativeHonesty:
             s for s in text.split(".") if "best overall performance" in s
         ]
 
-    def test_best_claim_for_actual_best(self):
+    def test_no_best_claim_on_the_test_set_even_for_the_lowest_error(self):
+        """rf has the lower test RMSE; the draft still does not call it the
+        best, because the test set ranks nothing (K7, D14)."""
         text = self._engine("rf", self.METRICS)
-        assert "best overall performance" in text
+        assert "best overall performance" not in text
+        assert "best point-estimate" not in text
+        assert "the primary model, Random Forest" in text
 
 
 class TestStrengthsClassification:
@@ -297,7 +301,9 @@ class TestWiringPins:
         assert "record_split(" in self._read("pages/06_Train_and_Compare.py")
 
     def test_calibration_results_written_by_train_page(self):
-        src = self._read("pages/06_Train_and_Compare.py")
+        # K7: the test-set calibration is computed when the test set is opened
+        # for the marked models, in the page's results module.
+        src = self._read("utils/train_results_ui.py")
         assert 'st.session_state["calibration_results"]' in src
 
     def test_preprocess_resolves_real_insight_ids(self):

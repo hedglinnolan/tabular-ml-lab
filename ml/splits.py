@@ -85,6 +85,9 @@ class SplitSpec:
     target_trim_enabled: bool = False
     target_trim_lower: float = 0.0
     target_trim_upper: float = 1.0
+    #: The event class of a two-class outcome, as Upload & Audit recorded it
+    #: (`ml.event_class.canon` form). None takes `ml.event_class.default_event`.
+    event_class: Optional[str] = None
 
     def validate(self) -> None:
         total = self.train_size + self.val_size + self.test_size
@@ -406,17 +409,33 @@ def make_split(
             f"Single-class target: {y.nunique()} unique value(s) after removing "
             "missing values. Classification needs at least 2 classes.")
     class_encoding: Optional[Dict[str, Any]] = None
-    if _target_is_categorical(y):
+    from ml.event_class import EventEncoder, resolve_event, two_classes
+    pair = two_classes(y) if task_type == "classification" else None
+    if pair is not None:
+        # A two-class outcome is encoded with the EVENT as 1, whatever the
+        # labels are called or how they sort (`ml.event_class`): every metric
+        # that reads class 1 or the second probability column then reads the
+        # event the researcher named at upload. Swapping the label names while
+        # keeping the same event gives the same encoding and the same numbers.
+        event, why = resolve_event(y, spec.event_class)
+        other = pair[0] if pair[1] == event else pair[1]
+        label_encoder = EventEncoder(other=other, event=event)
+        y = pd.Series(label_encoder.transform(y), index=y.index)
+        class_encoding = {
+            "classes": [other, event],
+            "encoding": {other: 0, event: 1},
+            "positive_class": event,
+            "assigned_by": why,
+        }
+        notes.append(
+            f"Outcome encoding: {event!r} is the event (class 1) every metric "
+            f"describes, and {other!r} is class 0 ({why}).")
+    elif _target_is_categorical(y):
         label_encoder = LabelEncoder()
         y = pd.Series(label_encoder.fit_transform(y.astype(str)), index=y.index)
-        # `T0-BUILD-006`: LabelEncoder sorts, so class 1 — the event, the class
-        # precision, recall, F1, AUROC and every coefficient sign are about — is
-        # whichever level sorts LAST alphabetically. 'stable' beats 'improved',
-        # 'dead' loses to 'alive', 'Control' beats 'Case'. Nothing in the app
-        # rendered the mapping, so a study could report the complement of the
-        # question it asked and read entirely plausible. The choice stays
-        # alphabetical (changing it silently would move every published metric),
-        # but it is now a stated fact rather than an invisible one.
+        # Three or more classes: no single event, so the alphabetical codes
+        # carry no claim (macro F1 averages over every class). A two-class
+        # outcome took the branch above.
         classes = [str(c) for c in label_encoder.classes_]
         class_encoding = {
             "classes": classes,
@@ -424,14 +443,7 @@ def make_split(
             "positive_class": classes[-1] if classes else None,
             "assigned_by": "alphabetical order (LabelEncoder)",
         }
-        if task_type == "classification" and len(classes) == 2:
-            notes.append(
-                f"Outcome encoding: {classes[1]!r} is class 1 — the event every "
-                f"metric describes — and {classes[0]!r} is class 0. The order is "
-                f"alphabetical, not clinical; if the event you are studying is "
-                f"{classes[0]!r}, precision, recall, F1 and AUROC below describe "
-                f"its complement.")
-        elif task_type == "classification":
+        if task_type == "classification":
             notes.append(
                 "Outcome encoding (alphabetical): "
                 + ", ".join(f"{c}={i}" for i, c in enumerate(classes)))

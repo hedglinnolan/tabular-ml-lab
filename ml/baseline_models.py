@@ -168,6 +168,10 @@ def train_baseline_models(
             logger.warning("Baseline linear regression failed: %s", e)
 
     else:  # classification
+        # F1 is positive-class F1 (binary) or macro F1 (`ml.eval.f1_metric`),
+        # over the outcome's classes in training and test together.
+        from ml.eval import f1_metric
+        _f1_classes = np.unique(np.concatenate([np.asarray(y_train), np.asarray(y_test)]))
         # Majority class predictor
         dummy = DummyClassifier(strategy="most_frequent")
         dummy.fit(X_train, y_train)
@@ -175,7 +179,7 @@ def train_baseline_models(
 
         dummy_metrics = {
             "Accuracy": accuracy_score(y_test, y_pred_dummy),
-            "F1": f1_score(y_test, y_pred_dummy, average='weighted', zero_division=0),
+            "F1": f1_metric(y_test, y_pred_dummy, classes=_f1_classes),
         }
         dummy_cis = bootstrap_all_classification_metrics(
             y_test, y_pred_dummy, n_resamples=n_bootstrap, random_state=random_state
@@ -199,7 +203,7 @@ def train_baseline_models(
 
             log_metrics = {
                 "Accuracy": accuracy_score(y_test, y_pred_log),
-                "F1": f1_score(y_test, y_pred_log, average='weighted', zero_division=0),
+                "F1": f1_metric(y_test, y_pred_log, classes=_f1_classes),
             }
             if y_proba_log is not None and len(np.unique(y_test)) == 2:
                 try:

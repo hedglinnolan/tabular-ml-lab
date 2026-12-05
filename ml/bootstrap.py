@@ -32,6 +32,31 @@ class BootstrapResult:
         }
 
 
+def _bca_constants(
+    data_stat: float,
+    boot_stats: np.ndarray,
+    jackknife_stats: np.ndarray,
+) -> Tuple[float, float]:
+    """Bias correction z0 and acceleration a (Efron & Tibshirani 1993, ch. 14).
+
+    z0 = qnorm(share of replicates below the estimate);
+    a = sum(d^3) / (6 * sum(d^2)^1.5), d = mean(jackknife) - jackknife.
+    Same as R's ``boot:::bca.ci`` given jackknife influence values.
+    """
+    from scipy.stats import norm
+
+    z0 = norm.ppf(np.mean(boot_stats < data_stat))
+    if np.isinf(z0):
+        z0 = 0.0
+
+    jack_mean = np.mean(jackknife_stats)
+    diffs = jack_mean - jackknife_stats
+    num = np.sum(diffs ** 3)
+    denom = 6.0 * (np.sum(diffs ** 2)) ** 1.5
+    a = num / denom if denom != 0 else 0.0
+    return float(z0), float(a)
+
+
 def _bca_ci(
     data_stat: float,
     boot_stats: np.ndarray,
@@ -47,21 +72,12 @@ def _bca_ci(
         alpha: Significance level (default 0.05 for 95% CI)
 
     Returns:
-        (lower, upper) bounds of the CI
+        (lower, upper) bounds of the CI. The adjusted percentiles are read
+        off the replicates by linear interpolation (R's ``quantile`` type 7).
     """
     from scipy.stats import norm
 
-    # Bias correction
-    z0 = norm.ppf(np.mean(boot_stats < data_stat))
-    if np.isinf(z0):
-        z0 = 0.0
-
-    # Acceleration
-    jack_mean = np.mean(jackknife_stats)
-    diffs = jack_mean - jackknife_stats
-    num = np.sum(diffs ** 3)
-    denom = 6.0 * (np.sum(diffs ** 2)) ** 1.5
-    a = num / denom if denom != 0 else 0.0
+    z0, a = _bca_constants(data_stat, boot_stats, jackknife_stats)
 
     # Adjusted percentiles
     z_alpha = norm.ppf(alpha / 2)
@@ -85,6 +101,48 @@ def _bca_ci(
     ci_upper = np.percentile(boot_stats, p_upper * 100)
 
     return ci_lower, ci_upper
+
+
+def _jackknife_values(
+    y_true: np.ndarray,
+    pred_input: np.ndarray,
+    metric_fn: Callable,
+) -> np.ndarray:
+    """Leave-one-out values of ``metric_fn`` for every row.
+
+    Deleting either of two identical rows (same truth, same prediction)
+    leaves the same sample behind, so the metric is computed once per
+    distinct row and shared. For label metrics this turns n evaluations
+    into at most k^2; for continuous predictions it changes nothing.
+    A deletion the metric cannot score is returned as NaN.
+    """
+    import pandas as pd
+
+    y_true = np.asarray(y_true)
+    pred_input = np.asarray(pred_input)
+    n = len(y_true)
+    cols = {"y": y_true}
+    pred_2d = pred_input.reshape(n, -1)
+    for j in range(pred_2d.shape[1]):
+        cols[f"p{j}"] = pred_2d[:, j]
+    key = (
+        pd.DataFrame(cols)
+        .groupby(list(cols), sort=False, dropna=False)
+        .ngroup()
+        .to_numpy()
+    )
+    _, first_rows = np.unique(key, return_index=True)
+
+    values = np.full(len(first_rows), np.nan)
+    keep = np.ones(n, dtype=bool)
+    for g, row in enumerate(first_rows):
+        keep[row] = False
+        try:
+            values[g] = metric_fn(y_true[keep], pred_input[keep])
+        except Exception:
+            pass
+        keep[row] = True
+    return values[key]
 
 
 def bootstrap_metric(
@@ -148,19 +206,13 @@ def bootstrap_metric(
             ci_level=ci_level, n_resamples=len(valid_boot), metric_name=metric_name,
         )
 
-    # Jackknife for BCa
-    n_jack = min(n, 200)  # Cap jackknife at 200 for performance
-    jack_stats = np.full(n, np.nan)
-    for i in range(n_jack):
-        idx = np.concatenate([np.arange(i), np.arange(i + 1, n)])
-        try:
-            jack_stats[i] = metric_fn(y_true[idx], pred_input[idx])
-        except Exception:
-            pass
-
-    computed = jack_stats[:n_jack]
-    jack_fill = np.nanmean(computed) if np.isfinite(computed).any() else original_stat
-    jack_stats[~np.isfinite(jack_stats)] = jack_fill
+    # Jackknife over every row for the BCa acceleration. A deletion the
+    # metric cannot score (e.g. removing the only case of a class for AUC)
+    # takes the mean of the others, so it adds nothing to the acceleration.
+    jack_stats = _jackknife_values(y_true, pred_input, metric_fn)
+    finite = np.isfinite(jack_stats)
+    jack_fill = np.mean(jack_stats[finite]) if finite.any() else original_stat
+    jack_stats[~finite] = jack_fill
 
     # BCa interval on the valid resamples only
     ci_lower, ci_upper = _bca_ci(original_stat, valid_boot, jack_stats, alpha)
@@ -218,13 +270,18 @@ def bootstrap_all_classification_metrics(
     random_state: int = 42,
 ) -> Dict[str, BootstrapResult]:
     """Bootstrap CIs for all standard classification metrics."""
-    from sklearn.metrics import accuracy_score, f1_score, roc_auc_score, log_loss
+    from sklearn.metrics import accuracy_score, roc_auc_score
+    from ml.eval import f1_metric
 
     def acc(yt, yp):
         return accuracy_score(yt, yp)
 
+    # The classes come from the whole sample, so a resample that happens to
+    # hold no positive row is not scored on the negative class instead.
+    _classes = np.unique(np.concatenate([np.asarray(y_true), np.asarray(y_pred)]))
+
     def f1(yt, yp):
-        return f1_score(yt, yp, average='weighted', zero_division=0)
+        return f1_metric(yt, yp, classes=_classes)
 
     results = {}
     results["Accuracy"] = bootstrap_metric(

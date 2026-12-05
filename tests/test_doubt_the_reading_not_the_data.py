@@ -53,7 +53,7 @@ def verdict_for(column, var_key, values, low, high, reference=None):
 def test_two_impossible_pressures_among_eighty_are_entry_errors():
     rng = np.random.default_rng(3)
     values = np.concatenate([rng.normal(78, 8, 78), [1.5e-15, 301.0]])
-    v = verdict_for("bp_di", "bp_di", values, 15.0, 220.0, reference=(50, 120))
+    v = verdict_for("bp_di", "bp_di", values, 15.0, 300.0, reference=(50, 120))
     assert v.reading == READING_ENTRIES
     assert v.suspect is False
     assert v.statement is None
@@ -83,7 +83,7 @@ def test_the_magnitude_of_the_consequence_is_not_a_signal():
     good = rng.normal(78, 8, 9900)
     bad = np.concatenate([np.full(50, 1e-12), np.full(50, 400.0)])
     v = verdict_for("bp_di", "bp_di", np.concatenate([good, bad]),
-                    15.0, 220.0, reference=(50, 120))
+                    15.0, 300.0, reference=(50, 120))
     assert v.reading == READING_ENTRIES
 
 
@@ -167,7 +167,7 @@ def test_a_derived_name_alone_settles_the_reading():
 
 def test_a_wholly_out_of_band_column_with_no_other_evidence_is_unclear():
     values = np.full(80, 1e-9)
-    v = verdict_for("bp_di", "bp_di", values, 15.0, 220.0, reference=(50, 120))
+    v = verdict_for("bp_di", "bp_di", values, 15.0, 300.0, reference=(50, 120))
     assert v.reading == READING_UNCLEAR
     assert "probably not in the units we assumed" in v.statement
     assert any(e.startswith("share:") for e in v.evidence)
@@ -181,7 +181,7 @@ def test_the_share_threshold_is_a_fallback_not_the_rule():
     values = np.concatenate([rng.normal(78, 6, n - n_bad),
                              rng.uniform(1e-12, 1e-9, n_bad // 2),
                              np.full(n_bad - n_bad // 2, 400.0)])
-    v = verdict_for("bp_di", "bp_di", values, 15.0, 220.0, reference=(50, 120))
+    v = verdict_for("bp_di", "bp_di", values, 15.0, 300.0, reference=(50, 120))
     assert v.reading == READING_ENTRIES
 
 
@@ -214,9 +214,13 @@ def test_the_advisory_tier_never_doubts_its_own_reading():
 
 
 def test_the_reported_count_excludes_every_doubted_column():
+    # Height in millimetres: a unit the inference does not know, so the column
+    # is read in cm and lands wholly above the ceiling. (This used glucose in
+    # mmol/L, which the inference misread as mg/dL until it compared each
+    # unit's range with the values as recorded; it now reads it right.)
     rng = np.random.default_rng(8)
     df = pd.DataFrame({
-        "glucose": rng.normal(5.4, 0.6, 80),
+        "height": rng.normal(1700, 80, 80),
         "bp_di": np.concatenate([rng.normal(78, 8, 78), [1.5e-15, 301.0]]),
     })
     rep = plausibility_report(df)
@@ -224,7 +228,7 @@ def test_the_reported_count_excludes_every_doubted_column():
     assert rep["n_impossible"] == 2, (
         "the two real entry errors are the only entries that earn a repair")
     readings = {b["column"]: b["reading"] for b in rep["impossible"]}
-    assert readings == {"glucose": READING_UNITS, "bp_di": READING_ENTRIES}
+    assert readings == {"height": READING_UNITS, "bp_di": READING_ENTRIES}
 
 
 # ── an unrecognized name earns no bounds at all ──────────────────────────

@@ -3,7 +3,7 @@ Session state management for multi-page Streamlit app.
 Defines schema and initialization functions.
 """
 import streamlit as st
-from typing import Optional, Dict, Any, List, Literal
+from typing import Optional, Dict, Any, List, Literal, Tuple
 from dataclasses import dataclass, field
 from sklearn.pipeline import Pipeline
 import pandas as pd
@@ -66,6 +66,10 @@ class DataConfig:
     feature_cols: List[str] = field(default_factory=list)
     datetime_col: Optional[str] = None  # For time-series splits
     task_type: Optional[str] = None  # 'regression' or 'classification' (DEPRECATED: use task_type_detection.final)
+    # The event class of a two-class outcome, named on Upload & Audit
+    # (`ml.event_class.canon` form); saved with the session as part of this
+    # dataclass. None for any other outcome.
+    event_class: Optional[str] = None
 
 
 @dataclass
@@ -359,6 +363,34 @@ def _content_fingerprint(df: pd.DataFrame) -> Optional[int]:
                      int(pd.util.hash_pandas_object(coerced, index=True).sum())))
     except Exception:
         return None
+
+
+def describe_data_source(datasets: List[Dict[str, Any]]) -> Tuple[str, str]:
+    """(descriptor, source) for the files the working table was built from.
+
+    `datasets` are the project's dataset records (`name`, `filename`,
+    `file_type`). The descriptor completes the abstract's "Data were drawn
+    from ..." (`ml.latex_report`): "the uploaded file labs.csv", "3 uploaded
+    files (a.csv, b.csv, c.csv) combined into one table", or "the app's
+    built-in practice dataset 'diabetes'". The source is "upload", "built-in",
+    or "upload and built-in". Empty strings when there is nothing to describe.
+    """
+    recs = [d for d in (datasets or []) if isinstance(d, dict)]
+    if not recs:
+        return "", ""
+    builtin = [d for d in recs if d.get("file_type") == "builtin"]
+    uploaded = [d for d in recs if d.get("file_type") != "builtin"]
+    source = ("built-in" if not uploaded else "upload" if not builtin
+              else "upload and built-in")
+    if len(recs) == 1:
+        d = recs[0]
+        if builtin:
+            return f"the app's built-in practice dataset '{d.get('name')}'", source
+        return f"the uploaded file {d.get('filename') or d.get('name')}", source
+    names = [str(d.get("filename") if d.get("file_type") != "builtin"
+                 else f"built-in '{d.get('name')}'") for d in recs]
+    noun = "uploaded files" if not builtin else "files"
+    return f"{len(recs)} {noun} ({', '.join(names)}) combined into one table", source
 
 
 def set_data(df: pd.DataFrame, is_schema_change: Optional[bool] = None):
@@ -742,6 +774,9 @@ def reset_data_dependent_state():
     # exist and seed settings chosen for other data.
     st.session_state.pop("cohort_replay_pending", None)
     st.session_state.pop("cohort_decisions_pending", None)
+    # The models marked for the paper were marked on the old data's results
+    # (`utils.paper_marks.MARKS_KEY`, a decision that otherwise survives resets).
+    st.session_state.pop("paper_marks", None)
     st.session_state.selected_features = []
     # Re-seed to the same default as init_session_state, not to False: a new
     # dataset returns the user to the shipped default, and the shipped default
@@ -831,10 +866,12 @@ def ensure_dataset_profile(quiet: bool = True) -> Optional[Any]:
 
     try:
         from ml.dataset_profile import compute_dataset_profile
+        from ml.physiology_reference import PLAUSIBILITY_PRESET_KEY
         profile = compute_dataset_profile(
             train_df, target_col or feature_cols[0], feature_cols,
             task_type or "regression",
             st.session_state.get("eda_outlier_method", "iqr"),
+            plausibility_preset=st.session_state.get(PLAUSIBILITY_PRESET_KEY),
         )
     except Exception:
         # A profile that cannot be computed leaves the previous answer alone;
@@ -961,20 +998,30 @@ def log_methodology(step: str, action: str, details: Optional[Dict[str, Any]] = 
 _STEP_TO_PAGE = {
     'Upload & Audit': '01_Upload_and_Audit',
     'Data Cleaning': '01_Upload_and_Audit',
+    # A finding recorded at upload that changes no data (`utils/hard_limit_card`).
+    'Data Audit': '01_Upload_and_Audit',
     'EDA': '02_EDA',
     'Feature Engineering': '03_Feature_Engineering',
     'Feature Selection': '04_Feature_Selection',
     'Feature Selection Applied': '04_Feature_Selection',
     'Preprocessing': '05_Preprocess',
     'Model Training': '06_Train_and_Compare',
+    # `utils.paper_marks`: the marks are recorded before the test set is
+    # opened, and both entries belong to page 06, so a cohort switch archives
+    # them with the group they were made in (`cohorts._branch_methodology_entries`).
+    'Models Marked for the Paper': '06_Train_and_Compare',
+    'Test Set Opened': '06_Train_and_Compare',
     'Explainability': '07_Explainability',
     'Sensitivity Analysis': '08_Sensitivity_Analysis',
     'Statistical Validation': '09_Hypothesis_Testing',
 }
 
 _STEP_TO_CATEGORY = {
+    'Models Marked for the Paper': 'model_selection',
+    'Test Set Opened': 'model_selection',
     'Upload & Audit': 'data_quality',
     'Data Cleaning': 'data_quality',
+    'Data Audit': 'data_quality',
     'EDA': 'methodology',
     'Feature Engineering': 'distribution',
     'Feature Selection': 'methodology',

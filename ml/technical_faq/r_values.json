@@ -1,0 +1,366 @@
+{
+ "r_version": "4.6.0",
+ "script": "tests/r/technical_faq_examples.R",
+ "values": {
+  "hard-limits-where-each-comes-from": {
+   "ceiling": 1456.0,
+   "floor": 10.0,
+   "n_outside": 2.0,
+   "n_present": 8.0
+  },
+  "plausibility-band": {
+   "flag_lenient": 0.0,
+   "flag_sensitive": 1.0,
+   "flag_standard": 0.0,
+   "p01": 70.0,
+   "p99": 90.0
+  },
+  "data-sufficiency": {
+   "EPV 1": 1.6666666666666667,
+   "level 1": 4.0,
+   "level 2": 3.0,
+   "level 3": 1.0,
+   "p/n 2": 0.6
+  },
+  "missingness-screen": {
+   "gap A": 0.75,
+   "gap B": 0.0,
+   "gap C": 0.375,
+   "n_significant": 0.0,
+   "p A": 0.06060606060606066,
+   "p B": 1.0,
+   "p C": 0.5454545454545456,
+   "q A": 0.181818181818182,
+   "q B": 1.0,
+   "q C": 0.8181818181818185
+  },
+  "mutual-information": {
+   "MI (nats)": 0.28008415195915215
+  },
+  "leverage-and-cooks-distance": {
+   "leverage_threshold": 0.4,
+   "max_cooks": 0.49586776859504145,
+   "max_leverage": 0.64,
+   "n_high_cooks": 0.0,
+   "n_high_leverage": 1.0
+  },
+  "variance-inflation-factor": {
+   "VIF x1": 3.083333333333332,
+   "VIF x2": 3.083333333333332,
+   "baseline": 1.3333333333333333,
+   "flag threshold": 13.333333333333334
+  },
+  "residual-normality": {
+   "W": 0.8148397636203941,
+   "p": 0.021947790311559072
+  },
+  "clustering-stability": {
+   "ARI L1-L2": 1.0,
+   "ARI L1-L3": 0.24242424242424246,
+   "mean ARI": 0.494949494949495,
+   "min ARI": 0.24242424242424246
+  },
+  "clustering-and-the-outcome": {
+   "Cramér's V": 0.6,
+   "Kruskal-Wallis p": 0.018149887636971514,
+   "chi-square p (Yates)": 0.20590321073206833,
+   "eta-squared": 0.8909090909090909
+  },
+  "univariate-screening": {
+   "kept": 0.0,
+   "p x1": 0.1447640258802419,
+   "p x2": 0.33745865113108686,
+   "q x1": 0.2895280517604838,
+   "q x2": 0.33745865113108686,
+   "|r| x1": 0.855235974119758
+  },
+  "lasso-path": {
+   "alpha": 0.11513831431507439,
+   "b1": 1.6348616856849256,
+   "b2": 0.5098616856849257,
+   "b3": -0.0,
+   "kept": 2.0
+  },
+  "rfe-cv": {
+   "b3": -0.06666666666666693,
+   "kept": 2.0,
+   "mse 1": 2.113044678464321,
+   "mse 2": 1.5613833378852093,
+   "mse 3": 1.9720073474089468,
+   "rank x3": 2.0
+  },
+  "stability-selection": {
+   "bound": 0.9,
+   "bound, q = 3 and cutoff 0.8": 0.7499999999999999,
+   "kept": 2.0,
+   "q": 3.0,
+   "selected on this half": 2.0
+  },
+  "consensus-features": {
+   "kept": 3.0,
+   "kept, LASSO alone": 0.0,
+   "threshold": 2.0
+  },
+  "regression-metrics": {
+   "MAE": 0.625,
+   "MedianAE": 0.75,
+   "R2": 0.847457627118644,
+   "RMSE": 0.75
+  },
+  "accuracy-and-log-loss": {
+   "Accuracy": 0.6,
+   "LogLoss": 0.479995487800539
+  },
+  "f1-score": {
+   "F1": 0.75,
+   "F1_control": 0.8333333333333334,
+   "F1_weighted": 0.8
+  },
+  "roc-auc": {
+   "AUC_binary": 0.75,
+   "AUC_macro": 0.8842592592592593,
+   "AUC_weighted": 0.8472222222222223
+  },
+  "average-precision": {
+   "AP": 0.8333333333333333,
+   "trapezoid": 0.7916666666666666
+  },
+  "cross-validation-summaries": {
+   "best_better": 4.0,
+   "best_is_A": 1.0,
+   "max_A": 2.6,
+   "max_delta": 0.40000000000000013,
+   "mean_A": 2.2,
+   "mean_delta": 0.19999999999999996,
+   "min_A": 1.8,
+   "min_delta": -0.10000000000000009,
+   "sd_A": 0.31622776601683794,
+   "sd_delta_export": 0.2
+  },
+  "validity-residual-checks": {
+   "G1": 0.0,
+   "G2": -1.3106951871657753,
+   "qq_warns": 0.0,
+   "spread_rho": 0.9962335082737976,
+   "spread_warns": 1.0
+  },
+  "validity-fit-checks": {
+   "A complete": 1.0,
+   "A separated": 1.0,
+   "B complete": 0.0,
+   "B separated": 1.0,
+   "cook_cut": 0.8284271247461898,
+   "cook_max": 6.514285714285725,
+   "epp": 7.5,
+   "epp_warns": 1.0,
+   "gap": 0.14,
+   "gap_warns": 1.0,
+   "rows_above_cut": 1.0
+  },
+  "calibration-curve-brier-ece": {
+   "Brier": 0.17927,
+   "ECE": 0.32699999999999996,
+   "ECE_cut": 0.255,
+   "MCE": 0.7,
+   "bins_used": 7.0
+  },
+  "calibration-slope-and-citl": {
+   "citl": 0.49041462650586315,
+   "citl_figure": 0.49041462650586315,
+   "citl_se": 0.696974750851639,
+   "slope": 0.45258877106183365,
+   "slope_figure": 0.45258877106183365,
+   "slope_se": 0.7205177166792313
+  },
+  "c-statistic": {
+   "C": 0.8333333333333334
+  },
+  "regression-calibration": {
+   "R2": 0.8653846153846154,
+   "citl": 1.0,
+   "slope": 1.5
+  },
+  "decision-curve": {
+   "model_at_0.25": 0.2666666666666667,
+   "model_at_0.5": 0.0,
+   "treat_all_at_0.25": 0.20000000000000004,
+   "treat_all_at_0.5": -0.19999999999999996
+  },
+  "bootstrap-bca-intervals": {
+   "a": 0.08485281374238571,
+   "lower": 2.7886936940466027,
+   "upper": 6.589570344613226,
+   "z0": 0.2533471031357998
+  },
+  "residual-summaries": {
+   "iqr": 2.0,
+   "mean_residual": 0.6,
+   "median_residual": 1.0,
+   "q25": -1.0,
+   "q75": 1.0,
+   "q95": 2.5999999999999996,
+   "residual_vs_predicted_corr": 0.6289709020331509,
+   "skew": 0.34362159674454545,
+   "std_residual": 1.6733200530681511
+  },
+  "residuals-by-bin": {
+   "high_bias": -2.3333333333333335,
+   "high_mae": 2.3333333333333335,
+   "high_n": 3.0,
+   "high_rmse": 2.516611478423583,
+   "low_bias": 0.3333333333333333,
+   "low_mae": 1.0,
+   "low_n": 3.0,
+   "low_rmse": 1.0
+  },
+  "bland-altman": {
+   "loa_high": 2.8347438331943104,
+   "loa_low": -1.6347438331943103,
+   "mean_diff": 0.6,
+   "n_outside_loa": 0.0,
+   "std_diff": 1.140175425099138
+  },
+  "permutation-importance": {
+   "x1_importance": 1.3333333333333333,
+   "x1_repeat_1": 2.2857142857142856,
+   "x1_repeat_2": 0.8,
+   "x1_repeat_3": 0.9142857142857143,
+   "x1_sd": 0.8267632157794553,
+   "x1_std_sklearn": 0.675049338920737,
+   "x2_importance": 0.0
+  },
+  "partial-dependence": {
+   "PD(x1 = 1)": 5.999999999999996,
+   "PD(x1 = 2)": 7.999999999999997,
+   "PD(x1 = 3)": 9.999999999999998,
+   "PD(x1 = 4)": 12.0,
+   "PD(x1 = 5)": 14.000000000000002
+  },
+  "shap-values": {
+   "linear E[f]": 10.0,
+   "linear phi x1, row 1": -4.000000000000003,
+   "linear phi x2, row 5": 2.0,
+   "tree E[f]": 10.0,
+   "tree phi x1, row 1": -4.0,
+   "tree phi x1, row 5": 2.666666666666666,
+   "tree phi x2, row 5": 0.0
+  },
+  "subgroup-analysis": {
+   "F": 1.2909944487358056,
+   "M": 1.61245154965971,
+   "groups shown": 2.0,
+   "overall": 1.3228756555322954
+  },
+  "glm-coefficients": {
+   "former": -5.9999999999999805,
+   "intercept": 133.99999999999994,
+   "never": -12.999999999999979,
+   "rank with every level kept": 3.0
+  },
+  "seed-sensitivity": {
+   "cv_percent": 73.57328385899815,
+   "max": 5.56,
+   "mean": 2.695,
+   "min": 1.0,
+   "robust_10pct": 0.0,
+   "sd": 1.9828
+  },
+  "table-one": {
+   "SMD age": 3.2001773000527716,
+   "SMD site": 2.8284271247461903,
+   "SMD smoker": 0.7071067811865475,
+   "p age": 0.1,
+   "p site": 0.5999999999999996,
+   "p smoker": 1.0,
+   "q age": 0.30000000000000004,
+   "q site": 0.8999999999999995,
+   "q smoker": 1.0
+  },
+  "welch-t-test": {
+   "Student p, second pair": 0.1681885505568832,
+   "Welch df, second pair": 2.249027237354086,
+   "Welch p, second pair": 0.22095263673215568,
+   "df": 4.000000000000001,
+   "p": 0.07048399691021992,
+   "t": -2.449489742783178
+  },
+  "paired-t-test": {
+   "p": 0.0230503650132438,
+   "t": 3.585685828003181
+  },
+  "welch-anova": {
+   "F": 10.204724409448819,
+   "df1": 2.0,
+   "df2": 3.789473684210526,
+   "p": 0.02980749170214251
+  },
+  "wilcoxon-signed-rank": {
+   "R 4.0-4.5 p": 0.027801830120072424,
+   "R 4.0-4.5 p (zeros)": 0.04231527490571407,
+   "SciPy p": 0.025390625,
+   "SciPy p (zeros)": 0.039062500000000014,
+   "SciPy statistic": 5.5,
+   "SciPy statistic (zeros)": 3.0,
+   "V": 49.5,
+   "V (zeros)": 45.0,
+   "p": 0.025390625,
+   "p (zeros)": 0.0546875
+  },
+  "mann-whitney": {
+   "SciPy p, larger example": 0.09620204088643224,
+   "W": 1.0,
+   "W, larger example": 9.0,
+   "normal approximation p (contrast)": 0.16415972847851518,
+   "p": 0.3,
+   "p, larger example": 0.08741258741258741
+  },
+  "kruskal-wallis": {
+   "H": 5.790909090909089,
+   "p": 0.05527389488603759
+  },
+  "chi-square": {
+   "X2 (Yates)": 3.3482142857142856,
+   "X2 uncorrected (contrast)": 4.821428571428571,
+   "X2, 2x3": 5.6000000000000005,
+   "df, 2x3": 2.0,
+   "p (Yates)": 0.06727796053834913,
+   "p uncorrected (contrast)": 0.02810804014715184,
+   "p, 2x3": 0.06081006262521795,
+   "smallest expected": 7.0
+  },
+  "cramers-v": {
+   "V from the Yates X2 (contrast)": 0.33407655239053047,
+   "V, 2x2": 0.40089186286863654,
+   "V, 2x3": 0.43204937989385733
+  },
+  "fisher-exact": {
+   "CI lower": 0.0319659582558948,
+   "CI upper": 466.6212741654396,
+   "ad/bc (contrast)": 5.0,
+   "odds ratio (conditional MLE)": 3.8729842241765646,
+   "p": 0.4642857142857143
+  },
+  "shapiro-wilk": {
+   "W": 0.9642857142857142,
+   "p": 0.6368868450289632
+  },
+  "correlation-tests": {
+   "kendall p": 0.75,
+   "kendall r": 0.33333333333333337,
+   "pearson p": 0.3999999999999999,
+   "pearson r": 0.6000000000000001,
+   "spearman p": 0.3999999999999999,
+   "spearman r": 0.6000000000000001
+  },
+  "multiplicity": {
+   "BH q1": 0.039999999999999994,
+   "BH q2": 0.039999999999999994,
+   "BH q3": 0.039999999999999994,
+   "BH q4": 0.5,
+   "Bonferroni q3": 0.12,
+   "FWER (20 tests)": 0.6415140775914581,
+   "Holm q2": 0.06,
+   "expected by chance (20 tests)": 1.0
+  }
+ }
+}

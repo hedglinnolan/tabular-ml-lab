@@ -40,18 +40,29 @@ def _isolated_session_state():
 
 
 def test_tripod_tracker():
+    """TRIPOD+AI: the count covers only the items the app can help with."""
+    from ml.tripod_ai import EVIDENCE, NOT_YET
     tracker = TRIPODTracker()
     done, total = tracker.get_progress()
     assert done == 0
-    assert total == len(TRIPOD_ITEMS)
+    # Main sub-items only; 6b, 12g, 26 and 27a are the researcher's when the app
+    # recorded nothing for them.
+    app_side = [i for i in TRIPOD_ITEMS if i["owner"] != "researcher"
+                and i["checklist"] == "TRIPOD+AI"
+                and EVIDENCE[i["auto_key"]].when_absent == NOT_YET]
+    assert total == len(app_side)
 
     tracker.mark_complete("outcome_defined", note="Glucose level", page_ref="Upload")
-    done, total = tracker.get_progress()
-    assert done == 1
+    assert tracker.get_progress()[0] == 0, "a partly item is not done"
+    tracker.mark_complete("missing_data", note="median", complete=True)
+    assert tracker.get_progress()[0] == 1
+    # An item the app cannot know cannot be ticked by the app.
+    tracker.mark_complete("funding", note="ticked by hand", complete=True)
+    assert tracker.get_progress()[0] == 1
 
     df = tracker.get_checklist_df()
-    assert len(df) == len(TRIPOD_ITEMS)
-    assert "✅" in df["Status"].values
+    assert len(df) == len(TRIPOD_ITEMS) == 65
+    assert df["Status"].str.startswith("◐").sum() == 1
 
 
 def test_methods_section():
@@ -479,7 +490,7 @@ def test_methods_section_prefers_manuscript_context_over_session_state_model_dri
         )
 
         assert 'The manuscript-primary model was **Ridge Regression**.' in text
-        assert 'The best model by RMSE was **Random Forest**.' in text
+        assert 'Of the models marked for the paper, **Random Forest** ranked first on RMSE.' in text
         assert '**XGB:**' not in text
         assert '**Ridge Regression:**' in text and '**Random Forest:**' in text
     finally:
@@ -516,7 +527,7 @@ def test_methods_results_draft_marks_boundary_and_orders_metrics_from_outputs():
     assert '**Ridge Regression:** RMSE: 0.3000; MAE: 0.2000; R2: 0.8000' in text
 
 
-def test_methods_results_draft_does_not_infer_manuscript_primary_from_best_model_name():
+def test_methods_results_draft_does_not_infer_manuscript_primary_or_rank_on_the_test_set():
     text = generate_methods_section(
         data_config={},
         preprocessing_config={'missing_data': {'label': 'median imputation'}},
@@ -539,7 +550,9 @@ def test_methods_results_draft_does_not_infer_manuscript_primary_from_best_model
     )
 
     assert 'The manuscript-primary model was' not in text
-    assert 'The best model by held-out metric was **Random Forest**.' in text
+    # rf has the lower test RMSE; the draft does not rank on it (K7, D14).
+    assert 'best model' not in text.lower()
+    assert 'Random Forest**, chosen on' not in text
     assert 'No manuscript-primary model was explicitly selected in the workflow.' in text
 
 
@@ -571,7 +584,7 @@ def test_generate_latex_report_uses_frozen_manuscript_subset_and_primary_model()
     )
 
     assert 'The manuscript-primary model was \\textbf{Ridge Regression}.' in latex
-    assert 'The best model by RMSE was \\textbf{Random Forest}.' in latex
+    assert 'Of the models marked for the paper, \\textbf{Random Forest} ranked first on RMSE.' in latex
     assert 'XGB' not in latex
     assert 'Ridge Regression & 0.4200' in latex
     assert 'Random Forest & 0.3500' in latex
@@ -597,7 +610,8 @@ def test_generate_latex_report_does_not_infer_primary_model_from_best_by_metric_
     )
 
     assert 'The manuscript-primary model was' not in latex
-    assert 'The best model by RMSE was \\textbf{Random Forest}. No manuscript-primary model was explicitly selected in the workflow.' in latex
+    assert ('The primary model was \\textbf{Random Forest}, chosen on its rank among the models '
+            'marked for the paper on RMSE.') in latex
 
 
 def test_generate_latex_report_uses_analysis_population_and_human_model_labels():
@@ -625,7 +639,8 @@ def test_generate_latex_report_uses_analysis_population_and_human_model_labels()
         n_test=100,
     )
 
-    assert "A total of 950 participants were included in the analysis." in latex
+    assert ("The analysis included 950 observations in the analysis cohort: "
+            "700 training, 150 validation and 100 test.") in latex
     assert "Histogram Gradient Boosting (Regression)" in latex
     assert "Neural Network (MLP)" in latex
     assert "HISTGB_REG" not in latex

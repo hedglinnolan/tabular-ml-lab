@@ -17,7 +17,10 @@ import pandas as pd
 from pandas.api import types as _pdt
 from enum import Enum
 from ml.clinical_units import infer_unit
-from ml.physiology_reference import load_reference_bundle, match_variable_key, get_improbability_band
+from ml.physiology_reference import (
+    load_reference_bundle, match_variable_key, get_improbability_band,
+    plausibility_band_exceeded, plausibility_flag_share,
+)
 from ml.outliers import detect_outliers
 
 
@@ -28,6 +31,10 @@ class DataSufficiencyLevel(Enum):
     LIMITED = "limited"        # May constrain complex models
     SCARCE = "scarce"          # Strong regularization needed
     CRITICAL = "critical"      # Only simplest models viable
+
+
+#: Most sufficient first; a later position is less favorable.
+_SUFFICIENCY_ORDER = list(DataSufficiencyLevel)
 
 
 class WarningLevel(Enum):
@@ -638,54 +645,75 @@ def assess_data_sufficiency(
     _pop = f" {population.strip()}" if population and population.strip() else ""
 
     narratives = []
-    level = DataSufficiencyLevel.ADEQUATE
 
-    # Basic sample size check
+    # Basic sample size check: the level the row count alone gives.
     if n < 50:
-        level = DataSufficiencyLevel.CRITICAL
-        narratives.append(f"Very small sample (n={n:,}{_pop}). Only the simplest models are viable.")
+        n_level = DataSufficiencyLevel.CRITICAL
+        n_sentence = f"Very small sample (n={n:,}{_pop}). Only the simplest models are viable."
     elif n < 100:
-        level = DataSufficiencyLevel.SCARCE
-        narratives.append(f"Small sample (n={n:,}{_pop}). Strong regularization recommended.")
+        n_level = DataSufficiencyLevel.SCARCE
+        n_sentence = f"Small sample (n={n:,}{_pop}). Strong regularization recommended."
     elif n < 500:
-        level = DataSufficiencyLevel.LIMITED
-        narratives.append(f"Modest sample size (n={n:,}{_pop}). Complex models may overfit.")
+        n_level = DataSufficiencyLevel.LIMITED
+        n_sentence = f"Modest sample size (n={n:,}{_pop}). Complex models may overfit."
     elif n < 5000:
-        level = DataSufficiencyLevel.ADEQUATE
-        narratives.append(f"Adequate sample size (n={n:,}{_pop}) for most model types.")
+        n_level = DataSufficiencyLevel.ADEQUATE
+        n_sentence = f"Adequate sample size (n={n:,}{_pop}) for most model types."
     else:
-        level = DataSufficiencyLevel.ABUNDANT
-        narratives.append(f"Large sample (n={n:,}{_pop}). All model types are viable.")
-    
+        n_level = DataSufficiencyLevel.ABUNDANT
+        n_sentence = f"Large sample (n={n:,}{_pop}). All model types are viable."
+
+    # The rating is the LEAST favorable of the row count, the ratio and the
+    # events per parameter. This used `min` over the list order, which keeps the
+    # MORE favorable level: 2,000 predictors on 1,000 rows read "adequate", and
+    # 40 rows with p/n of 0.75 were raised from critical to scarce.
+    level = n_level
+    lowered_by: List[str] = []
+
+    def _at_most(cap: "DataSufficiencyLevel", why: str) -> None:
+        nonlocal level
+        if _SUFFICIENCY_ORDER.index(cap) > _SUFFICIENCY_ORDER.index(level):
+            level = cap
+            lowered_by.append(why)
+
     # Feature-to-sample ratio check
     if p_n_ratio > 1.0:
-        level = min(level, DataSufficiencyLevel.CRITICAL, key=lambda x: list(DataSufficiencyLevel).index(x))
+        _at_most(DataSufficiencyLevel.CRITICAL, "more predictors than rows")
         narratives.append(f"More features than samples (p/n={p_n_ratio:.2f}). Regularization essential; consider dimensionality reduction.")
     elif p_n_ratio > 0.5:
-        level = min(level, DataSufficiencyLevel.SCARCE, key=lambda x: list(DataSufficiencyLevel).index(x))
+        _at_most(DataSufficiencyLevel.SCARCE, "the predictor-to-row ratio")
         narratives.append(f"High dimensionality (p/n={p_n_ratio:.2f}). Regularized models preferred.")
     elif p_n_ratio > 0.1:
         narratives.append(f"Moderate dimensionality (p/n={p_n_ratio:.2f}).")
     else:
         narratives.append(f"Low dimensionality (p/n={p_n_ratio:.2f}). Feature space is manageable.")
-    
+
     # Events per candidate PARAMETER (classification). §A5.4's denominator, and
     # the sentence names what it counted so a reader can check the arithmetic.
     if task_type == 'classification':
         epv = _ss.events_per_parameter(minority_class_size, n_parameters)
         if epv is not None:
             if epv < 5:
-                level = min(level, DataSufficiencyLevel.CRITICAL, key=lambda x: list(DataSufficiencyLevel).index(x))
+                _at_most(DataSufficiencyLevel.CRITICAL, "the events per candidate parameter")
             elif epv < _ss.CAUTION_EPV:
-                level = min(level, DataSufficiencyLevel.SCARCE, key=lambda x: list(DataSufficiencyLevel).index(x))
+                _at_most(DataSufficiencyLevel.SCARCE, "the events per candidate parameter")
             narratives.append(
                 _ss.epv_sentence(epv, minority_class_size, n_parameters))
 
+    # The row-count sentence leads. When a later check lowered the rating, it
+    # does not call the sample adequate for most models: it states the count
+    # and says what set the rating.
+    if level == n_level:
+        narratives.insert(0, n_sentence)
+    else:
+        narratives.insert(0, f"Sample size n={n:,}{_pop}; the rating is {level.value}, set by "
+                             f"{' and '.join(dict.fromkeys(lowered_by))} (the row count alone "
+                             f"would rate it {n_level.value}).")
 
     # Observations per parameter heuristics for neural nets
     if n < p * 20:
         narratives.append("Neural networks may struggle: typically need 20+ samples per input feature.")
-    
+
     narrative = " ".join(narratives)
     return level, narrative
 
@@ -873,7 +901,8 @@ def compute_dataset_profile(
     target_col: Optional[str] = None,
     feature_cols: Optional[List[str]] = None,
     task_type: Optional[str] = None,
-    outlier_method: str = "iqr"
+    outlier_method: str = "iqr",
+    plausibility_preset: Optional[str] = None,
 ) -> DatasetProfile:
     """
     Compute a comprehensive dataset profile.
@@ -883,11 +912,15 @@ def compute_dataset_profile(
         target_col: Name of target column (optional)
         feature_cols: List of feature columns (optional, defaults to all non-target)
         task_type: 'regression' or 'classification' (optional, will infer if not provided)
-    
+        plausibility_preset: name in `ml.physiology_reference.PLAUSIBILITY_PRESETS`;
+            None is the default (Standard).
+
     Returns:
         DatasetProfile with all diagnostics
     """
     from datetime import datetime
+
+    plausibility_flag_share(plausibility_preset)  # an unknown name fails here
     
     n = len(df)
     if n == 0 or len(df.columns) == 0:
@@ -1013,7 +1046,8 @@ def compute_dataset_profile(
             improbable_low, improbable_high, improbable_unit = improbability
             converted = col_data * inferred_unit_info['conversion_factor']
             out_rate = ((converted < improbable_low) | (converted > improbable_high)).sum() / len(converted)
-            if out_rate > 0.05:
+            # The chosen preset's share (`PLAUSIBILITY_PRESETS`); was `> 0.05`.
+            if plausibility_band_exceeded(out_rate, plausibility_preset):
                 # `MISC-018`: p01–p99 is an improbability band, not a reference
                 # interval. Same fact, same register as `ml/eda_actions.py`.
                 physio_flags.append(

@@ -45,7 +45,13 @@ def plausibility_row_mask(
     lower_bounds: Sequence[Optional[float]],
     upper_bounds: Sequence[Optional[float]],
 ) -> np.ndarray:
-    """Compute a row-level mask: True = keep row (all gated cols in range)."""
+    """Compute a row-level mask: True = keep row (no gated value out of range).
+
+    A missing value is not out of range. `>=` and `<=` are False for NaN, so
+    the comparisons are negated rather than direct: otherwise "remove
+    out-of-range rows" also removed every row with a blank in a gated column,
+    which the clip mode, leaving NaN as NaN, never did.
+    """
     X_arr = np.asarray(X, dtype=float)
     n_cols = min(X_arr.shape[1], len(lower_bounds), len(upper_bounds))
     keep = np.ones(X_arr.shape[0], dtype=bool)
@@ -53,9 +59,9 @@ def plausibility_row_mask(
         low = lower_bounds[idx] if idx < len(lower_bounds) else None
         high = upper_bounds[idx] if idx < len(upper_bounds) else None
         if low is not None and not (isinstance(low, float) and np.isnan(low)):
-            keep &= X_arr[:, idx] >= float(low)
+            keep &= ~(X_arr[:, idx] < float(low))
         if high is not None and not (isinstance(high, float) and np.isnan(high)):
-            keep &= X_arr[:, idx] <= float(high)
+            keep &= ~(X_arr[:, idx] > float(high))
     return keep
 
 

@@ -30,6 +30,7 @@ from utils.session_state import (
     TaskTypeDetection, CohortStructureDetection, log_methodology
 )
 from utils.storyline import render_breadcrumb, render_page_navigation
+from utils.faq_links import render_faq_link
 from data_processor import get_numeric_columns
 from utils.perf_cache import cached_numeric_summary, cached_target_correlations
 from utils.theme import (
@@ -49,6 +50,10 @@ from ml.regime import (
 )
 from ml.eda_recommender import compute_dataset_signals, recommend_eda, DatasetSignals, EDARecommendation
 from ml import eda_actions
+from ml.physiology_reference import (
+    PLAUSIBILITY_PRESETS, DEFAULT_PLAUSIBILITY_PRESET, PLAUSIBILITY_PRESET_KEY,
+    plausibility_preset_help, plausibility_preset_label,
+)
 from ml.plot_narrative import (
     narrative_eda_influence,
     narrative_eda_normality,
@@ -68,7 +73,7 @@ render_step_indicator(2, "Exploratory Data Analysis")
 st.title("📈 Explore Your Data")
 render_breadcrumb("02_EDA")
 from utils.test_lockbox import render_lockbox_status
-render_lockbox_status("Descriptive views below cover every row you are working with; automated selection and modeling decisions use training rows only.")
+render_lockbox_status("Every view on this page uses the training rows only: the held-out test rows are left out of every table, chart and check below.")
 render_page_navigation("02_EDA")
 
 # ============================================================================
@@ -110,6 +115,38 @@ if st.session_state.get("feature_engineering_applied"):
         "EDA now analyzes the engineered data. To revert: re-upload on Upload & Audit."
     )
 
+# ── Sealed rows: no view on this page reads them ─────────
+# `utils/test_lockbox.py`'s contract: "Every target-aware step upstream of
+# Train & Compare — feature-engineering fits, feature selection,
+# target-association views — operates on training rows only, via
+# train_row_mask()." This page used to mask only the dataset profile and the
+# quick baselines; its descriptive views (Features vs Target, correlations,
+# distributions, clustering, every EDA action) read every row, so a reader of
+# the held-out rows' outcome relationships could shape the analysis.
+#
+# `df` is rebound to the training rows HERE, before anything reads it, so
+# every view below is scoped by construction rather than call by call.
+# `_all_df` is kept only for the counts the page states about the whole table.
+#
+# Nothing on this page edits data: repairs, unit handling and cleaning live on
+# Upload & Audit, Preprocess and Train & Compare, which read `get_data()`
+# themselves and still apply to every row.
+from utils.test_lockbox import train_row_mask
+
+_all_df = df
+# train_row_mask already returns all-True in exploratory mode and with no
+# lockbox, so the scoping claim below follows from the mask rather than from a
+# second reading of the same state.
+_train_mask = train_row_mask(_all_df.index)
+_train_df = _all_df.loc[_train_mask]
+# A lockbox that sealed everything would leave nothing to show; fall back
+# rather than crash, and do not claim a scoping that did not happen.
+if _train_df.empty:
+    _train_df = _all_df
+    _train_mask = pd.Series(True, index=_all_df.index)
+_lockbox_scoped = bool((~_train_mask).any())
+df = _train_df
+
 target_col = data_config.target_col if data_config else None
 feature_cols = (
     data_config.feature_cols
@@ -148,53 +185,52 @@ _TYPE_COUNT_RULE = (
 # exist: 809:1 (21,849/27) inside a draft whose own first sentence said 6,297
 # observations (`DRIVE-066`). Every sentence below that quotes this number also
 # names its denominator.
+#
+# `_analysis_n` counts the rows this page reads, which with a lockbox set are
+# the unsealed rows — training AND validation, because validation rows are
+# divided off only on Train & Compare. The ratios below are computed on them.
+# The sentences that carry a sample size state the whole analysis cohort and
+# its partition (owner decision, Dec 2026), via `cohort_partition_phrase`:
+# "6,297 observations in the analysis cohort: 4,408 training, 944 validation
+# and 945 test", or, before the split, training and validation combined.
+from ml.sample_size_claim import cohort_partition_phrase
+
 _analysis_n = (int(df[target_col].notna().sum()) if _has_target else int(len(df)))
 _analysis_n_is_subset = _analysis_n < len(df)
-_ANALYSIS_POP_PHRASE = (
-    f"{_analysis_n:,} rows with a value for `{target_col}`"
-    if _analysis_n_is_subset else f"{_analysis_n:,} rows"
+_cohort_mask = (_all_df[target_col].notna() if _has_target
+                else pd.Series(True, index=_all_df.index))
+_cohort_n = int(_cohort_mask.sum())
+_cohort_test_n = int((_cohort_mask & ~_train_mask).sum())
+try:
+    from utils.workflow_provenance import get_provenance as _get_prov
+    _split_rec = _get_prov().split
+    _split_counts = ((_split_rec.train_n, _split_rec.val_n, _split_rec.test_n)
+                     if _split_rec is not None else (None, None, None))
+except Exception:
+    _split_counts = (None, None, None)
+# A recorded split is quoted only if it agrees with the rows sealed here.
+if _lockbox_scoped and _split_counts[2] != _cohort_test_n:
+    _split_counts = (None, None, None)
+_ANALYSIS_POP_PROSE = cohort_partition_phrase(
+    _cohort_n,
+    test_n=_split_counts[2] if _split_counts[2] is not None else _cohort_test_n,
+    train_n=_split_counts[0], val_n=_split_counts[1],
+    with_outcome=_cohort_n < len(_all_df),
 )
-_ANALYSIS_POP_PROSE = (
-    f"{_analysis_n:,} observations with a recorded outcome"
-    if _analysis_n_is_subset else f"{_analysis_n:,} observations"
-)
+_ANALYSIS_POP_PHRASE = _ANALYSIS_POP_PROSE
+# What the ratios below are computed on.
+_RATIO_BASE = (f"{_analysis_n:,} training and validation observations"
+               if _lockbox_scoped else f"{_analysis_n:,} observations")
 
-# ── Sealed rows, quarantined from the paths that model ───────────────────
-# `utils/test_lockbox.py`'s contract: "Every target-aware step upstream of
-# Train & Compare — feature-engineering fits, feature selection,
-# target-association views — operates on training rows only, via
-# train_row_mask()." This page did not call it. The two paths where that costs
-# something real are quarantined here, the same way pages/04 does it:
-#
-#   - the dataset profile, because it drives the model coach's picks, and a
-#     profile computed on held-out people lets the test set choose the models;
-#   - quick_probe_baselines, which runs its own 80/20 split and FITS models —
-#     a modeling step wearing an EDA costume, reporting a score for rows it
-#     has already been shown.
-#
-# Descriptive views elsewhere on this page still cover every row, which is what
-# the lockbox status line above states. See CONTRACT-017 for the remainder.
-from utils.test_lockbox import train_row_mask
-
-# train_row_mask already returns all-True in exploratory mode and with no
-# lockbox, so the scoping claim below follows from the mask rather than from a
-# second reading of the same state.
-_train_mask = train_row_mask(df.index)
-_train_df = df.loc[_train_mask]
-# A lockbox that sealed everything would leave nothing to profile; fall back
-# rather than crash, and do not claim a scoping that did not happen.
-if _train_df.empty:
-    _train_df = df
-    _train_mask = pd.Series(True, index=df.index)
-_lockbox_scoped = bool((~_train_mask).any())
-
-# quick_probe_baselines is the one EDA action that fits models. Anything added
-# here gets the masked frame and says so on screen.
+# quick_probe_baselines is the one EDA action that fits models, and it was the
+# first one scoped to training rows. Every action now gets them (`df` is the
+# training frame), so both branches below return the same rows; the roster is
+# kept because the modeling action says so on screen.
 _TRAIN_ONLY_ACTIONS = {"quick_probe_baselines"}
 
 
 def _frame_for_action(run_action: str) -> pd.DataFrame:
-    """The rows an EDA action may see: training rows only if it models."""
+    """The rows an EDA action sees: the training rows, for every action."""
     return _train_df if run_action in _TRAIN_ONLY_ACTIONS else df
 
 
@@ -267,11 +303,22 @@ entity_id_final = cohort_structure_detection.entity_id_final
 regime = detect_regime(df, feature_cols, target_col)
 ledger = get_ledger()
 
+# The plausibility flag setting. Held under a key no widget
+# owns, so it survives a page switch; the control further down claims it.
+# A stored name the presets do not know (an old save file) reads as the
+# default and is rewritten, so the control shows the value in use.
+_plausibility_preset = st.session_state.get(PLAUSIBILITY_PRESET_KEY) or DEFAULT_PLAUSIBILITY_PRESET
+if _plausibility_preset not in PLAUSIBILITY_PRESETS:
+    _plausibility_preset = DEFAULT_PLAUSIBILITY_PRESET
+st.session_state[PLAUSIBILITY_PRESET_KEY] = _plausibility_preset
+
 # Dataset profile (cached)
 @st.cache_data(show_spinner="Profiling dataset structure (one-time per dataset)…")
-def _compute_profile(_df, target, features, task_type, outlier_method, data_id=None):
+def _compute_profile(_df, target, features, task_type, outlier_method,
+                     plausibility_preset=None, data_id=None):
     from ml.dataset_profile import compute_dataset_profile
-    return compute_dataset_profile(_df, target, features, task_type, outlier_method)
+    return compute_dataset_profile(_df, target, features, task_type, outlier_method,
+                                   plausibility_preset=plausibility_preset)
 
 # EDA settings in sidebar
 with st.sidebar:
@@ -286,6 +333,7 @@ with st.sidebar:
 profile = _compute_profile(
     _train_df, target_col or feature_cols[0],
     feature_cols, task_type_final or "regression", outlier_method,
+    plausibility_preset=_plausibility_preset,
     data_id=_train_fingerprint,
 )
 st.session_state["dataset_profile"] = profile
@@ -297,25 +345,29 @@ st.session_state["dataset_profile"] = profile
 st.session_state["dataset_profile_scope"] = {
     "rows": "training" if _lockbox_scoped else "all",
     "n_rows": int(_train_mask.sum()),
-    "n_rows_total": int(len(df)),
+    "n_rows_total": int(len(_all_df)),
     "reason": ("held-out test rows are excluded to prevent selection leakage"
                if _lockbox_scoped else "no rows are sealed in this analysis"),
 }
 if _lockbox_scoped:
     st.caption(
-        f"The dataset profile and quick baselines see n={int(_train_mask.sum())} "
-        f"training rows; {_TRAIN_SCOPE_CAPTION}"
+        f"Every view on this page, the dataset profile and the quick baselines "
+        f"included, sees the n={int(_train_mask.sum())} training rows of the "
+        f"{len(_all_df):,} rows you are working with; {_TRAIN_SCOPE_CAPTION}"
     )
 
 # Signals (cached)
 @st.cache_data(show_spinner="Scanning statistical signals (one-time per dataset)…")
-def _compute_signals(_df, target, task_type, cohort_type, entity_id, outlier_method, _feature_cols=None, data_id=None):
-    return compute_dataset_signals(_df, target, task_type, cohort_type, entity_id, outlier_method=outlier_method, feature_cols=_feature_cols)
+def _compute_signals(_df, target, task_type, cohort_type, entity_id, outlier_method, _feature_cols=None,
+                     plausibility_preset=None, data_id=None):
+    return compute_dataset_signals(_df, target, task_type, cohort_type, entity_id, outlier_method=outlier_method,
+                                   feature_cols=_feature_cols, plausibility_preset=plausibility_preset)
 
 try:
     signals = _compute_signals(
         df, target_col, task_type_final, cohort_type_final, entity_id_final, outlier_method,
         _feature_cols=feature_cols,
+        plausibility_preset=_plausibility_preset,
         data_id=_data_fingerprint,
     )
 except Exception as e:
@@ -326,7 +378,9 @@ except Exception as e:
         cohort_type_final=cohort_type_final, entity_id_final=entity_id_final,
     )
 
-eda_recommendations = recommend_eda(signals)
+# Classic has no plausibility card; the outlier advice sends a suspected entry
+# error to Upload & Audit and the Preprocess filter instead.
+eda_recommendations = recommend_eda(signals, door="classic")
 
 
 # ============================================================================
@@ -376,12 +430,12 @@ def _auto_generate_insights():
         ledger.upsert(Insight(
             id="eda_sufficiency_insufficient",
             source_page="02_EDA", category="sufficiency", severity="blocker",
-            finding=f"Sample size may be insufficient ({_ANALYSIS_POP_PHRASE}, {_cands.screened} candidate predictors, {_suff_ratio_str} observations per candidate)",
+            finding=f"Sample size may be insufficient ({_ANALYSIS_POP_PHRASE}; {_cands.screened} candidate predictors, {_suff_ratio_str} observations per candidate in the {_RATIO_BASE})",
             implication="Complex models will likely overfit. Prefer simple baselines.",
             recommended_action="Reduce features or gather more data",
             manuscript_text=(
                 f"the sample size was small relative to the number of candidate "
-                f"predictors ({_ANALYSIS_POP_PROSE}, {_cand_text}), "
+                f"predictors ({_ANALYSIS_POP_PROSE}; {_cand_text}), "
                 f"which limits statistical power and increases overfitting risk"
             ),
             relevant_pages=["04_Feature_Selection", "06_Train_and_Compare", "10_Report_Export"],
@@ -391,12 +445,12 @@ def _auto_generate_insights():
         ledger.upsert(Insight(
             id="eda_sufficiency_borderline",
             source_page="02_EDA", category="sufficiency", severity="warning",
-            finding=f"Data sufficiency is {sufficiency} ({_ANALYSIS_POP_PHRASE}, {_cands.screened} candidate predictors)",
+            finding=f"Data sufficiency is {sufficiency} ({_ANALYSIS_POP_PHRASE}; {_cands.screened} candidate predictors)",
             implication="Prefer simpler models and tighter regularization.",
             recommended_action="Consider feature reduction before complex modeling",
             manuscript_text=(
                 f"the modest ratio of observations to candidate predictors "
-                f"({_ANALYSIS_POP_PROSE}, {_cand_text}) constrained the "
+                f"({_ANALYSIS_POP_PROSE}; {_cand_text}) constrained the "
                 f"model complexity that could be reliably supported"
             ),
             relevant_pages=["04_Feature_Selection", "06_Train_and_Compare"],
@@ -775,18 +829,19 @@ def _auto_generate_insights():
             # manuscript prose by capturing what is between them, so the
             # ratio and its population travel together into the draft.
             finding=(f"Large sample-to-feature ratio ({n_p_ratio:.0f}:1 — "
-                     f"{_ANALYSIS_POP_PROSE} over {regime.n_features} "
-                     f"predictors) — plenty of data relative to complexity"),
+                     f"{_RATIO_BASE} over {regime.n_features} "
+                     f"predictors; {_ANALYSIS_POP_PROSE}) — plenty of data relative to complexity"),
             implication="You can afford more complex models (deep trees, neural nets) without overfitting. Cross-validation will be reliable.",
             manuscript_text=(f"the sample size was large relative to the number of "
                              f"predictors ({n_p_ratio:.0f}:1 observations per "
-                             f"predictor, computed on the {_ANALYSIS_POP_PROSE}), "
+                             f"predictor, computed on the {_RATIO_BASE}; "
+                             f"{_ANALYSIS_POP_PROSE}), "
                              f"supporting stable model estimation"),
             recommended_action="Consider full model suite in Train & Compare",
             relevant_pages=["06_Train_and_Compare"],
             metadata={"n_p_ratio": float(n_p_ratio),
                       "n_analysis_rows": int(_analysis_n),
-                      "n_uploaded_rows": int(len(df))},
+                      "n_uploaded_rows": int(len(_all_df))},
             resolved=True, resolved_by="Positive signal — no action needed",
             resolved_on_page="02_EDA", auto_generated=True,
         ))
@@ -854,7 +909,10 @@ with cols[5]:
                      "limited": "Fair", "scarce": "Weak",
                      "critical": "Poor"}.get(sufficiency_val, sufficiency_val.title()[:4])
     st.metric("Sufficiency", _suff_display,
-              help=f"Data sufficiency: {sufficiency_val} (based on samples-per-feature ratio)")
+              help=(f"Data sufficiency: {sufficiency_val}. The least favorable of three "
+                    "checks: the number of rows, the predictor-to-row ratio, and (for a "
+                    "class outcome) events per candidate parameter. A rule of thumb, not a "
+                    "sample-size calculation."))
 
 # Alert ribbon — only if blockers exist
 if ledger.has_blockers():
@@ -1197,6 +1255,7 @@ with _eda_tabs[1]:
                      f"Informative missingness — none of the {_mt['n_tested']} columns tested track {target_col}"),
                     expanded=bool(_mt_sig),
                 ):
+                    render_faq_link("missingness-screen")
                     st.caption(
                         f"Each row compares **{target_col}** between the rows where that column is "
                         f"missing and the rows where it is present. A real gap means the values are "
@@ -1318,13 +1377,12 @@ with _eda_tabs[2]:
                 # alone is a single-column scan, not a frame-wide one.
                 _corr_missing_cells += int(df[target_col].isna().sum())
                 _corr_missing_known += 1
-        # The profile describes the TRAINING rows (`_train_df`), so its counts
-        # are exact for this purpose only when no rows are sealed. Where they
-        # are, fall back to the frame-wide flag: over-triggering costs a
-        # slower-but-exact rank path and a disclosed caveat, under-triggering
-        # costs the pairwise-complete cliff — 110.7 s at p=2,000 — that the
-        # substitution exists to avoid. Wrong in the safe direction, on purpose.
-        _corr_counts_exact = _corr_missing_known == len(corr_cols) and not _lockbox_scoped
+        # The profile and this correlation view both read the training rows
+        # (`df` is `_train_df`), so the profile's missing counts are exact for
+        # this view whether or not rows are sealed. They used to differ — the
+        # view read every row — and the sealed case fell back to the
+        # frame-wide flag, the safe direction.
+        _corr_counts_exact = _corr_missing_known == len(corr_cols)
         if _corr_counts_exact:
             _corr_has_missing = _corr_missing_cells > 0
             _corr_missing_fraction = (
@@ -1834,9 +1892,19 @@ with _eda_tabs[2]:
 
             try:
                 interactions = _compute_interactions(df, numeric_features, target_col, task_type_final, data_id=_data_fingerprint)
+                # A class this small makes the nearest-neighbor estimate
+                # unstable, so the gains are flagged rather than left to read
+                # as precise (`ml.eda_actions.MI_MIN_CLASS_ROWS`).
+                from ml.eda_actions import mi_unreliable_note, small_classes
+                _mi_small = (small_classes(df[target_col].dropna())
+                             if task_type_final != "regression" else [])
                 if interactions:
                     for a, b, gain in interactions:
-                        st.markdown(f"- **{a} × {b}** (MI gain: {gain:.4f})")
+                        st.markdown(f"- **{a} × {b}** (MI gain: {gain:.4f}"
+                                    + (", unreliable" if _mi_small else "") + ")")
+                    if _mi_small:
+                        st.caption(f"These mutual-information gains are "
+                                   f"{mi_unreliable_note(_mi_small)}.")
                 else:
                     st.caption("No strong interaction effects detected.")
             except Exception as e:
@@ -2022,6 +2090,7 @@ with _eda_tabs[2]:
                     else:
                         _labels = _fit["labels"]
                         _stability = _clus.seed_stability(_X, int(_k_choice))
+                        render_faq_link("clustering-stability")
 
                         # -- Sizes and stability, above the profile ------------
                         _size_rows = []
@@ -2143,6 +2212,7 @@ with _eda_tabs[2]:
                                     )
 
                         with _km_tabs[3]:
+                            render_faq_link("clustering-and-the-outcome")
                             if not _has_target:
                                 st.caption("No target selected, so there is nothing held out to test against.")
                             else:
@@ -2426,8 +2496,9 @@ if regime.show_macro_shape and numeric_features:
                         source_page="02_EDA", category="topology", severity="opportunity",
                         finding=f"Persistent loops detected in data manifold (H₁ max persistence = {h1_info['max_persistence']:.3f})",
                         implication="Data has non-trivial topological structure that linear models cannot capture",
-                        recommended_action="Consider TDA features in Feature Engineering",
-                        relevant_pages=["03_Feature_Engineering"],
+                        recommended_action=("Compare a flexible model (for example a tree ensemble) "
+                                            "with a linear one on cross-validation"),
+                        relevant_pages=["06_Train_and_Compare"],
                         resolved=True, resolved_by="Positive signal — no action needed",
                         resolved_on_page="02_EDA", auto_generated=True,
                     ))
@@ -2676,8 +2747,19 @@ ACTION_NEXT_STEPS = {
 }
 
 
+#: The Technical FAQ entry for each diagnostic that has one.
+_FAQ_FOR_ACTION = {
+    "plausibility_check": "plausibility-band",
+    "normality_residuals": "residual-normality",
+    "multicollinearity_vif": "variance-inflation-factor",
+    "influence_diagnostics": "leverage-and-cooks-distance",
+}
+
+
 def _run_and_show(action_id: str, title: str, run_action: str):
     """Run a diagnostic and display its figures, narrative, and next step."""
+    if action_id in _FAQ_FOR_ACTION:
+        render_faq_link(_FAQ_FOR_ACTION[action_id])
     from utils.llm_ui import build_llm_context, build_eda_full_results_context, render_interpretation_with_llm_button, gather_session_context
 
     # MERGE NOTE: `tab_key` went with main's tab strip, so the key prefix is
@@ -2709,6 +2791,9 @@ def _run_and_show(action_id: str, title: str, run_action: str):
                             "analysis": run_action,
                             "refused": _refused,
                             **({"reason": (result.get("warnings") or [""])[0]} if _refused else {}),
+                            # Settings the action ran under (the plausibility
+                            # preset), so the decision appendix states them.
+                            **(result.get("log_details") or {}),
                         },
                     )
                     # MERGE NOTE: three things happen here and all three are
@@ -2872,6 +2957,23 @@ st.caption(
     "in mmol/L being read as mg/dL — a mix-up that produces no statistical outliers at all."
 )
 if _has_physio_matches:
+    # Claimed on the run that renders it, before instantiation: a keyed
+    # widget's value is dropped at the end of any run that does not render it,
+    # so the setting itself lives under PLAUSIBILITY_PRESET_KEY and this
+    # control only reads and writes it.
+    def _keep_plausibility_preset():
+        st.session_state[PLAUSIBILITY_PRESET_KEY] = st.session_state["plausibility_preset_choice"]
+
+    st.session_state["plausibility_preset_choice"] = _plausibility_preset
+    st.radio(
+        "Flag a column when its share of values outside the band is above",
+        options=list(PLAUSIBILITY_PRESETS),
+        format_func=plausibility_preset_label,
+        key="plausibility_preset_choice",
+        on_change=_keep_plausibility_preset,
+        horizontal=True,
+        help=plausibility_preset_help(),
+    )
     _run_and_show("plausibility_check", "Physiologic Plausibility", "plausibility_check")
 else:
     st.caption(
@@ -2885,7 +2987,8 @@ else:
 st.markdown("---")
 st.header("Residual Normality")
 st.caption(
-    "Q-Q plot and Shapiro-Wilk on the residuals of a quick OLS fit. Residual normality, "
+    "Q-Q plot and a normality test on the residuals of a quick OLS fit (Shapiro-Wilk up to "
+    "5,000 residuals, D'Agostino-Pearson above, on every residual). Residual normality, "
     "not the normality of any single column, is what governs whether parametric confidence "
     "intervals and p-values from a linear model can be trusted."
 )
@@ -2944,6 +3047,7 @@ else:
 st.markdown("---")
 with st.expander("📄 Table 1 — Publication Summary", expanded=False):
     st.caption("Academic/publication-oriented cohort summary with CSV and LaTeX export.")
+    render_faq_link("table-one")
 
     from ml.table_one import Table1Config, generate_table1, table1_to_csv, table1_to_latex
     from data_processor import get_categorical_columns
@@ -3015,13 +3119,16 @@ with st.expander("📄 Table 1 — Publication Summary", expanded=False):
             st.caption("**Tests used:** " + ", ".join(
                 f"{var}: {test}" for var, test in table1_metadata["tests_used"].items()
             ))
+        if table1_metadata.get("test_rule_note"):
+            st.caption(table1_metadata["test_rule_note"])
 
         ex1, ex2 = st.columns(2)
         with ex1:
             csv_data = table1_to_csv(table1_df)
             st.download_button("📥 CSV", csv_data, "table1.csv", "text/csv", key="dl_table1_csv")
         with ex2:
-            latex_data = table1_to_latex(table1_df)
+            from ml.table_one import table1_test_notes
+            latex_data = table1_to_latex(table1_df, notes=table1_test_notes(table1_metadata))
             st.download_button("📥 LaTeX", latex_data, "table1.tex", "text/plain", key="dl_table1_latex")
 
 

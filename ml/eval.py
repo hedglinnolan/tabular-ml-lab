@@ -92,45 +92,188 @@ def calculate_regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict
     }
 
 
+#: What a metric key is called wherever a reader sees it. 'PR-AUC' holds
+#: `average_precision_score` (step-wise), not the trapezoidal area under the
+#: precision-recall curve, which is optimistic and a different number; the
+#: name says which. The key itself is unchanged so stored results still load.
+METRIC_DISPLAY_NAMES = {"PR-AUC": "Average precision (PR-AUC)"}
+
+
+def metric_display_names() -> dict:
+    """`METRIC_DISPLAY_NAMES`, each naming the event of a two-class outcome.
+
+    Average precision is read for one class, so its label says which:
+    "Average precision (PR-AUC) (event: obese)". `ml.event_class.with_event`
+    leaves a label alone when no two-class event is on record.
+    """
+    from ml.event_class import with_event
+    return {k: with_event(v) for k, v in METRIC_DISPLAY_NAMES.items()}
+
+
+def _proba_classes(y_true, y_proba, classes=None):
+    """The class labels the probability columns stand for, or None if unknown.
+
+    `classes` wins when given and there is one per column (the fitted model's
+    `classes_`). Otherwise: the labels in `y_true` when there is one per
+    column; else, since Classic encodes a class target 0..k-1, the integers
+    0..k-1 when `y_true` uses only those.
+    """
+    proba = np.asarray(y_proba)
+    k = proba.shape[1] if proba.ndim == 2 else 2
+    if classes is not None and len(np.asarray(classes)) == k:
+        return np.asarray(classes)
+    present = np.unique(np.asarray(y_true))
+    if len(present) == k:
+        return present
+    try:
+        ints = present.astype(int)
+        if np.array_equal(ints, present) and ints.min() >= 0 and ints.max() < k:
+            return np.arange(k)
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+# ── What "F1" means in this app ──────────────────────────────────────────────
+#
+# For a binary outcome, the F1 of the POSITIVE class; for more than two
+# classes, macro F1 (the unweighted mean of the per-class F1s). It used to be
+# `average='weighted'` everywhere, which for a binary outcome mixes in the
+# negative class's F1 by its share of the rows, so with a 90/10 split it is
+# mostly the majority class's score and not the number a reader means by F1.
+#
+# The positive class is the EVENT the researcher named on Upload & Audit
+# (`ml.event_class`). `ml/splits.py` encodes a two-class outcome with the event
+# as 1 and the other class as 0, so class 1 (`classes[-1]` of the codes) and
+# every `predict_proba(...)[:, 1]` are the event, whatever the labels are
+# called or how they sort.
+#
+# The metrics dicts keep the key 'F1'; what the user reads is `f1_label`,
+# "F1 (event: obese)", recorded per session by Train & Compare under
+# F1_LABEL_KEY.
+MACRO_F1_LABEL = "Macro F1"
+F1_LABEL_KEY = "f1_label"
+
+
+def positive_class_of(labels) -> Any:
+    """The positive class of an encoded binary outcome: code 1, the event."""
+    return np.unique(np.asarray(labels))[-1]
+
+
+def f1_metric(y_true, y_pred, classes=None) -> float:
+    """F1 as this app reports it: positive-class F1 (binary) or macro F1.
+
+    `classes` are the outcome's classes. Pass them whenever the rows at hand
+    might not show every class — a bootstrap resample, a small test set — or a
+    sample with no positive row would read its only class as the positive one.
+    Without them, the classes are those in `y_true` and `y_pred` together.
+    """
+    yt = np.asarray(y_true)
+    yp = np.asarray(y_pred)
+    cls = np.unique(np.concatenate([yt, yp]) if classes is None else np.asarray(classes))
+    if len(cls) > 2:
+        return float(f1_score(yt, yp, labels=cls, average="macro", zero_division=0))
+    return float(f1_score(yt, yp, labels=cls, average="binary", pos_label=cls[-1],
+                          zero_division=0))
+
+
+def f1_label(classes, positive_name: Optional[str] = None,
+             target: Optional[str] = None,
+             assigned_by: Optional[str] = None) -> str:
+    """`F1 (event: obese)` for two classes, `Macro F1` for more.
+
+    `positive_name` is the event's own label when the encoded value is not its
+    name (the split encodes the event as 1); default: the label itself.
+    `target` and `assigned_by` are accepted for older callers: the event is
+    named at upload now (`ml.event_class`), so how it was chosen is in the
+    decision log, not in every metric's name.
+    """
+    del target, assigned_by
+    cls = np.unique(np.asarray(classes))
+    if len(cls) > 2:
+        return MACRO_F1_LABEL
+    name = positive_name if positive_name is not None else cls[-1]
+    return f"F1 (event: {name})"
+
+
+def f1_display_name(default: str = "F1") -> str:
+    """The F1 label Train & Compare recorded for this session, else `default`.
+
+    A lazy read of the host's session so the report and manuscript modules can
+    name the class without each being handed it; outside a Streamlit session
+    (tests, the headless engine) it returns `default`.
+    """
+    try:
+        import streamlit as st
+        value = st.session_state.get(F1_LABEL_KEY)
+    except Exception:
+        value = None
+    return str(value) if value else default
+
+
 def calculate_classification_metrics(
     y_true: np.ndarray,
     y_pred: np.ndarray,
-    y_proba: Optional[np.ndarray] = None
+    y_proba: Optional[np.ndarray] = None,
+    classes: Optional[Any] = None,
+    proba_classes: Optional[Any] = None,
 ) -> Dict[str, float]:
     """
     Calculate classification metrics.
-    
+
     Args:
         y_true: True labels
         y_pred: Predicted labels
         y_proba: Predicted probabilities (optional)
-        
+        classes: the outcome's classes, for F1 (see `f1_metric`); also read as
+            the labels of `y_proba`'s columns when `proba_classes` is not given
+            and there is one per column
+        proba_classes: the labels of `y_proba`'s columns (the fitted model's
+            `classes_`), for log loss; inferred when not given (`_proba_classes`)
+
     Returns:
-        Dictionary with Accuracy, F1, ROC-AUC (if probas), LogLoss, PR-AUC
+        Dictionary with Accuracy, F1 (positive-class F1 for a binary outcome,
+        macro F1 for more classes), ROC-AUC (if probas), LogLoss, PR-AUC.
+        Each probability metric is computed on its own: one that cannot be
+        computed is absent, and the others are still reported.
     """
+    import logging
+    _log = logging.getLogger(__name__)
     metrics = {}
-    
+
     metrics['Accuracy'] = float(accuracy_score(y_true, y_pred))
-    metrics['F1'] = float(f1_score(y_true, y_pred, average='weighted'))
-    
+    metrics['F1'] = f1_metric(y_true, y_pred, classes=classes)
+
     if y_proba is not None:
+        binary = len(np.unique(y_true)) == 2
+        # ROC-AUC (binary or multiclass)
         try:
-            # ROC-AUC (binary or multiclass)
-            if len(np.unique(y_true)) == 2:
+            if binary:
                 metrics['ROC-AUC'] = float(roc_auc_score(y_true, y_proba[:, 1]))
             else:
-                metrics['ROC-AUC'] = float(roc_auc_score(y_true, y_proba, multi_class='ovr'))
-            
-            # Log Loss
-            metrics['LogLoss'] = float(log_loss(y_true, y_proba))
-            
-            # PR-AUC
-            if len(np.unique(y_true)) == 2:
-                metrics['PR-AUC'] = float(average_precision_score(y_true, y_proba[:, 1]))
+                # Macro one-vs-rest, the one multiclass AUC the app reports.
+                metrics['ROC-AUC'] = float(roc_auc_score(y_true, y_proba, multi_class='ovr',
+                                                         average='macro'))
         except Exception as e:
-            # If metrics fail, skip them
-            pass
-    
+            _log.warning("ROC-AUC not computed: %s", e)
+
+        # Log loss over the model's classes, so a test set that lacks one of
+        # them is still scored.
+        try:
+            metrics['LogLoss'] = float(log_loss(
+                y_true, y_proba, labels=_proba_classes(
+                    y_true, y_proba,
+                    proba_classes if proba_classes is not None else classes)))
+        except Exception as e:
+            _log.warning("Log loss not computed: %s", e)
+
+        # PR-AUC
+        if binary:
+            try:
+                metrics['PR-AUC'] = float(average_precision_score(y_true, y_proba[:, 1]))
+            except Exception as e:
+                _log.warning("PR-AUC not computed: %s", e)
+
     return metrics
 
 
@@ -466,6 +609,212 @@ def describe_fold_failures(model_label: str,
     return ''.join(parts)
 
 
+#: scikit-learn scoring string -> (name for a header, definition for a caption)
+_CV_METRIC_NAMES = {
+    'neg_root_mean_squared_error': (
+        'RMSE',
+        "the mean of the per-fold RMSE values (each fold's RMSE on its "
+        "held-out rows), not the square root of the mean MSE"),
+    'accuracy': (
+        'Accuracy',
+        "the mean of the per-fold accuracies (each fold's accuracy on its "
+        "held-out rows)"),
+}
+
+
+def cv_metric_definition(metric: str) -> str:
+    """What a cross-validated mean of `metric` is, for a caption.
+
+    The definitions in `_CV_METRIC_NAMES` for RMSE and accuracy; for any other
+    metric (the AUC the Train page ranks on), the same per-fold reading.
+    """
+    for name, definition in _CV_METRIC_NAMES.values():
+        if name == metric:
+            return definition
+    return (f"the mean of the per-fold {metric} values (each fold's {metric} on its "
+            f"held-out rows)")
+
+
+def _cv_splitter(cv_folds: int, task_type: str, cv_strategy: str,
+                 groups: Optional[np.ndarray]) -> Tuple[Any, Optional[np.ndarray], str]:
+    """The fold scheme for this split: (splitter, groups to pass, strategy).
+
+    One function so the score-only path and the out-of-fold path below cannot
+    disagree about which rows form a fold.
+    """
+    strat = (cv_strategy or 'standard').lower()
+    cv_groups = None
+    if strat == 'group' and groups is not None and len(np.unique(groups)) >= 2:
+        # Never ask for more folds than there are groups.
+        n_splits = max(2, min(cv_folds, int(len(np.unique(groups)))))
+        cv = None
+        if task_type == 'classification':
+            try:
+                from sklearn.model_selection import StratifiedGroupKFold
+                cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
+            except ImportError:
+                cv = None
+        if cv is None:
+            from sklearn.model_selection import GroupKFold
+            cv = GroupKFold(n_splits=n_splits)
+        cv_groups = groups
+    elif strat == 'time':
+        from sklearn.model_selection import TimeSeriesSplit
+        cv = TimeSeriesSplit(n_splits=cv_folds)
+    elif task_type == 'classification':
+        cv = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=42)
+    else:
+        cv = KFold(n_splits=cv_folds, shuffle=True, random_state=42)
+    return cv, cv_groups, strat
+
+
+def _fit_predict_fold(estimator: Any, X: Any, y: np.ndarray, train: np.ndarray,
+                      test: np.ndarray, want_proba: bool) -> Dict[str, Any]:
+    """Fit one fold and predict its held-out rows. Runs in a fold worker.
+
+    A failure is returned, not raised, so one dead fold reads as an absence in
+    the score array (`cv_fold_disclosure`) rather than ending the loop — the
+    same `error_score=np.nan` behavior `cross_val_score` gives the score-only
+    path, with the exception text kept as the reason.
+    """
+    from sklearn.base import clone
+    est = clone(estimator)
+    try:
+        take = (lambda rows: X.iloc[rows]) if hasattr(X, 'iloc') else (lambda rows: X[rows])
+        est.fit(take(train), y[train])
+        X_test = take(test)
+        pred = np.asarray(est.predict(X_test))
+        proba = None
+        if want_proba and hasattr(est, 'predict_proba'):
+            try:
+                proba = np.asarray(est.predict_proba(X_test), dtype=float)
+            except Exception:
+                proba = None
+        return {'test': test, 'pred': pred, 'proba': proba,
+                'classes': getattr(est, 'classes_', None), 'error': None}
+    except Exception as exc:
+        return {'test': test, 'pred': None, 'proba': None, 'classes': None,
+                'error': f"{type(exc).__name__}: {str(exc)[:240]}"}
+
+
+def _cross_validate_with_predictions(model: Any, X: Any, y: Any, cv: Any,
+                                     cv_groups: Optional[np.ndarray], strat: str,
+                                     task_type: str) -> Dict[str, Any]:
+    """Cross-validation that keeps every fold's predictions on its held-out rows.
+
+    The scores are computed FROM the out-of-fold predictions, so the numbers
+    in the performance table and the residuals the validity checks read are
+    the same predictions. `scores`, `mean`, `std` and `metric` mean what the
+    score-only path's do (RMSE per fold for regression, accuracy per fold for
+    classification; `std` the sample SD across folds) for the surfaces that
+    already print them; `fold_metrics` carries the metrics the page now ranks
+    on. Classification F1 and accuracy in `fold_metrics` are read at a 0.5
+    probability threshold whenever the model gives probabilities, so the
+    threshold can be stated; `scores` uses the model's own `predict`.
+    """
+    from joblib import Parallel, delayed
+    y_arr = np.asarray(y)
+    n = len(y_arr)
+    splits = list(cv.split(X, y_arr, cv_groups))
+    classification = task_type == 'classification'
+    with _worker_thread_pin():
+        outs = Parallel(n_jobs=-1)(
+            delayed(_fit_predict_fold)(_pin_inner_threads(model), X, y_arr, tr, te,
+                                       classification)
+            for tr, te in splits)
+
+    fold_id = np.full(n, -1, dtype=int)
+    all_classes = np.unique(y_arr) if classification else None
+    oof_pred = np.full(n, np.nan) if not classification else np.empty(n, dtype=object)
+    oof_proba = None
+    if classification and any(o['proba'] is not None for o in outs):
+        oof_proba = np.full((n, len(all_classes)), np.nan)
+    reasons: List[str] = []
+    for k, o in enumerate(outs):
+        te = o['test']
+        if o['error'] is not None:
+            if o['error'] not in reasons:
+                reasons.append(o['error'])
+            continue
+        fold_id[te] = k
+        oof_pred[te] = o['pred']
+        if oof_proba is not None and o['proba'] is not None:
+            cls = list(o['classes']) if o['classes'] is not None else list(all_classes)
+            for j, c in enumerate(cls):
+                col = int(np.flatnonzero(all_classes == c)[0])
+                oof_proba[te, col] = o['proba'][:, j]
+
+    nan = float('nan')
+    scores = np.full(len(splits), nan)
+    fold_metrics: Dict[str, List[float]] = (
+        {'RMSE': [], 'MAE': [], 'R2': []} if not classification
+        else {'AUC': [], 'F1': [], 'Accuracy': []})
+    for k, (tr, te) in enumerate(splits):
+        if outs[k]['error'] is not None:
+            for key in fold_metrics:
+                fold_metrics[key].append(nan)
+            continue
+        yt = y_arr[te]
+        if not classification:
+            m = calculate_regression_metrics(yt, oof_pred[te])
+            scores[k] = m['RMSE']
+            fold_metrics['RMSE'].append(m['RMSE'])
+            fold_metrics['MAE'].append(m['MAE'])
+            fold_metrics['R2'].append(m['R2'])
+            continue
+        pred = np.asarray(list(oof_pred[te]))
+        scores[k] = float(accuracy_score(yt, pred))
+        proba = oof_proba[te] if oof_proba is not None else None
+        fold_metrics['AUC'].append(_auc_from_proba(yt, proba, all_classes))
+        label = _threshold_labels(proba, all_classes) if proba is not None else pred
+        fold_metrics['F1'].append(f1_metric(yt, label, classes=all_classes))
+        fold_metrics['Accuracy'].append(float(accuracy_score(yt, label)))
+
+    fold_failures = cv_fold_disclosure(scores, reasons)
+    metric_name, metric_definition = _CV_METRIC_NAMES[
+        'accuracy' if classification else 'neg_root_mean_squared_error']
+    return {
+        'scores': scores,
+        'mean': float(np.mean(scores)),
+        'std': float(np.std(scores, ddof=1)),
+        'folds': int(len(splits)),
+        'strategy': strat,
+        'metric': metric_name,
+        'metric_definition': metric_definition,
+        'fold_failures': fold_failures,
+        'fold_metrics': {k: [float(v) for v in vals] for k, vals in fold_metrics.items()},
+        'primary': 'AUC' if classification and oof_proba is not None
+                   else ('Accuracy' if classification else 'RMSE'),
+        'oof': {'pred': oof_pred, 'proba': oof_proba, 'fold_id': fold_id,
+                'classes': all_classes, 'y': y_arr},
+    }
+
+
+def _auc_from_proba(y_true: np.ndarray, proba: Optional[np.ndarray],
+                    classes: np.ndarray) -> float:
+    """AUC for one set of rows: binary on the positive class, otherwise one-vs-rest."""
+    if proba is None or len(np.unique(y_true)) < 2 or not np.all(np.isfinite(proba)):
+        return float('nan')
+    try:
+        if len(classes) == 2:
+            return float(roc_auc_score((y_true == classes[-1]).astype(int), proba[:, 1]))
+        return float(roc_auc_score(y_true, proba, multi_class='ovr', labels=classes))
+    except ValueError:
+        return float('nan')
+
+
+def _threshold_labels(proba: np.ndarray, classes: np.ndarray) -> np.ndarray:
+    """Class labels from probabilities: positive at p >= 0.5, otherwise the argmax."""
+    if len(classes) == 2:
+        return np.where(proba[:, 1] >= 0.5, classes[-1], classes[0])
+    return classes[np.argmax(proba, axis=1)]
+
+
+#: The probability at which F1 and accuracy are read from out-of-fold
+#: probabilities (`_threshold_labels`), stated wherever those numbers appear.
+CLASSIFICATION_THRESHOLD = 0.5
+
+
 def perform_cross_validation(
     model: Any,
     X: np.ndarray,
@@ -475,6 +824,7 @@ def perform_cross_validation(
     scoring: Optional[str] = None,
     cv_strategy: str = 'standard',
     groups: Optional[np.ndarray] = None,
+    return_predictions: bool = False,
 ) -> Dict[str, np.ndarray]:
     """
     Perform k-fold cross-validation, matching the fold scheme to the split.
@@ -498,6 +848,9 @@ def perform_cross_validation(
         scoring: Scoring metric (if None, uses default for task type)
         cv_strategy: 'standard' | 'group' | 'time'
         groups: entity labels aligned to X rows (required for 'group')
+        return_predictions: also keep every fold's predictions on its
+            held-out rows (`_cross_validate_with_predictions`). Train &
+            Compare's performance table and validity checks read these.
 
     Returns:
         Dictionary with metric arrays across folds, the strategy used, and
@@ -507,32 +860,15 @@ def perform_cross_validation(
         surface that prints these numbers must say so rather than print it.
     """
     if scoring is None:
-        scoring = 'neg_mean_squared_error' if task_type == 'regression' else 'accuracy'
+        # RMSE per fold, so the CV table speaks the same unit as the test-set
+        # table; reported as the mean of the per-fold RMSE values.
+        scoring = 'neg_root_mean_squared_error' if task_type == 'regression' else 'accuracy'
+    metric_name, metric_definition = _CV_METRIC_NAMES.get(
+        scoring, (scoring, f"the mean of the per-fold {scoring} values"))
 
-    strat = (cv_strategy or 'standard').lower()
-    cv_groups = None  # passed through to cross_val_score for group schemes
-
-    if strat == 'group' and groups is not None and len(np.unique(groups)) >= 2:
-        # Never ask for more folds than there are groups.
-        n_splits = max(2, min(cv_folds, int(len(np.unique(groups)))))
-        cv = None
-        if task_type == 'classification':
-            try:
-                from sklearn.model_selection import StratifiedGroupKFold
-                cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
-            except ImportError:
-                cv = None
-        if cv is None:
-            from sklearn.model_selection import GroupKFold
-            cv = GroupKFold(n_splits=n_splits)
-        cv_groups = groups
-    elif strat == 'time':
-        from sklearn.model_selection import TimeSeriesSplit
-        cv = TimeSeriesSplit(n_splits=cv_folds)
-    elif task_type == 'classification':
-        cv = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=42)
-    else:
-        cv = KFold(n_splits=cv_folds, shuffle=True, random_state=42)
+    cv, cv_groups, strat = _cv_splitter(cv_folds, task_type, cv_strategy, groups)
+    if return_predictions:
+        return _cross_validate_with_predictions(model, X, y, cv, cv_groups, strat, task_type)
 
     # Folds run as processes; each fold's estimator gets ONE compute thread.
     # See "one compute thread per fold worker" above for what each half covers
@@ -578,7 +914,7 @@ def perform_cross_validation(
                 if not _unwinding:
                     raise
 
-    # Convert to positive if using negative MSE
+    # Convert to positive if using a negated error (scikit-learn maximizes)
     if 'neg_' in scoring:
         scores = -scores
 
@@ -602,12 +938,16 @@ def perform_cross_validation(
     return {
         'scores': scores,
         'mean': float(np.mean(scores)),
-        'std': float(np.std(scores)),
+        'std': float(np.std(scores, ddof=1)),
         # The fold count CONFIGURED, which is not the count that scored. Ask
         # `fold_failures` for the outcome — the same checkbox-versus-what-ran
         # distinction `AUDIT-026` drew for `use_cv`, one level down.
         'folds': int(getattr(cv, 'n_splits', cv_folds)),
         'strategy': strat,
+        # What `scores`, `mean` and `std` are, for every surface that prints
+        # them: a name for a column header and a definition for a caption.
+        'metric': metric_name,
+        'metric_definition': metric_definition,
         # NOT a score, and deliberately not a NaN-shaped hole in one: which
         # folds died and why (`MINE-027`). None on the ordinary path.
         'fold_failures': fold_failures,
@@ -649,7 +989,7 @@ def analyze_residuals(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, Any]:
     return {
         'residuals': residuals,
         'mean_residual': float(np.mean(residuals)),
-        'std_residual': float(np.std(residuals)),
+        'std_residual': float(np.std(residuals, ddof=1)) if len(residuals) > 1 else float('nan'),
         'min_residual': float(np.min(residuals)),
         'max_residual': float(np.max(residuals)),
         'median_residual': float(np.median(residuals))
@@ -680,7 +1020,7 @@ def analyze_residuals_extended(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[s
     return {
         'residuals': residuals,
         'mean_residual': float(np.mean(r)),
-        'std_residual': float(np.std(r)),
+        'std_residual': float(np.std(r, ddof=1)),
         'min_residual': float(np.min(r)),
         'max_residual': float(np.max(r)),
         'median_residual': float(np.median(r)),
@@ -709,11 +1049,15 @@ def analyze_pred_vs_actual(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, 
     corr = np.corrcoef(yt, yp)[0, 1] if np.std(yt) > 0 and np.std(yp) > 0 else 0.0
     corr = float(corr) if not np.isnan(corr) else 0.0
 
-    q_edges = np.percentile(yt, [0, 20, 40, 60, 80, 100])
+    # Quintiles of the PREDICTION, for the reason `analyze_residuals_stratified`
+    # gives: quintiles of the actual outcome show regression to the mean as
+    # bias — the highest actual values are "under-predicted" by any model with
+    # noise in the outcome, however unbiased.
+    q_edges = np.percentile(yp, [0, 20, 40, 60, 80, 100])
     q_edges[-1] += 1e-9
     bias_by_quintile = []
     for i in range(5):
-        mask = (yt >= q_edges[i]) & (yt < q_edges[i + 1])
+        mask = (yp >= q_edges[i]) & (yp < q_edges[i + 1])
         if mask.sum() > 0:
             b = float(np.mean(yp[mask] - yt[mask]))
         else:
@@ -738,11 +1082,21 @@ def analyze_residuals_stratified(
     y_pred: np.ndarray,
     n_bins: int = 5,
     custom_edges: Optional[List[float]] = None,
+    by: str = "predicted",
 ) -> Dict[str, Any]:
-    """Residual analysis stratified by target-value range.
+    """Residual analysis stratified by the range of the PREDICTED value.
 
     Returns per-bin MAE, mean bias (pred − true), RMSE, sample count,
     and a bias_direction label ('over' / 'under' / 'balanced').
+
+    Grouping rows by their ACTUAL outcome, which this did until the K7
+    redesign, shows regression to the mean as if it were model bias: the rows
+    with the highest outcomes are, on average, the ones whose noise pushed them
+    up, so even a model that predicts the conditional mean exactly
+    "under-predicts" them and "over-predicts" the lowest. Rows grouped by what
+    the model PREDICTED have a mean error near zero in every bin when the model
+    is unbiased, so a bias that shows up there is the model's.
+    (tests/test_residual_stratification.py builds that case.)
 
     Parameters
     ----------
@@ -752,32 +1106,36 @@ def analyze_residuals_stratified(
         Number of equal-frequency bins (ignored when *custom_edges* given).
     custom_edges : list of float, optional
         Explicit bin boundaries.  Must be monotonically increasing and span
-        the target range.
+        the binned variable's range.
+    by : 'predicted' (default) or 'actual'
+        Which value the bins are drawn on. 'actual' is kept for the
+        demonstration above and should not be shown as a bias diagnostic.
     """
     yt = np.asarray(y_true, dtype=float).ravel()
     yp = np.asarray(y_pred, dtype=float).ravel()
     valid = np.isfinite(yt) & np.isfinite(yp)
     if valid.sum() < 3:
-        return {"bins": [], "overall_bias_direction": "balanced"}
+        return {"bins": [], "overall_bias_direction": "balanced", "by": by}
 
     yt, yp = yt[valid], yp[valid]
+    xb = yt if by == "actual" else yp
 
     if custom_edges is not None:
         edges = np.array(sorted(custom_edges), dtype=float)
     else:
         percentiles = np.linspace(0, 100, n_bins + 1)
-        edges = np.percentile(yt, percentiles)
+        edges = np.percentile(xb, percentiles)
         # deduplicate edges that collapse on repeated values
         edges = np.unique(edges)
 
     # ensure edges span the full data range
-    edges[0] = min(edges[0], float(np.min(yt)) - 1e-9)
-    edges[-1] = max(edges[-1], float(np.max(yt)) + 1e-9)
+    edges[0] = min(edges[0], float(np.min(xb)) - 1e-9)
+    edges[-1] = max(edges[-1], float(np.max(xb)) + 1e-9)
 
     bins: List[Dict[str, Any]] = []
     for i in range(len(edges) - 1):
         lo, hi = edges[i], edges[i + 1]
-        mask = (yt >= lo) & (yt < hi)
+        mask = (xb >= lo) & (xb < hi)
         n = int(mask.sum())
         if n == 0:
             bins.append({
@@ -811,7 +1169,60 @@ def analyze_residuals_stratified(
     else:
         overall = "balanced"
 
-    return {"bins": bins, "overall_bias_direction": overall}
+    return {"bins": bins, "overall_bias_direction": overall, "by": by}
+
+
+def labeled_confusion_matrix(y_true: Any, y_pred: Any,
+                             label_encoder: Any = None) -> Tuple[np.ndarray, List[str]]:
+    """(counts, class names): rows are actual classes, columns predicted, in code order.
+
+    The names are the outcome's own, via `label_encoder.inverse_transform`
+    when it is given, else the codes as text.
+    """
+    yt, yp = np.asarray(y_true), np.asarray(y_pred)
+    classes = np.unique(np.concatenate([yt, yp]))
+    cm = confusion_matrix(yt, yp, labels=classes)
+    names = [str(c) for c in classes]
+    if label_encoder is not None and hasattr(label_encoder, "inverse_transform"):
+        try:
+            names = [str(c) for c in label_encoder.inverse_transform(classes)]
+        except Exception:
+            pass
+    return cm, names
+
+
+def confusion_matrix_markdown(y_true: Any, y_pred: Any, label_encoder: Any = None,
+                              event: Optional[str] = None) -> List[str]:
+    """The confusion matrix as a labeled Markdown table, with the event named."""
+    cm, names = labeled_confusion_matrix(y_true, y_pred, label_encoder)
+    lines = ["| Actual \\ Predicted | " + " | ".join(names) + " |",
+             "|---|" + "---|" * len(names)]
+    for name, row in zip(names, cm):
+        lines.append(f"| {name} | " + " | ".join(str(int(v)) for v in row) + " |")
+    if event and len(names) == 2:
+        lines += ["", f"Event: {event}."]
+    return lines
+
+
+def confusion_matrix_figure(y_true: Any, y_pred: Any, title: str,
+                            label_encoder: Any = None, event: Optional[str] = None):
+    """A confusion-matrix figure whose axes carry the outcome's class names.
+
+    The labels are the encoded classes (0/1 for two classes); `label_encoder`
+    (the session's `target_label_encoder`, an `ml.event_class.EventEncoder` for
+    two classes) turns them back into the outcome's own names, so a reader does
+    not have to know that 1 is the event. For two classes the event is named
+    under the title, as Train & Compare names it.
+    """
+    import plotly.express as px
+    cm, names = labeled_confusion_matrix(y_true, y_pred, label_encoder)
+    sub = f"<br><sup>Event: {event}</sup>" if event and len(names) == 2 else ""
+    fig = px.imshow(cm, text_auto=True, aspect="auto", color_continuous_scale="Blues",
+                    labels=dict(x="Predicted", y="Actual"), x=names, y=names,
+                    title=title + sub)
+    fig.update_xaxes(type="category")
+    fig.update_yaxes(type="category")
+    return fig
 
 
 def analyze_confusion_matrix(
@@ -859,6 +1270,9 @@ def analyze_confusion_matrix(
 def analyze_bland_altman(a: np.ndarray, b: np.ndarray) -> Dict[str, Any]:
     """
     Stats for Bland–Altman narrative: mean difference, LoA, proportion outside LoA.
+
+    LoA = mean(d) ± 1.96 · SD(d) with the sample SD (n − 1), as Bland & Altman
+    (1986) and R's ``sd()`` compute it.
     """
     a = np.asarray(a, dtype=float).ravel()
     b = np.asarray(b, dtype=float).ravel()
@@ -868,7 +1282,7 @@ def analyze_bland_altman(a: np.ndarray, b: np.ndarray) -> Dict[str, Any]:
     a, b = a[valid], b[valid]
     diff = a - b
     mean_diff = float(np.mean(diff))
-    std_diff = float(np.std(diff))
+    std_diff = float(np.std(diff, ddof=1))
     if std_diff == 0:
         return {}
     loa_low = mean_diff - 1.96 * std_diff
@@ -886,62 +1300,151 @@ def analyze_bland_altman(a: np.ndarray, b: np.ndarray) -> Dict[str, Any]:
     }
 
 
-def compare_models_paired_cv(
+# Shown under the fold comparison on Train & Compare and in the exported report,
+# so both say the same thing about why there is no p-value.
+FOLD_DIFFERENCE_NOTE = (
+    "Fold-by-fold differences in cross-validation score, Δ = A − B on the "
+    "same fold, with their mean, standard deviation and range. No p-value is "
+    "given: the folds of one cross-validation share most of their training rows, "
+    "so their scores are not independent, and a paired t-test or Wilcoxon test "
+    "on them gives p-values that are too small (Nadeau & Bengio, 2003). Read the "
+    "spread of Δ across folds beside its mean. A pair reads — when either "
+    "model lost a fold: the folds both models survived are not a random subset "
+    "of the loop, so no summary is computed over them."
+)
+
+
+def cv_fold_differences(
     model_names: List[str],
     model_results: Dict[str, Dict[str, Any]],
-    task_type: str = "regression",
 ) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """Fold-by-fold differences in CV score for each pair of models. No test.
+
+    This replaced `compare_models_paired_cv`, which ran a paired t-test (or a
+    Wilcoxon signed-rank test) on these differences and reported `p`. Fold
+    scores from one cross-validation are not independent — every pair of
+    training sets shares most of its rows — so the variance of the mean
+    difference is underestimated and the p-value is too small (Nadeau &
+    Bengio, 2003, Machine Learning 52:239-281). The differences themselves are
+    a fair description; a significance verdict on them is not.
+    `ml.stats_tests.paired_location_test` stays, for page 09, where the pairs
+    are real before/after measurements.
+
+    Returns (model_a, model_b) -> {
+        fold_deltas: A - B per fold (NaN where either model lost the fold),
+        mean_delta, sd_delta (sample SD, ddof=1), min_delta, max_delta,
+        n_a_higher: folds where A's score is higher,
+        n_folds, n_paired: folds configured, folds both models scored }.
+
+    The scores are `perform_cross_validation`'s: RMSE for regression, where
+    lower is better (a positive Δ favors B), and accuracy for classification
+    (a positive Δ favors A).
+
+    The summary values are NaN (and `n_a_higher` None) unless every fold is
+    paired: a summary over the folds both models survived is a survivor
+    statistic, the thing `cv_fold_disclosure` exists to keep out of print.
     """
-    Pairwise comparison of models using CV fold-level metrics (paired t or Wilcoxon).
-    Use when use_cv is True and cv_results with 'scores' exist per model.
-
-    Returns:
-        Dict mapping (model_a, model_b) ->
-        {mean_delta, stat, p, test_name, n_folds, n_paired}
-        mean_delta = mean(scores_a - scores_b); positive => b better (for MSE).
-
-    `n_paired` is the number of folds BOTH models scored, and it is reported
-    beside the statistic for the same reason `cv_fold_disclosure` reports
-    `n_scored` beside a survivor mean. `ml/stats_tests.py:161` opens with
-    `d = d[~np.isnan(d)]`, so a fold that died for either model is dropped from
-    the paired difference and the test runs on what is left. That is a
-    defensible thing for the statistic to do and it is NOT changed here — but
-    it means `p` can be a three-fold result labeled "paired t-test" while
-    `mean_delta` is NaN, and a caller that prints the `p` without the
-    denominator publishes exactly the survivor statistic this module's other
-    disclosures exist to prevent. Both display sites (pages/06 and pages/10)
-    read `n_paired` against `n_folds` and decline to print the comparison at
-    all when they differ.
-    """
-    from ml.stats_tests import paired_location_test, normality_check
-
-    results = {}
+    results: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for i, ma in enumerate(model_names):
-        for mb in model_names[i + 1 :]:
+        for mb in model_names[i + 1:]:
             ra = model_results.get(ma, {}).get("cv_results") if isinstance(model_results.get(ma), dict) else None
             rb = model_results.get(mb, {}).get("cv_results") if isinstance(model_results.get(mb), dict) else None
             if not ra or not rb or "scores" not in ra or "scores" not in rb:
                 continue
-            sa = np.asarray(ra["scores"])
-            sb = np.asarray(rb["scores"])
+            sa = np.asarray(ra["scores"], dtype=float)
+            sb = np.asarray(rb["scores"], dtype=float)
             if len(sa) != len(sb) or len(sa) < 2:
                 continue
             diff = sa - sb
-            _, norm_p, _ = normality_check(diff)
-            parametric = np.isfinite(norm_p) and norm_p >= 0.05
-            stat, p, name = paired_location_test(diff, parametric)
+            n_paired = int(np.count_nonzero(np.isfinite(diff)))
+            complete = n_paired == len(diff)
+            nan = float("nan")
             results[(ma, mb)] = {
-                "mean_delta": float(np.mean(diff)),
-                "stat": stat,
-                "p": p,
-                "test_name": name,
-                # The denominator the statistic was actually computed over,
-                # carried so no display has to infer it. Equal on the ordinary
-                # path; smaller whenever either model lost a fold.
+                "fold_deltas": [float(d) for d in diff],
+                "mean_delta": float(np.mean(diff)) if complete else nan,
+                "sd_delta": float(np.std(diff, ddof=1)) if complete else nan,
+                "min_delta": float(np.min(diff)) if complete else nan,
+                "max_delta": float(np.max(diff)) if complete else nan,
+                "n_a_higher": int(np.count_nonzero(diff > 0)) if complete else None,
                 "n_folds": int(len(diff)),
-                "n_paired": int(np.count_nonzero(np.isfinite(diff))),
+                "n_paired": n_paired,
+                # What the scores are, so the table can say whether higher is
+                # better (`fold_difference_rows`). None when the two disagree.
+                "metric": ra.get("metric") if ra.get("metric") == rb.get("metric") else None,
             }
     return results
+
+
+#: Scores where a lower value is the better one. A fold-difference table that
+#: says "A scored higher" of these is saying A did worse.
+LOWER_IS_BETTER = frozenset({"RMSE", "MAE", "MSE", "MedianAE", "Brier score", "Log loss"})
+
+
+def fold_difference_direction(metric: Optional[str]) -> str:
+    """One sentence saying which sign of Δ favors A, or "" for an unknown metric."""
+    if not metric:
+        return ""
+    name = metric if metric.isupper() else metric.lower()
+    if metric in LOWER_IS_BETTER:
+        return (f"For {name}, lower is better, so a positive Δ means A did worse "
+                f"than B on that fold.")
+    return (f"For {name}, higher is better, so a positive Δ means A did better "
+            f"than B on that fold.")
+
+
+def _higher_column(metric: Optional[str]) -> str:
+    if not metric:
+        return "A scored higher"
+    name = metric if metric.isupper() else metric.lower()
+    return f"A's {name} is higher, i.e. {'worse' if metric in LOWER_IS_BETTER else 'better'}"
+
+
+def fold_difference_rows(
+    differences: Dict[Tuple[str, str], Dict[str, Any]],
+    label=lambda name: str(name).upper(),
+    decimals: int = 4,
+    metric: Optional[str] = None,
+) -> List[Dict[str, str]]:
+    """The table both surfaces print for `cv_fold_differences`, as strings.
+
+    One builder so Train & Compare and the exported report cannot disagree,
+    and so neither can grow a p-value column back.
+
+    The fold-count column is worded by the score's direction: "A's RMSE is
+    higher, i.e. worse", "A's accuracy is higher, i.e. better". `metric`
+    names the score when the results do not; with neither it reads
+    "A scored higher".
+    """
+    def fmt(v):
+        return f"{v:+.{decimals}f}"
+
+    recorded = {d.get("metric") for d in differences.values()}
+    if metric is None and len(recorded) == 1:
+        metric = recorded.pop()
+    higher_col = _higher_column(metric)
+
+    rows: List[Dict[str, str]] = []
+    for (ma, mb), d in differences.items():
+        if d.get("n_paired") == d.get("n_folds"):
+            mean_s = fmt(d["mean_delta"])
+            sd_s = f"{d['sd_delta']:.{decimals}f}"
+            range_s = f"{fmt(d['min_delta'])} to {fmt(d['max_delta'])}"
+            per_fold = ", ".join(fmt(v) for v in d["fold_deltas"])
+            higher = f"{d['n_a_higher']} of {d['n_folds']} folds"
+        else:
+            mean_s = sd_s = range_s = higher = "—"
+            per_fold = "not summarized — unpaired folds"
+        rows.append({
+            "Model A": label(ma),
+            "Model B": label(mb),
+            "Mean Δ (A − B)": mean_s,
+            "SD of Δ": sd_s,
+            "Range of Δ": range_s,
+            higher_col: higher,
+            "Per-fold Δ": per_fold,
+            "Folds paired": f"{d.get('n_paired', '?')} / {d.get('n_folds', '?')}",
+        })
+    return rows
 
 
 def compare_importance_ranks(

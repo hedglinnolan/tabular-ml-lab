@@ -22,7 +22,10 @@ Honesty contract:
   never exported to the manuscript as performance claims — only as
   model-selection rationale.
 - Everything is seeded and time-bounded: rows are subsampled to
-  MAX_ROWS, features to the MAX_FEATURES highest-variance columns.
+  MAX_ROWS, features to the MAX_FEATURES highest-variance columns. The seed
+  is the session's random seed (`random_seed`, default 42, the one the
+  lockbox seals with), and every random draw and every estimator takes it,
+  so the same rows give the same numbers on every run.
 """
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -34,7 +37,7 @@ MAX_FEATURES = 100
 MAX_FEATURES_WIDE = 2000
 N_FOLDS = 3
 N_PERMUTATIONS = 3
-SEED = 42
+SEED = 42  # the app's default `random_seed`; run_probe takes the session's
 
 # Interpretation thresholds (score points: R² for regression, AUC for
 # classification). Deliberately coarse — the probe informs advice, it does
@@ -164,7 +167,7 @@ def _prepare(X, y, task_type, rng, groups=None):
     return Xv, y, notes, subsampled, g
 
 
-def _linear_pipeline(task_type, wide: bool = False):
+def _linear_pipeline(task_type, wide: bool = False, seed: int = SEED):
     from sklearn.linear_model import LassoCV, LogisticRegression, Ridge
     from sklearn.pipeline import Pipeline
     from sklearn.preprocessing import StandardScaler
@@ -179,26 +182,30 @@ def _linear_pipeline(task_type, wide: bool = False):
             # sklearn renamed n_alphas → alphas (int); support both
             _params = inspect.signature(LassoCV.__init__).parameters
             _alpha_kw = {"n_alphas": 20} if "n_alphas" in _params else {"alphas": 20}
-            est = LassoCV(cv=3, random_state=SEED, **_alpha_kw)
+            est = LassoCV(cv=3, random_state=seed, **_alpha_kw)
         else:
-            est = LogisticRegression(penalty="l1", solver="liblinear",
-                                     C=0.5, max_iter=500)
+            # L1 (`penalty=` goes in scikit-learn 1.10). liblinear draws a
+            # random coordinate order; without a seed it reads NumPy's global
+            # state, so the permuted baseline moved between runs on the same
+            # rows.
+            est = LogisticRegression(l1_ratio=1.0, solver="liblinear",
+                                     C=0.5, max_iter=500, random_state=seed)
     else:
-        est = (Ridge(alpha=1.0) if task_type == "regression"
-               else LogisticRegression(max_iter=500, C=1.0))
+        est = (Ridge(alpha=1.0, random_state=seed) if task_type == "regression"
+               else LogisticRegression(max_iter=500, C=1.0, random_state=seed))
     return Pipeline([("scale", StandardScaler()), ("model", est)])
 
 
-def _tree_estimator(task_type):
+def _tree_estimator(task_type, seed: int = SEED):
     from sklearn.ensemble import (HistGradientBoostingClassifier,
                                   HistGradientBoostingRegressor)
 
-    kw = dict(max_depth=3, max_iter=60, random_state=SEED)
+    kw = dict(max_depth=3, max_iter=60, random_state=seed)
     return (HistGradientBoostingRegressor(**kw) if task_type == "regression"
             else HistGradientBoostingClassifier(**kw))
 
 
-def _cv_score(est, X, y, task_type, groups=None):
+def _cv_score(est, X, y, task_type, groups=None, seed: int = SEED):
     """The probe's cross-validated score, grouped where an entity is recorded.
 
     **`AUDIT-002`'s class, on the surface that ranks the shortlist**
@@ -231,7 +238,7 @@ def _cv_score(est, X, y, task_type, groups=None):
             n_splits = int(min(N_FOLDS, n_groups))
             cv = GroupKFold(n_splits=n_splits)
         else:
-            cv = KFold(n_splits=n_splits, shuffle=True, random_state=SEED)
+            cv = KFold(n_splits=n_splits, shuffle=True, random_state=seed)
         scoring = "r2"
     else:
         _, counts = np.unique(y, return_counts=True)
@@ -241,9 +248,9 @@ def _cv_score(est, X, y, task_type, groups=None):
         if n_splits < 2:
             return float("nan")
         cv = (StratifiedGroupKFold(n_splits=n_splits, shuffle=True,
-                                   random_state=SEED) if grouped
+                                   random_state=seed) if grouped
               else StratifiedKFold(n_splits=n_splits, shuffle=True,
-                                   random_state=SEED))
+                                   random_state=seed))
         scoring = "roc_auc" if len(counts) == 2 else "accuracy"
     try:
         return float(np.mean(cross_val_score(est, X, y, cv=cv, groups=groups,
@@ -253,16 +260,21 @@ def _cv_score(est, X, y, task_type, groups=None):
 
 
 def run_probe(X_train, y_train, task_type: str = "regression",
-              groups=None) -> ProbeResult:
+              groups=None, seed: Optional[int] = None) -> ProbeResult:
     """Run the evidence probe on TRAINING data only (caller enforces the
     lockbox mask). Deterministic, a few seconds on typical shapes.
+
+    `seed` is the session's random seed; `None` means the app default (42).
+    The same rows and the same seed give the same result whatever NumPy's
+    global random state is.
 
     `groups` is the recorded entity per row. Passing it makes every fold
     grouped, so no entity spans a split — `AUDIT-009`. Omitting it scores the
     ungrouped way and SAYS SO in the notes, because a number computed one way
     and read as the other is the whole defect.
     """
-    rng = np.random.default_rng(SEED)
+    seed = SEED if seed is None else int(seed)
+    rng = np.random.default_rng(seed)
     X, y, notes, subsampled, groups = _prepare(X_train, y_train, task_type,
                                                rng, groups)
 
@@ -290,26 +302,26 @@ def run_probe(X_train, y_train, task_type: str = "regression",
         return result
 
     wide = X.shape[1] > len(X)
-    linear = _linear_pipeline(task_type, wide=wide)
-    result.linear_score = _cv_score(linear, X, y, task_type, groups)
+    linear = _linear_pipeline(task_type, wide=wide, seed=seed)
+    result.linear_score = _cv_score(linear, X, y, task_type, groups, seed=seed)
 
     perm_scores = []
     for i in range(N_PERMUTATIONS):
         y_perm = rng.permutation(y)
-        perm_scores.append(_cv_score(_linear_pipeline(task_type, wide=wide),
-                                     X, y_perm, task_type, groups))
+        perm_scores.append(_cv_score(_linear_pipeline(task_type, wide=wide, seed=seed),
+                                     X, y_perm, task_type, groups, seed=seed))
     perm_scores = [s for s in perm_scores if not np.isnan(s)]
     if perm_scores:
         result.permuted_score = float(np.mean(perm_scores))
         result.permuted_spread = float(np.std(perm_scores))
 
-    result.tree_score = _cv_score(_tree_estimator(task_type), X, y, task_type,
-                                  groups)
+    result.tree_score = _cv_score(_tree_estimator(task_type, seed=seed), X, y,
+                                  task_type, groups, seed=seed)
 
     if len(X) >= 80:
         half = rng.choice(len(X), len(X) // 2, replace=False)
         result.half_data_score = _cv_score(
-            _linear_pipeline(task_type, wide=wide), X[half], y[half], task_type,
-            None if groups is None else groups[half])
+            _linear_pipeline(task_type, wide=wide, seed=seed), X[half], y[half],
+            task_type, None if groups is None else groups[half], seed=seed)
 
     return result

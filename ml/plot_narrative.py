@@ -55,7 +55,8 @@ def narrative_pred_vs_actual(stats: Dict[str, Any], model_name: Optional[str] = 
         b = bias_q[worst_q] if worst_q < len(bias_q) else 0
         if abs(b) > 1e-6:
             q_label = ["lowest", "low", "mid", "high", "highest"][worst_q]
-            parts.append(f"Consider whether bias in the {q_label} quintile (mean error {b:.4f}) matters for deployment.")
+            parts.append(f"Consider whether bias in the {q_label} fifth of the predictions "
+                         f"(mean error {b:.4f}) matters for deployment.")
     if abs(max_over) > 1e-6 or abs(max_under) > 1e-6:
         parts.append(f"Max over-prediction {max_over:.4f}; max under-prediction {max_under:.4f}.")
     return pref + " ".join(parts) if parts else ""
@@ -68,6 +69,8 @@ def narrative_residuals_stratified(stats: Dict[str, Any], model_name: Optional[s
         return ""
     pref = f"**{model_name or 'Model'}:** " if model_name else ""
     parts: List[str] = []
+    # What the bins were drawn on (`ml.eval.analyze_residuals_stratified`).
+    span = "the target range" if stats.get("by") == "actual" else "the predicted range"
 
     over_bins = [b for b in bins if b["bias_direction"] == "over" and b["n"] > 0]
     under_bins = [b for b in bins if b["bias_direction"] == "under" and b["n"] > 0]
@@ -75,15 +78,15 @@ def narrative_residuals_stratified(stats: Dict[str, Any], model_name: Optional[s
 
     if over_bins and under_bins:
         parts.append(
-            "The model exhibits mixed bias across the target range — "
+            f"The model exhibits mixed bias across {span} — "
             "over-predicting in some regions and under-predicting in others."
         )
     elif over_bins:
-        parts.append("The model tends to over-predict across the target range.")
+        parts.append(f"The model tends to over-predict across {span}.")
     elif under_bins:
-        parts.append("The model tends to under-predict across the target range.")
+        parts.append(f"The model tends to under-predict across {span}.")
     else:
-        parts.append("Predictions appear unbiased across target-value bins.")
+        parts.append(f"Predictions appear unbiased across {span}.")
 
     if worst and worst["n"] > 0 and abs(worst["mean_bias"]) > 1e-6:
         parts.append(
@@ -427,10 +430,11 @@ def narrative_eda_normality(stats: Dict[str, Any], findings: Optional[List[str]]
     if not stats and not findings:
         return ""
     p = (stats or {}).get("shapiro_p")
+    test = (stats or {}).get("normality_test") or "Shapiro–Wilk"
     parts: List[str] = []
     if p is not None:
         if p < 0.05:
-            parts.append("Residuals deviate from normality (Shapiro–Wilk p < 0.05); inference (CIs, p-values) may be approximate.")
+            parts.append(f"Residuals deviate from normality ({test} p < 0.05); inference (CIs, p-values) may be approximate.")
         else:
             parts.append("Residuals are approximately normal; standard inference for linear models is reasonable.")
     if not parts and findings:

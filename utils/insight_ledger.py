@@ -14,7 +14,7 @@ Replaces:
   - feature_engineering_hints{} (session state dict)
   - coach_output (model_coach standalone object)
   - methodology_log (append-only list)
-  - TRIPODTracker (manual checklist)
+  - TRIPODTracker (manual checklist; now ml/tripod_ai.py)
   - eda_decision_hub{}
 
 Usage:
@@ -28,7 +28,6 @@ Usage:
         implication="Linear models assume normality; skew may degrade performance",
         recommended_action="Apply log or Box-Cox transform",
         relevant_pages=["03_Feature_Engineering", "05_Preprocess"],
-        tripod_keys=["predictor_handling"],
         affected_features=["BMI"],
     ))
     ledger.resolve(
@@ -485,7 +484,13 @@ def _clean_for_manuscript(text: str) -> str:
         display_remainder = display[len(key):] if display.lower().startswith(key.lower()) else ""
 
         def _replace_model_key(match: re.Match[str]) -> str:
-            if display_remainder and text[match.end():].lower().startswith(display_remainder.lower()):
+            after = text[match.end():]
+            if display_remainder and after.lower().startswith(display_remainder.lower()):
+                return match.group(0)
+            # Already qualified in the text's own words: "GLM (OLS)", the name
+            # Train & Compare gives the regression GLM, must not become
+            # "GLM (OLS/Logistic) (OLS)".
+            if display_remainder.startswith(" (") and after.startswith(" ("):
                 return match.group(0)
             return display
 
@@ -601,36 +606,39 @@ WORKFLOW_PHASES = {
     "Interpretation & Validation": ["07_Explainability", "08_Sensitivity_Analysis", "09_Hypothesis_Testing"],
 }
 
-# TRIPOD auto-completion mapping: category → TRIPOD auto_keys
-# When a ledger entry with this category is resolved, these TRIPOD items auto-complete
+# TRIPOD+AI declarations: category → checklist keys (`ml/tripod_ai.py`).
+# A declaration is a hint carried on the entry (and in saved sessions); it
+# certifies nothing on its own. See TRIPOD_EVIDENCE below.
 TRIPOD_CATEGORY_MAP = {
     "data_quality": ["missing_data"],
-    "distribution": ["predictor_handling"],
-    "relationship": ["predictor_handling"],
-    "sufficiency": ["sample_size"],
-    "methodology": ["model_building", "performance_measures"],
-    "model_selection": ["model_building"],
-    "explainability": ["full_model", "interpretation"],
-    "sensitivity": ["performance_ci"],
-    "validation": ["performance_measures"],
+    "explainability": ["full_model"],
 }
 
 
 # ---------------------------------------------------------------------------
-# TRIPOD evidence — a tick must come from the section it certifies
+# TRIPOD+AI evidence — a tick must come from the record it certifies
 # ---------------------------------------------------------------------------
 #
 # `DRIVE-074` / D9-04. A CATEGORY IS A PAGE BUCKET, NOT EVIDENCE. Every
-# `data_quality` entry claimed item 9 (*how missing data were handled*), so a
-# target dtype recode — which left every blank exactly where it found it —
-# certified a missing-data section it does not describe; and one `explainability`
-# line ticked both 15a (*present the full prediction model*) and 19a (*give an
-# overall interpretation*), neither of which a permutation-importance run
-# performs. The items below are certified by a PREDICATE over the entry's own
-# record rather than by its bucket, in both directions: an entry whose category
-# names the key still has to carry the evidence, and an entry that carries the
-# evidence certifies the key whatever its category. Items with no predicate keep
-# the category mapping unchanged.
+# `data_quality` entry claimed the missing-data item, so a target dtype recode,
+# which left every blank exactly where it found it, certified a missing-data
+# section it does not describe; and one `explainability` line ticked both the
+# full-model item and the overall interpretation, neither of which a
+# permutation-importance run performs.
+#
+# The move to TRIPOD+AI finished that repair. The checklist now reads each item
+# from the record that holds its content (`ml.tripod_ai.EVIDENCE`), and the
+# decision log certifies an item ONLY through a predicate over the entry's own
+# record, in both directions: an entry whose category names the key still has
+# to carry the evidence, and an entry that carries the evidence certifies the
+# key whatever its category. The bucket rules this replaced were wrong:
+# `methodology` (which every EDA and preprocessing log entry is) ticked model
+# building and the performance measures; `validation` (a t-test between
+# outcome groups) ticked the performance measures; `sensitivity` (seed
+# stability) ticked confidence intervals; `relationship` (a dropped correlated
+# column) ticked predictor handling; `sufficiency` ticked "explain how the
+# study size was arrived at"; and any declared key (the test-set seal at
+# upload declared the data-source item) ticked whatever it named.
 
 _MISSING_DATA_DETAIL_KEYS = (
     "imputation", "numeric_imputation", "categorical_imputation",
@@ -642,8 +650,8 @@ _MISSING_DATA_TEXT = re.compile(
     r"|\bdropped\b[^.]{0,40}\bmissing\b",
     re.IGNORECASE,
 )
-#: TRIPOD 15a is the model itself — all coefficients and the intercept, enough to
-#: score one individual. An importance ranking describes a fitted model; it does
+#: TRIPOD+AI 22 is the model itself — all coefficients and the intercept, enough
+#: to score one individual. An importance ranking describes a fitted model; it does
 #: not reproduce it. These are the keys a producer that really does present one
 #: would write.
 _FULL_MODEL_DETAIL_KEYS = (
@@ -657,7 +665,7 @@ def _names_a_strategy(value: Any) -> bool:
 
 
 def _certifies_missing_data(insight: "Insight") -> bool:
-    """TRIPOD 9 — what happened to the MISSING VALUES, stated by this entry."""
+    """TRIPOD+AI 11 — what happened to the MISSING VALUES, stated by this entry."""
     details = insight.resolution_details or {}
     if any(_names_a_strategy(details.get(key)) for key in _MISSING_DATA_DETAIL_KEYS):
         return True
@@ -675,45 +683,26 @@ def _certifies_missing_data(insight: "Insight") -> bool:
 
 
 def _certifies_full_model(insight: "Insight") -> bool:
-    """TRIPOD 15a — the model presented completely enough to predict with."""
+    """TRIPOD+AI 22 — the model presented completely enough to predict with."""
     details = insight.resolution_details or {}
     return any(details.get(key) for key in _FULL_MODEL_DETAIL_KEYS)
 
 
-def _certifies_interpretation(insight: "Insight") -> bool:
-    """TRIPOD 19a — the Discussion's overall interpretation.
-
-    Author-owned in this app: the Discussion ships as `[AUTHOR REQUIRED — …]`
-    scaffolds, so nothing the workflow records certifies it. An entry that
-    carries a written interpretation certifies it; running an analysis does not.
-    """
-    details = insight.resolution_details or {}
-    return any(str(details.get(key, "") or "").strip()
-               for key in ("interpretation", "discussion"))
-
-
+#: The overall interpretation (TRIPOD+AI 25) is not here: it is the
+#: researcher's, and the checklist marks it so (`ml.tripod_ai`).
 TRIPOD_EVIDENCE = {
     "missing_data": _certifies_missing_data,
     "full_model": _certifies_full_model,
-    "interpretation": _certifies_interpretation,
 }
 
 
 def tripod_keys_certified(insight: "Insight") -> List[str]:
-    """The TRIPOD items this entry's own record can certify, in item order."""
-    from ml.publication import TRIPOD_ITEMS
+    """The TRIPOD+AI items this entry's own record can certify, in item order."""
+    from ml.tripod_ai import TRIPOD_ITEMS
 
-    declared = set(insight.tripod_keys or [])
-    certified = []
-    for item in TRIPOD_ITEMS:
-        key = item["auto_key"]
-        predicate = TRIPOD_EVIDENCE.get(key)
-        if predicate is None:
-            if key in declared:
-                certified.append(key)
-        elif predicate(insight):
-            certified.append(key)
-    return certified
+    return [item["auto_key"] for item in TRIPOD_ITEMS
+            if item["auto_key"] in TRIPOD_EVIDENCE
+            and TRIPOD_EVIDENCE[item["auto_key"]](insight)]
 
 
 # ---------------------------------------------------------------------------
@@ -736,7 +725,7 @@ class Insight:
         recommended_action: What to do about it
         relevant_pages: Pages where this should surface as coaching
         affected_features: Columns this concerns
-        tripod_keys: TRIPOD auto_keys this entry satisfies when resolved
+        tripod_keys: TRIPOD+AI keys this entry declares (a hint; see TRIPOD_EVIDENCE)
         model_scope: Which model families this insight applies to.
             Empty list = applies to ALL families (e.g., missing data).
             Non-empty = only relevant to listed families.
@@ -1298,10 +1287,10 @@ class InsightLedger:
             i.severity == "blocker" and not i.resolved for i in self._insights
         )
 
-    # == TRIPOD auto-completion =============================================
+    # == TRIPOD+AI evidence from the decision log ===========================
 
     def get_tripod_evidence(self) -> Dict[str, "Insight"]:
-        """The resolved entry that certifies each completed TRIPOD item.
+        """The resolved entry that certifies each TRIPOD+AI item it can certify.
 
         `DRIVE-074`. The checklist prints a note beside every tick, and page 10
         used to find it by scanning for the FIRST resolved entry holding the key
@@ -1317,22 +1306,21 @@ class InsightLedger:
         return evidence
 
     def get_tripod_status(self) -> Dict[str, bool]:
-        """Compute TRIPOD checklist completion from resolved entries.
+        """Which TRIPOD+AI items the decision log ALONE certifies.
 
-        Returns dict of {tripod_auto_key: completed}.
-        A TRIPOD item is completed when a resolved insight carries the evidence
-        the item names — see `tripod_keys_certified`.
+        Returns dict of {auto_key: certified}. Only the items in
+        `TRIPOD_EVIDENCE` can be True here; the checklist itself reads every
+        other item from its own record (`ml.tripod_ai.TRIPODTracker`).
         """
         completed = set(self.get_tripod_evidence())
-        # Import TRIPOD items to get full list
-        from ml.publication import TRIPOD_ITEMS
+        from ml.tripod_ai import TRIPOD_ITEMS
         return {
             item["auto_key"]: item["auto_key"] in completed
             for item in TRIPOD_ITEMS
         }
 
     def get_tripod_progress(self) -> Tuple[int, int]:
-        """Returns (completed, total) for TRIPOD checklist."""
+        """(certified by the decision log, all TRIPOD+AI items)."""
         status = self.get_tripod_status()
         return sum(status.values()), len(status)
 

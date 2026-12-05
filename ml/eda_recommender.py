@@ -8,7 +8,11 @@ import numpy as np
 from typing import Dict, List, Optional, Literal
 from dataclasses import dataclass, field
 from ml.clinical_units import infer_unit
-from ml.physiology_reference import load_reference_bundle, match_variable_key, get_improbability_band
+from ml.physiology_reference import (
+    load_reference_bundle, match_variable_key, get_improbability_band,
+    plausibility_band_exceeded, plausibility_flag_share,
+)
+from ml.hard_limits import limits_named, repair_hint
 from ml.outliers import detect_outliers
 from scipy import stats
 from sklearn.feature_selection import mutual_info_regression, mutual_info_classif
@@ -229,7 +233,8 @@ def log_transform_advice(state: Optional[Dict]) -> Dict[str, str]:
 # the values are in.
 
 def outlier_tier_advice(rate: float,
-                        reading: Optional[Dict]) -> Dict[str, str]:
+                        reading: Optional[Dict],
+                        door: str = "guided") -> Dict[str, str]:
     """The R5/R9 outlier sentences, from the reading rather than the rate alone.
 
     `AUDIT-012` — BEFORE, one wording for all three situations below:
@@ -246,7 +251,8 @@ def outlier_tier_advice(rate: float,
     so and names why.
 
     `reading` is `ml.dataset_profile.read_target_impossibility`'s dict, or
-    `None` where the frame was never read for it.
+    `None` where the frame was never read for it. `door` picks where a
+    suspected entry error is sent (`ml.hard_limits.REPAIR_HINTS`); Classic passes "classic".
     """
     pct = f"{rate:.1%}"
     state = (reading or {}).get("physio_read", "unread")
@@ -258,16 +264,16 @@ def outlier_tier_advice(rate: float,
         lo, hi, unit = band
         return {
             "why": (f"Outlier rate: {pct} — {n_imp} of them are outside "
-                    f"{lo:g}–{hi:g} {unit}, the published plausibility band "
-                    f"for {var}"),
+                    f"{limits_named(lo, hi, unit, var)}"),
             "learn": ("Which fence hits are entries a living person could not "
                       "produce, and which are extreme but attainable"),
             "implication": (
                 f"Outlier rate {pct} is an IQR fence count and it is carrying "
-                f"two findings: {n_imp} value(s) fall outside {lo:g}–{hi:g} "
-                f"{unit}, which is the published plausibility band for {var}. "
-                f"Those are suspected entry errors — repair them on the "
-                f"plausibility card. Huber and winsorization DOWNWEIGHT rather "
+                f"two findings: {n_imp} value(s) fall outside "
+                f"{limits_named(lo, hi, unit, var)}. "
+                f"Those are suspected entry errors — "
+                f"{repair_hint(door)}. Huber and "
+                f"winsorization DOWNWEIGHT rather "
                 f"than repair, and outlier REMOVAL applied to the rest would "
                 f"drop abnormal-but-real measurements, which removes the "
                 f"sickest rows in the table. Robust loss (Huber) is still the "
@@ -278,21 +284,21 @@ def outlier_tier_advice(rate: float,
     if state == "matched" and band:
         lo, hi, unit = band
         return {
-            "why": (f"Outlier rate: {pct} — none outside {lo:g}–{hi:g} {unit}, "
-                    f"the published plausibility band for {var}"),
+            "why": (f"Outlier rate: {pct} — none outside "
+                    f"{limits_named(lo, hi, unit, var)}"),
             "learn": ("That the fence hits are inside what a living person "
                       "can produce, so they are extremes rather than errors"),
             "implication": (
                 f"Outlier rate {pct}, and every one of those values is inside "
-                f"{lo:g}–{hi:g} {unit} — the published plausibility band for "
-                f"{var} — so they read as real extremes and not as entry "
+                f"{limits_named(lo, hi, unit, var)} — so they read as real "
+                f"extremes and not as entry "
                 f"errors. Robust loss (Huber) MODELS them at reduced weight; "
                 f"winsorization or removal would discard the phenomenon under "
                 f"study, and excluding abnormal-but-possible values removes "
                 f"the sickest rows in the table."),
         }
 
-    why_unknown = (f"'{var}' has no published plausibility band"
+    why_unknown = (f"'{var}' has no hard limits recorded"
                    if var else
                    f"the target matches no variable in the physiologic "
                    f"reference")
@@ -323,6 +329,7 @@ def compute_dataset_signals(
     sample_size: int = 5000,
     outlier_method: str = "iqr",
     feature_cols: Optional[List[str]] = None,
+    plausibility_preset: Optional[str] = None,
 ) -> DatasetSignals:
     """
     Compute dataset signals for EDA recommendations.
@@ -334,10 +341,14 @@ def compute_dataset_signals(
         cohort_type_final: Final cohort type (cross_sectional/longitudinal)
         entity_id_final: Final entity ID column name
         sample_size: Sample size for expensive computations
+        plausibility_preset: name in `ml.physiology_reference.PLAUSIBILITY_PRESETS`;
+            None is the default (Standard). Sets the out-of-band share above
+            which a column gets a plausibility flag.
         
     Returns:
         DatasetSignals object
     """
+    plausibility_flag_share(plausibility_preset)  # an unknown name fails here, not mid-scan
     signals = DatasetSignals(
         n_rows=len(df),
         n_cols=len(df.columns),
@@ -434,7 +445,7 @@ def compute_dataset_signals(
 
                 # `AUDIT-012`, the same shape one tier over. The fence rate
                 # above answers "is this value far from the others"; the
-                # published plausibility band answers "could a living person
+                # hard-limit band answers "could a living person
                 # produce it". R5 and R9 recommended Huber, winsorization and
                 # outlier REMOVAL from the first number alone. Read here for
                 # the same reason as the line above — `recommend_eda` never
@@ -582,7 +593,10 @@ def compute_dataset_signals(
             improbable_low, improbable_high, improbable_unit = improbability
             converted = col_data * inferred_unit_info['conversion_factor']
             out_rate = ((converted < improbable_low) | (converted > improbable_high)).sum() / len(converted)
-            if out_rate > 0.05:
+            # The share is the chosen preset's (`PLAUSIBILITY_PRESETS`), not
+            # a literal: this used to be `out_rate > 0.05`, typed here and
+            # in two other modules.
+            if plausibility_band_exceeded(out_rate, plausibility_preset):
                 # `MISC-018`: p01–p99 is an improbability band, not a reference
                 # interval, and the caption on page 02 disavows the second name
                 # two lines above where this warning prints.
@@ -594,7 +608,8 @@ def compute_dataset_signals(
     return signals
 
 
-def recommend_eda(signals: DatasetSignals) -> List[EDARecommendation]:
+def recommend_eda(signals: DatasetSignals,
+                  door: str = "guided") -> List[EDARecommendation]:
     """
     Generate EDA recommendations based on dataset signals.
     
@@ -730,7 +745,7 @@ def recommend_eda(signals: DatasetSignals) -> List[EDARecommendation]:
             # one field `ml/router.py:397` carries onto the Guided pull chip,
             # and the remedy beside it was chosen from that number alone.
             outlier_advice = outlier_tier_advice(
-                outlier_rate, signals.target_stats.get('impossibility'))
+                outlier_rate, signals.target_stats.get('impossibility'), door)
             recommendations.append(EDARecommendation(
                 id="r5_target_regression",
                 title="Target Distribution & Outliers",
@@ -885,7 +900,7 @@ def recommend_eda(signals: DatasetSignals) -> List[EDARecommendation]:
             # exactly that offer as the damage — it is how the sickest patients
             # leave the table.
             outlier_advice = outlier_tier_advice(
-                outlier_rate, signals.target_stats.get('impossibility'))
+                outlier_rate, signals.target_stats.get('impossibility'), door)
             recommendations.append(EDARecommendation(
                 id="r9_outlier_influence",
                 title="Outlier Influence Analysis",

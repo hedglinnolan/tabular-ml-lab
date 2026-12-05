@@ -2,7 +2,10 @@
 Calibration analysis for classification and regression models.
 
 For classification: reliability diagrams, Brier score, ECE, Platt/isotonic recalibration.
-For regression: calibration slope, calibration-in-the-large.
+For classification and regression alike, the calibration slope comes from the
+fit of the outcome on the prediction (on the logit scale for probabilities),
+and calibration-in-the-large from the same fit with the slope fixed at 1: for
+regression that is the mean of observed minus predicted.
 """
 import numpy as np
 import pandas as pd
@@ -26,7 +29,8 @@ class CalibrationResult:
     bin_pred_mean: Optional[np.ndarray] = None
     bin_counts: Optional[np.ndarray] = None
 
-    # Regression
+    # Regression. `calibration_intercept` is calibration-in-the-large,
+    # mean(observed - predicted), not the intercept of the OLS line.
     calibration_slope: Optional[float] = None
     calibration_intercept: Optional[float] = None
     calibration_r2: Optional[float] = None
@@ -45,9 +49,45 @@ class CalibrationResult:
     # Named separately from the regression fields above rather than reusing
     # them: they are different quantities on different scales, and one pair of
     # names for two meanings is how a reader comes to trust the wrong number.
+    #
+    # `weak_intercept` holds calibration-in-the-large (slope fixed at 1), not
+    # the intercept of the joint fit; see `weak_calibration`.
     weak_intercept: Optional[float] = None
     weak_slope: Optional[float] = None
     c_statistic: Optional[float] = None
+
+
+#: How far below a bin edge a risk may sit and still count as on it. Risks
+#: come out of floating-point arithmetic (a kNN vote of 3 of 10 neighbors, a
+#: tree leaf's share, an average of trees), so a risk a reader calls 0.7 can be
+#: 0.7 or 0.69999999999999996. One part in a billion is far below any
+#: difference a calibration plot can show.
+BIN_EDGE_TOLERANCE = 1e-9
+
+
+def reliability_bin_edges(n_bins: int = 10) -> np.ndarray:
+    """The edges k/n_bins, as the decimals a reader expects (0.3, not 0.30000000000000004)."""
+    return np.round(np.arange(n_bins + 1) / n_bins, 12)
+
+
+def reliability_bin_index(p: Any, n_bins: int = 10) -> np.ndarray:
+    """The 0-based reliability bin of each risk; -1 for one missing or outside [0, 1].
+
+    Equal-width bins [k/n, (k+1)/n), the last one closed, [(n-1)/n, 1]. A risk
+    within `BIN_EDGE_TOLERANCE` below an edge counts as on it, so it falls in
+    the bin that edge opens. The edges used to come from `numpy.linspace`,
+    whose 0.30000000000000004, 0.6000000000000001 and 0.7000000000000001 put
+    risks of exactly 0.3, 0.6 and 0.7 in the bin below; R's
+    `cut(seq(0, 1, length.out = 11), right = FALSE)` does the same.
+    """
+    p = np.asarray(p, dtype=float)
+    out = np.full(p.shape, -1, dtype=int)
+    with np.errstate(invalid="ignore"):
+        ok = (np.isfinite(p) & (p >= -BIN_EDGE_TOLERANCE)
+              & (p <= 1.0 + BIN_EDGE_TOLERANCE))
+    idx = np.floor((p[ok] + BIN_EDGE_TOLERANCE) * n_bins).astype(int)
+    out[ok] = np.clip(idx, 0, n_bins - 1)
+    return out
 
 
 def calibration_classification(
@@ -77,18 +117,16 @@ def calibration_classification(
     # Brier score
     brier = np.mean((y_proba - y_true) ** 2)
 
-    # Binned calibration
-    bin_edges = np.linspace(0, 1, n_bins + 1)
+    # Binned calibration (`reliability_bin_index`: [k/n, (k+1)/n), the last
+    # bin closed, a risk on an edge in the bin the edge opens).
+    bin_edges = reliability_bin_edges(n_bins)
     bin_true_freq = np.zeros(n_bins)
     bin_pred_mean = np.zeros(n_bins)
     bin_counts = np.zeros(n_bins, dtype=int)
+    bin_of = reliability_bin_index(y_proba, n_bins)
 
     for i in range(n_bins):
-        lo, hi = bin_edges[i], bin_edges[i + 1]
-        if i == n_bins - 1:
-            mask = (y_proba >= lo) & (y_proba <= hi)
-        else:
-            mask = (y_proba >= lo) & (y_proba < hi)
+        mask = bin_of == i
         bin_counts[i] = mask.sum()
         if bin_counts[i] > 0:
             bin_true_freq[i] = y_true[mask].mean()
@@ -118,14 +156,47 @@ def calibration_classification(
     )
 
 
+def _irls_logistic(y: np.ndarray, X: np.ndarray, offset: np.ndarray,
+                   max_iter: int) -> Optional[np.ndarray]:
+    """Unpenalized logistic regression by IRLS; None if it does not converge."""
+    beta = np.zeros(X.shape[1])
+    for _ in range(max_iter):
+        eta = offset + X @ beta
+        mu = 1.0 / (1.0 + np.exp(-eta))
+        w = np.clip(mu * (1.0 - mu), 1e-10, None)
+        # (X'WX) b = X'W z, with z the working response net of the offset.
+        z = (eta - offset) + (y - mu) / w
+        XtW = X.T * w
+        try:
+            step = np.linalg.solve(XtW @ X, XtW @ z)
+        except np.linalg.LinAlgError:
+            return None
+        if not np.isfinite(step).all():
+            return None
+        moved = np.max(np.abs(step - beta))
+        beta = step
+        if moved < 1e-9:
+            return beta
+    return None
+
+
 def weak_calibration(y_true: np.ndarray, y_proba: np.ndarray,
                      max_iter: int = 50) -> tuple:
-    """Calibration intercept and slope — the hierarchy's second rung.
+    """Calibration-in-the-large and calibration slope — the hierarchy's second rung.
 
-    A logistic regression of the outcome on the **logit of predicted risk**.
-    Perfect calibration is intercept 0, slope 1; a slope below 1 means the
-    predictions are too extreme, which is what overfitting looks like on this
-    figure.
+    Two logistic models of the outcome on the **logit of predicted risk**
+    (Van Calster et al., J Clin Epidemiol 2016; Steyerberg, Clinical
+    Prediction Models, ch. 15):
+
+    * calibration slope: the coefficient in ``glm(y ~ logit(p), binomial)``;
+    * calibration-in-the-large: the intercept in
+      ``glm(y ~ offset(logit(p)), binomial)``, i.e. with the slope fixed at 1.
+
+    The intercept of the first model is not reported: it depends on the
+    slope, so it does not measure whether predictions are too high or too low
+    on average. Perfect calibration is calibration-in-the-large 0, slope 1; a
+    slope below 1 means the predictions are too extreme, which is what
+    overfitting looks like on this figure.
 
     Fitted by IRLS in numpy rather than by importing a solver, for two reasons
     that are both about this being a two-parameter problem: it converges in a
@@ -133,10 +204,11 @@ def weak_calibration(y_true: np.ndarray, y_proba: np.ndarray,
     that has none would make the calibration figure unavailable anywhere the
     solver is not installed.
 
-    Returns `(None, None)` where the fit is not defined — one outcome class, or
-    no variation in the predictions. **Not `(0.0, 1.0)`**: those are the values
-    of PERFECT calibration, and returning them for "could not compute" would be
-    the app reporting an ideal result where it has none.
+    Returns `(calibration_in_the_large, slope)`, each `None` where its fit is
+    not defined — one outcome class, or no variation in the predictions.
+    **Not `(0.0, 1.0)`**: those are the values of PERFECT calibration, and
+    returning them for "could not compute" would be the app reporting an ideal
+    result where it has none.
     """
     y = np.asarray(y_true, dtype=float)
     p = np.clip(np.asarray(y_proba, dtype=float), 1e-8, 1 - 1e-8)
@@ -146,27 +218,9 @@ def weak_calibration(y_true: np.ndarray, y_proba: np.ndarray,
     if not np.isfinite(x).all() or np.ptp(x) == 0:
         return None, None
 
-    X = np.column_stack([np.ones_like(x), x])
-    beta = np.zeros(2)
-    converged = False
-    for _ in range(max_iter):
-        eta = X @ beta
-        mu = 1.0 / (1.0 + np.exp(-eta))
-        w = np.clip(mu * (1.0 - mu), 1e-10, None)
-        # (X'WX) b = X'W z, with z the working response.
-        z = eta + (y - mu) / w
-        XtW = X.T * w
-        try:
-            step = np.linalg.solve(XtW @ X, XtW @ z)
-        except np.linalg.LinAlgError:
-            return None, None
-        if not np.isfinite(step).all():
-            return None, None
-        moved = np.max(np.abs(step - beta))
-        beta = step
-        if moved < 1e-9:
-            converged = True
-            break
+    ones = np.ones_like(x)
+    joint = _irls_logistic(y, np.column_stack([ones, x]), np.zeros_like(x), max_iter)
+    in_the_large = _irls_logistic(y, ones.reshape(-1, 1), x, max_iter)
     # NON-CONVERGENCE IS AN UNDEFINED FIT, NOT A SLOW ONE.
     #
     # This used to fall out of the loop and return whatever `beta` happened to
@@ -178,12 +232,14 @@ def weak_calibration(y_true: np.ndarray, y_proba: np.ndarray,
     # and it would have been printed in the annotation box beside numbers that
     # are real.
     #
-    # Returning `(None, None)` puts it with every other undefined case here,
-    # for the reason the `(0.0, 1.0)` comment already gives one line up: the
-    # honest report of "no fit" is silence, and the figure renders the absence.
-    if not converged:
-        return None, None
-    return float(beta[0]), float(beta[1])
+    # Returning `None` puts it with every other undefined case here, for the
+    # reason the `(0.0, 1.0)` comment already gives one line up: the honest
+    # report of "no fit" is silence, and the figure renders the absence. The
+    # two fits fail separately: separation can send the slope to infinity
+    # while the one-parameter offset model still has a finite solution.
+    slope = float(joint[1]) if joint is not None else None
+    citl = float(in_the_large[0]) if in_the_large is not None else None
+    return citl, slope
 
 
 def c_statistic(y_true: np.ndarray, y_proba: np.ndarray) -> Optional[float]:
@@ -219,8 +275,12 @@ def calibration_regression(
 ) -> CalibrationResult:
     """Compute regression calibration metrics.
 
-    Calibration slope = slope of observed vs predicted regression.
-    Perfect calibration: slope=1, intercept=0.
+    Calibration slope = slope of the OLS line of observed on predicted,
+    ``lm(y ~ pred)``. Calibration-in-the-large = the intercept with the slope
+    fixed at 1, ``lm(y ~ offset(pred))``, which is mean(observed - predicted).
+    The OLS line's own intercept is not reported: it is the fitted outcome at a
+    prediction of 0, which says nothing about average bias unless the slope
+    is exactly 1. Perfect calibration: slope 1, calibration-in-the-large 0.
 
     Args:
         y_true: True values
@@ -254,14 +314,14 @@ def calibration_regression(
     reg.fit(y_pred.reshape(-1, 1), y_true)
 
     slope = reg.coef_[0]
-    intercept = reg.intercept_
+    in_the_large = float(np.mean(y_true - y_pred))
     r2 = r2_score(y_true, reg.predict(y_pred.reshape(-1, 1)))
 
     return CalibrationResult(
         model_name=model_name,
         task_type="regression",
         calibration_slope=slope,
-        calibration_intercept=intercept,
+        calibration_intercept=in_the_large,
         calibration_r2=r2,
     )
 

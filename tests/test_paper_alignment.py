@@ -398,7 +398,7 @@ class TestMisc102CalibrationProseReachesTheManuscript:
         assert "weak calibration slope = 0.870" in text
         # The SECOND model is there too — one model's calibration is not a
         # statement about the others.
-        assert "calibration slope = 0.980, intercept = 0.400" in text
+        assert "calibration slope = 0.980, calibration-in-the-large = 0.400" in text
         # A record with no computed metric contributes no sentence.
         assert text.count("**") >= 2
 
@@ -733,7 +733,10 @@ class TestMisc104TheManuscriptNumbersNameTheirUniverse:
 
     def test_page10_passes_the_footnotes_to_the_exporter(self):
         text = source(PAGE_10)
-        assert "table1_footnotes=st.session_state.get('table1_custom_test_footnotes')" in text
+        # The custom-test notes ride with Table 1's own test notes.
+        assert ("_table1_footnotes = (list(st.session_state.get('table1_custom_test_footnotes') or [])"
+                in text)
+        assert "table1_footnotes=_table1_footnotes" in text
 
 
 class _NoLedger:
@@ -761,7 +764,8 @@ class TestMisc105CopyMatchesShippedBehavior:
     def test_the_dropout_copy_says_neutralize_not_remove(self):
         text = source(PAGE_08)
         assert "Neutralize one feature at a time" in text
-        assert "(neutralizing them hurts performance)" in text
+        # The rows it was measured on follow the phrase (decision D14).
+        assert "(neutralizing them hurts performance on " in text
         assert "(removing them hurts performance)" not in text
         assert "removing it improved" not in text
 

@@ -891,17 +891,23 @@ class TestSweep008OpeningTheSealedSetIsCounted:
         not before it — a call at the top of the handler counts a run that may
         never produce a number.
         """
-        text = source(PAGE_06)
-        call = text.index("record_lockbox_open(")
-        block_start = text.rindex("if st.button", 0, call)
-        assert "test" in text[block_start:call].lower()
-        # And ONE per run across every model in it: page 06 loops the trained
-        # models inside a single handler, and a call without this guard would
-        # count four consultations where the sealed rows were read once.
-        assert "_opened_this_run" in text[block_start:call], (
-            "the open is counted per model rather than per run")
-        assert text.count("record_lockbox_open(") == 1, (
-            "a second call site on this page would double-count one run")
+        # K7 (decision D14): training no longer opens the sealed rows. Page 06
+        # opens them through `utils.paper_marks.open_test_set`, for the marked
+        # models only, and that is the one place the opening is counted.
+        assert "record_lockbox_open(" not in source(PAGE_06), (
+            "training counts an opening it no longer makes")
+        text = source("utils/paper_marks.py")
+        start = text.index("def open_test_set(")
+        call = text.index("record_open(OPEN_SOURCE)", start)
+        assert "metrics = calculate_" in text[start:call], (
+            "the open is counted before any held-out metric exists")
+        # And ONE per press across every marked model: the loop scores them
+        # inside a single call, and a count without this guard would record
+        # four consultations where the sealed rows were read once.
+        assert "_opened_this_run" in text[start:call], (
+            "the open is counted per model rather than per press")
+        assert text.count("record_open(OPEN_SOURCE)") == 1, (
+            "a second call site would double-count one press")
 
     def test_each_open_records_where_it_happened(self):
         """The chip may not assert Train & Compare over an open somewhere else."""
@@ -919,26 +925,26 @@ class TestSweep008OpeningTheSealedSetIsCounted:
         assert "opened once, at Train & Compare" not in cap.text, (
             "the chip named a page the seal was never opened on")
 
-    # ── pages/08 pools the sealed rows back in ────────────────────────────
+    # ── pages/08 re-splits the development rows only ──────────────────────
 
-    def test_the_seed_sweep_counts_the_rows_it_pools_back_in(self):
-        """Page 08 re-splits the SEALED rows and retrains over them.
+    def test_the_seed_sweep_pools_only_the_development_rows(self):
+        """Page 08 used to re-split the SEALED rows and retrain over them.
 
-        Disclosure alone left the count at 1 while the models had been fit on
-        the held-out people, so the Methods sentence went on saying the set was
-        accessed only for the final evaluation.
+        It counted that as an opening, which kept the record honest but broke
+        decision D14: no analysis may train on the test rows. The sweep now
+        pools the training and validation rows only, so it opens nothing.
         """
         text = source(PAGE_08)
-        assert "record_lockbox_open" in text, (
-            "the seed sweep trains on the sealed rows without counting it")
-        pool = text.index("Pool the stored splits back together")
-        call = text.index("_record_open(", pool)
-        assert call - pool < 4000, (
-            "the count must sit with the pooling it describes")
+        assert "record_lockbox_open" not in text, (
+            "the seed sweep opens the seal although it pools no sealed row")
+        pool = text.index("Pool the DEVELOPMENT rows")
+        assert "development_pool()" in text[:pool], (
+            "the pool must come from the development rows")
 
-    def test_the_seed_sweep_also_says_so_on_the_page(self):
+    def test_the_seed_sweep_says_the_test_rows_were_not_used(self):
         text = source(PAGE_08)
-        assert "pooled the **sealed test rows** back in" in text
+        assert "The sealed test rows were never trained on or scored." in text
+        assert "pooled the **sealed test rows** back in" not in text
 
     def test_the_seed_summary_header_reports_achieved_seeds(self):
         """`len(seed_list)` is what was ASKED for.
@@ -953,8 +959,9 @@ class TestSweep008OpeningTheSealedSetIsCounted:
         assert "{len(seed_list)} seeds, fresh split each" not in window
 
     def test_train_and_compare_records_the_open_where_metrics_are_computed(self):
+        # K7: the test set is opened, and counted, by utils/paper_marks.py.
+        assert "record_lockbox_open" in source("utils/paper_marks.py")
         text = source(PAGE_06)
-        assert "record_lockbox_open" in text
         for promise in ("opens the held-out test set exactly once",
                         "Test is scored once"):
             assert promise not in text, (

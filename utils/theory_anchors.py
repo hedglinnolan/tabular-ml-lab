@@ -81,9 +81,10 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
             "to interpret individual coefficients. If you only care about ŷ, it's fine."
         ),
         "what_to_look_for": (
-            "Look at the VIF values in your EDA output. VIF > 10 means the feature "
-            "shares over 90% of its variance with other features. The coefficient "
-            "on that feature is essentially noise for interpretation purposes."
+            "Look at the VIF values in your EDA output. VIF = 10 means the other "
+            "features explain 90% of this one's variance, so its coefficient's "
+            "variance is 10 times what it would be without that overlap (its "
+            "standard error about 3.2 times). The coefficient is unstable, not noise."
         ),
     },
     "class_imbalance": {
@@ -162,8 +163,8 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
         ),
     },
     "missing_data": {
-        "chapter": "Preprocessing Theory",
-        "section": "Missing Data Mechanisms",
+        "chapter": "Data Quality & Assumptions",
+        "section": "The Three Missing Data Mechanisms",
         "why_it_matters": (
             "How you handle missing data depends on WHY it's missing. If missingness "
             "is related to the missing value itself (MNAR), simple imputation introduces "
@@ -171,7 +172,9 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
         ),
         "misconception": (
             "Mean imputation is not 'safe.' It shrinks variance, distorts correlations, "
-            "and can introduce bias. KNN or iterative imputation preserve more structure."
+            "and can introduce bias. Iterative imputation preserves more structure, but "
+            "the app's is a single imputation, so standard errors computed from the "
+            "completed data are too small."
         ),
         "what_to_look_for": (
             "Check the missingness pattern: is it random across features, or concentrated "
@@ -196,36 +199,40 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
             "feature selection and hyperparameter tuning."
         ),
         "what_to_look_for": (
-            "If train and test performance are suspiciously close (< 1% gap on a complex "
-            "model), leakage is the first hypothesis. A 0.1% gap is a red flag."
+            "A small gap between training and test performance is not by itself a sign "
+            "of leakage. The signs are a test score better than the problem allows, one "
+            "feature that predicts almost perfectly, or a feature recorded after the "
+            "outcome. Check how each step was fitted: on the training rows only."
         ),
     },
 
     # ── Chapter 4: Preprocessing Theory ────────────────────────────────────
     "scaling": {
         "chapter": "Preprocessing Theory",
-        "section": "Scaling",
+        "section": "When Scaling Helps vs. Hurts",
         "why_it_matters": (
             "Features on different scales cause distance-based and gradient-based "
             "models to weight them unevenly — a feature ranging 0–1000 dominates "
             "one ranging 0–1, regardless of actual importance."
         ),
         "misconception": (
-            "Tree-based models do not need scaling. Scaling them is unnecessary work "
-            "that can hurt interpretability without improving performance."
+            "Tree-based models do not need scaling: rescaling a column cannot move a "
+            "split, so Smart Defaults leave them unscaled."
         ),
         "what_to_look_for": (
-            "Check whether your selected models include any linear, neural, KNN, or "
-            "SVM models. If so, scaling is required. If only trees, skip it."
+            "Penalized linear models, neural networks, KNN and SVM need scaling, and "
+            "Smart Defaults apply it. Trees and the unpenalized GLM predict the same "
+            "either way; for the GLM, scaling sets the units of its coefficients."
         ),
     },
     "transforms": {
-        "chapter": "Data Quality & Assumptions",
-        "section": "Corrective Transforms",
+        "chapter": "Feature Engineering & Selection",
+        "section": "Mathematical Transforms",
         "why_it_matters": (
-            "Log and Box-Cox transforms compress long tails, making skewed distributions "
-            "more symmetric. This helps linear models by reducing the influence of "
-            "extreme values on squared-error loss."
+            "Log and Yeo-Johnson transforms compress long tails, making skewed "
+            "distributions more symmetric (Preprocess offers both for features; Box-Cox "
+            "is offered for the outcome on Train & Compare). This can help linear models, "
+            "whose squared-error loss gives extreme values a large say."
         ),
         "misconception": (
             "Not every skewed feature needs a transform. If you're only training trees, "
@@ -233,8 +240,8 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
             "linear models — be prepared to back-transform."
         ),
         "what_to_look_for": (
-            "Compare the before/after distributions on the Preprocess page. The transform "
-            "should compress the long tail without over-correcting into opposite skew."
+            "Compare the feature's distribution in EDA with what the transform does to it: "
+            "it should compress the long tail without over-correcting into the opposite skew."
         ),
     },
 
@@ -253,9 +260,11 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
             "and calibration are independent properties."
         ),
         "what_to_look_for": (
-            "On the calibration plot in Train & Compare, check whether the curve "
-            "follows the diagonal. If it bows below, the model is overconfident. "
-            "If above, underconfident. ECE > 0.05 warrants attention."
+            "On the calibration plot, check whether the curve follows the diagonal. "
+            "Above it, the predicted risks are too low; below it, too high. A curve "
+            "flatter than the diagonal (calibration slope below 1) means the "
+            "predictions are too extreme, which is what overconfident means. There is "
+            "no universal cut-off for ECE; read it with the plot."
         ),
     },
     "cross_validation": {
@@ -314,19 +323,21 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
     },
     "pdp_ice": {
         "chapter": "Evaluation & Validation",
-        "section": "Partial Dependence",
+        "section": "Partial Dependence Plots (PDP)",
         "why_it_matters": (
-            "PDP shows the average effect of a feature; ICE shows individual effects. "
-            "When ICE lines diverge, the feature interacts with something else — the "
-            "PDP average can hide this by canceling opposing effects."
+            "A PDP shows the average effect of a feature. Individual effects can "
+            "differ, and when they pull in opposite directions the average can hide "
+            "them: the feature interacts with something else."
         ),
         "misconception": (
-            "A flat PDP does not prove a feature is unimportant. It may mean the "
-            "feature's effect depends on other variables — check ICE lines."
+            "A flat PDP does not prove a feature is unimportant. Its effect may depend "
+            "on other variables."
         ),
         "what_to_look_for": (
-            "If the PDP is flat but SHAP says the feature matters, overlay ICE lines. "
-            "Diverging ICE lines reveal interactions that the average hides."
+            "The app does not draw ICE curves. If the PDP is flat but SHAP says the "
+            "feature matters, look at that feature's SHAP spread on the beeswarm: a "
+            "wide spread with mixed colors points to an interaction the average hides. "
+            "scikit-learn's PartialDependenceDisplay with kind='both' draws ICE curves."
         ),
     },
 
@@ -353,8 +364,8 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
         "section": "Bootstrap Stability",
         "why_it_matters": (
             "Bootstrap confidence intervals quantify how much a metric would move "
-            "if you had drawn a slightly different sample. Overlapping CIs between "
-            "models means the difference may not be real."
+            "if you had drawn a slightly different sample. Overlap between two "
+            "models' CIs is not a test of their difference."
         ),
         "misconception": (
             "A 95% CI does not mean 95% probability the true value is inside. "
@@ -362,8 +373,9 @@ THEORY_ANCHORS: Dict[str, Dict[str, str]] = {
             "across repeated samples."
         ),
         "what_to_look_for": (
-            "If two models' bootstrap CIs overlap substantially, the evidence that "
-            "one is truly better is weak — regardless of which point estimate is higher."
+            "If two models' bootstrap CIs overlap, that alone shows neither that "
+            "they are equal nor which is better: models scored on the same test "
+            "rows can differ reliably even when their intervals overlap."
         ),
     },
 

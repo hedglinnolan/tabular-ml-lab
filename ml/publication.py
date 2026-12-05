@@ -1,5 +1,5 @@
 """
-Publication engine: methods section generator, flow diagrams, TRIPOD tracking.
+Publication engine: methods section generator, flow diagrams, TRIPOD+AI tracking.
 
 Generates publication-ready text, figures, and compliance checklists.
 """
@@ -11,69 +11,16 @@ from typing import Dict, List, Optional, Any, Sequence, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from ml.eval import f1_display_name
+
 
 # ============================================================================
-# TRIPOD Checklist
+# TRIPOD+AI Checklist
 # ============================================================================
 
-TRIPOD_ITEMS = [
-    {"id": "1", "section": "Title", "item": "Identify the study as developing and/or validating a prediction model", "auto_key": "title"},
-    {"id": "2", "section": "Abstract", "item": "Provide a summary of objectives, study design, setting, participants, sample size, predictors, outcome, statistical analysis, results, and conclusions", "auto_key": "abstract"},
-    {"id": "3a", "section": "Introduction", "item": "Explain the medical context and rationale for developing/validating the prediction model", "auto_key": "background"},
-    {"id": "3b", "section": "Introduction", "item": "Specify the objectives, including whether developing and/or validating", "auto_key": "objectives"},
-    {"id": "4a", "section": "Methods", "item": "Describe the study design or source of data", "auto_key": "study_design"},
-    {"id": "4b", "section": "Methods", "item": "Specify the key study dates", "auto_key": "study_dates"},
-    {"id": "5a", "section": "Methods", "item": "Specify key elements of the study setting", "auto_key": "setting"},
-    {"id": "5b", "section": "Methods", "item": "Describe eligibility criteria for participants", "auto_key": "eligibility"},
-    {"id": "6a", "section": "Methods", "item": "Clearly define the outcome", "auto_key": "outcome_defined"},
-    {"id": "7a", "section": "Methods", "item": "Clearly define all predictors used in the model", "auto_key": "predictors_defined"},
-    {"id": "8", "section": "Methods", "item": "Explain how the study size was arrived at", "auto_key": "sample_size"},
-    {"id": "9", "section": "Methods", "item": "Describe how missing data were handled", "auto_key": "missing_data"},
-    {"id": "10a", "section": "Methods", "item": "Describe how predictors were handled in the analyses", "auto_key": "predictor_handling"},
-    {"id": "10b", "section": "Methods", "item": "Specify type of model, all model-building procedures, and method for internal validation", "auto_key": "model_building"},
-    {"id": "10d", "section": "Methods", "item": "Specify all measures used to assess model performance", "auto_key": "performance_measures"},
-    {"id": "13a", "section": "Results", "item": "Describe the flow of participants through the study", "auto_key": "participant_flow"},
-    {"id": "13b", "section": "Results", "item": "Describe the characteristics of participants", "auto_key": "table1"},
-    {"id": "14a", "section": "Results", "item": "Specify the number of participants and outcome events in each analysis", "auto_key": "sample_counts"},
-    {"id": "15a", "section": "Results", "item": "Present the full prediction model to allow predictions for individuals", "auto_key": "full_model"},
-    {"id": "16", "section": "Results", "item": "Report performance measures with confidence intervals", "auto_key": "performance_ci"},
-    {"id": "19a", "section": "Discussion", "item": "Give an overall interpretation of results considering objectives, limitations, and results from similar studies", "auto_key": "interpretation"},
-    {"id": "19b", "section": "Discussion", "item": "Discuss any limitations of the study", "auto_key": "limitations"},
-]
-
-
-@dataclass
-class TRIPODTracker:
-    """Track TRIPOD checklist completion."""
-    completed: Dict[str, bool] = field(default_factory=dict)
-    notes: Dict[str, str] = field(default_factory=dict)
-    page_refs: Dict[str, str] = field(default_factory=dict)
-
-    def mark_complete(self, auto_key: str, note: str = "", page_ref: str = ""):
-        self.completed[auto_key] = True
-        if note:
-            self.notes[auto_key] = note
-        if page_ref:
-            self.page_refs[auto_key] = page_ref
-
-    def get_progress(self) -> Tuple[int, int]:
-        total = len(TRIPOD_ITEMS)
-        done = sum(1 for item in TRIPOD_ITEMS if self.completed.get(item["auto_key"], False))
-        return done, total
-
-    def get_checklist_df(self) -> pd.DataFrame:
-        rows = []
-        for item in TRIPOD_ITEMS:
-            key = item["auto_key"]
-            rows.append({
-                "Item": item["id"],
-                "Section": item["section"],
-                "Description": item["item"],
-                "Status": "✅" if self.completed.get(key, False) else "⬜",
-                "Notes": self.notes.get(key, ""),
-                "Page": self.page_refs.get(key, ""),
-            })
-        return pd.DataFrame(rows)
+# The checklist, its source and the record behind each tick live in
+# `ml/tripod_ai.py`; the names are re-exported here for existing callers.
+from ml.tripod_ai import TRIPOD_ITEMS, TRIPODTracker  # noqa: E402,F401
 
 
 # ============================================================================
@@ -125,12 +72,14 @@ def _calibration_sentence(model_name: Any, cal: Any) -> Optional[str]:
     weak_intercept = _calibration_field(cal, 'weak_intercept')
     if weak_slope is not None and weak_intercept is not None:
         parts.append(
-            f"weak calibration slope = {weak_slope:.3f}, intercept = {weak_intercept:.3f}")
+            f"weak calibration slope = {weak_slope:.3f}, "
+            f"calibration-in-the-large = {weak_intercept:.3f}")
     slope = _calibration_field(cal, 'calibration_slope')
     intercept = _calibration_field(cal, 'calibration_intercept')
     if slope is not None and intercept is not None:
         parts.append(
-            f"calibration slope = {slope:.3f}, intercept = {intercept:.3f}")
+            f"calibration slope = {slope:.3f}, "
+            f"calibration-in-the-large = {intercept:.3f}")
 
     if not parts:
         return None
@@ -451,6 +400,40 @@ def _feature_selection_method_label(method: str) -> str:
     return labels.get(key, str(method or '').strip())
 
 
+def stability_methods_sentence(params: Optional[Dict[str, Any]] = None) -> str:
+    """What stability selection did, for a Methods section that names it.
+
+    `params` is what pages/04 logs under the Feature Selection step's
+    'stability' key (q, cutoff, pfer_bound, n_subsamples). Without them the
+    sentence names the procedure and the bound without numbers.
+    """
+    p = params or {}
+    q, cutoff, bound = p.get('q'), p.get('cutoff'), p.get('pfer_bound')
+    n_sub = p.get('n_subsamples') or 100
+    if q and cutoff and bound is not None:
+        return (
+            f" Stability selection (Meinshausen and Bühlmann, 2010) fitted the lasso (an "
+            f"L1-penalized logistic or multinomial regression for a categorical outcome) to "
+            f"{n_sub} random halves of the training rows, each time until {q} features had "
+            f"entered, and kept the features selected in at least {cutoff:.0%} of the "
+            f"halves; by the Meinshausen-Bühlmann bound, the expected number of kept "
+            f"features unrelated to the outcome is at most {float(f'{bound:.3g}'):g}."
+        )
+    return (
+        " Stability selection (Meinshausen and Bühlmann, 2010) fitted the lasso (an "
+        "L1-penalized logistic or multinomial regression for a categorical outcome) to "
+        "random halves of the training rows, each time until a fixed number of features "
+        "had entered, and kept the features selected in at least a set share of the "
+        "halves, which bounds the expected number of kept features unrelated to the "
+        "outcome."
+    )
+
+
+def _names_stability(methods) -> bool:
+    return any(str(m or '').strip().lower() in ('stability', 'stability_selection')
+               for m in (methods or []))
+
+
 def _consensus_threshold_clause(
     threshold: Optional[int],
     n_completed: Optional[int],
@@ -491,42 +474,10 @@ def _dedupe_latest_by(entries: List[Dict[str, Any]], key_fields: Tuple[str, ...]
     return [latest_by_key[key] for key in ordered_keys]
 
 
-def _determine_best_model(selected_model_results: Dict[str, Dict], task_type: str) -> Optional[str]:
-    """Determine the best model from actual metrics.
-    
-    Args:
-        selected_model_results: Dict of model_name -> {"metrics": {...}}
-        task_type: "regression" or "classification"
-    
-    Returns:
-        Name of the best model, or None if no results.
-    """
-    if not selected_model_results:
-        return None
-    
-    if task_type == "regression":
-        # Lowest RMSE wins
-        best = min(
-            selected_model_results.items(),
-            key=lambda x: x[1].get('metrics', {}).get('RMSE', float('inf'))
-        )
-        return best[0] if best[1].get('metrics', {}).get('RMSE') != float('inf') else None
-    else:
-        # Highest F1 (or AUC if F1 not available, or Accuracy as fallback)
-        def score(item):
-            metrics = item[1].get('metrics', {})
-            if 'F1' in metrics:
-                return metrics['F1']
-            elif 'ROC-AUC' in metrics or 'AUC' in metrics:
-                # eval writes 'ROC-AUC'; bootstrap and baselines write 'AUC'.
-                return metrics.get('ROC-AUC', metrics.get('AUC'))
-            elif 'Accuracy' in metrics:
-                return metrics['Accuracy']
-            else:
-                return -float('inf')
-        
-        best = max(selected_model_results.items(), key=score)
-        return best[0] if score(best) > -float('inf') else None
+# `_determine_best_model` WAS HERE. It ranked the reported models on their
+# test metrics to name a best one when the export named none, and K7 (decision
+# D14) lets the test set choose nothing: the export now hands in the marked
+# model that ranked first on unseen rows (`utils.paper_marks.export_primary`).
 
 
 def _ordered_metric_items(metrics: Dict[str, Any], task_type: str) -> List[Tuple[str, Any]]:
@@ -559,6 +510,7 @@ def _resolve_manuscript_context(
         'manuscript_primary_model': context.get('manuscript_primary_model'),
         'best_model_by_metric': context.get('best_model_by_metric'),
         'best_metric_name': context.get('best_metric_name'),
+        'primary_selection_criteria': context.get('primary_selection_criteria'),
     }
 
 
@@ -801,11 +753,15 @@ def generate_methods_section(
     predictor_count = (_selected_count if _selected_count is not None
                        else len(feature_names))
 
-    # Study design
+    # Study design. The cohort is stated with its partition (owner decision,
+    # Dec 2026): the three split counts are the cohort when they are recorded.
+    from ml.sample_size_claim import split_cohort_phrase
+    _cohort_phrase = split_cohort_phrase(n_train, n_val, n_test, n_total) \
+        or f"{n_total:,} observations"
     sections.append("### Study Design and Participants\n")
     sections.append(
         f"[PLACEHOLDER: Describe your study design, data source, and recruitment/selection criteria.] "
-        f"This workflow-derived draft documents {n_total:,} observations carried into the modeling workflow, with {predictor_count} predictors in the final modeling set. "
+        f"This workflow-derived draft documents {_cohort_phrase}, with {predictor_count} predictors in the final modeling set. "
         f"The modeled outcome was {target_name}"
         + (" as a continuous target (regression)." if task_type == "regression"
            else " as a categorical target (classification).")
@@ -838,7 +794,7 @@ def generate_methods_section(
             if total_rows_removed > 0:
                 sections.append(
                     f"This resulted in {total_rows_removed:,} observations being excluded, "
-                    f"yielding a final sample of {n_total:,} observations for modeling."
+                    f"yielding, for modeling, {_cohort_phrase}."
                 )
 
     # Predictors
@@ -885,11 +841,17 @@ def generate_methods_section(
     # Priority: use the LAST "Feature Selection Applied" entry (consensus or manual
     # override), supplemented by the analysis run details from "Feature Selection".
     feature_selection_logged = False
-    
+    fs_methods_named: List[str] = []
+
     # 1. Check what was actually applied (may be consensus or manual override)
     applied_entries = logged_steps.get('Feature Selection Applied', [])
     analysis_entries = logged_steps.get('Feature Selection', [])
-    
+    # The parameters of the last stability selection run, for its sentence.
+    stability_params = None
+    for _ae in analysis_entries:
+        if (_ae.get('details') or {}).get('stability'):
+            stability_params = _ae['details']['stability']
+
     if applied_entries:
         # Use the LAST applied entry (manual override supersedes consensus)
         applied = applied_entries[-1]
@@ -914,6 +876,7 @@ def generate_methods_section(
                          if analysis_methods_completed is not None
                          else analysis_methods)
         methods_str = _oxford_join(_feature_selection_method_label(method_name) for method_name in methods_named)
+        fs_methods_named = list(methods_named or [])
 
         if method == 'manual' and n_selected is not None:
             # Manual override — report it as such
@@ -1000,6 +963,7 @@ def generate_methods_section(
             n_after = details.get('n_features_after')
             methods = details.get('methods', [])
             methods_str = _oxford_join(_feature_selection_method_label(method_name) for method_name in methods)
+            fs_methods_named = list(methods or [])
             if n_before and n_after:
                 if n_before == n_after:
                     if methods_str:
@@ -1019,6 +983,11 @@ def generate_methods_section(
                 feature_selection_logged = True
                 break
     
+    # A Methods section that names stability selection states q, the cutoff
+    # and the error bound.
+    if feature_selection_logged and _names_stability(fs_methods_named):
+        sections.append(stability_methods_sentence(stability_params))
+
     # Only fall back to parameter if no log entries exist
     if not feature_selection_logged and feature_selection_method:
         sections.append(f" Feature selection was performed using {feature_selection_method}.")
@@ -1082,8 +1051,6 @@ def generate_methods_section(
                         elif 'Mathematical' in technique_name or 'transform' in technique_name.lower():
                             # Generic mathematical transforms (log, sqrt, etc.)
                             techniques.append(f"Mathematical transformations (log, sqrt, square, inverse)")
-                        elif 'TDA' in technique_name.upper() or 'Topological' in technique_name:
-                            techniques.append(f"Topological data analysis features")
                         elif 'UMAP' in technique_name.upper():
                             techniques.append(f"UMAP dimensionality reduction")
                         else:
@@ -1680,8 +1647,11 @@ def generate_methods_section(
 
     # Performance evaluation
     sections.append("\n\n### Performance Evaluation\n")
+    from ml.eval import metric_display_names as _metric_display_names
+    _METRIC_NAMES = _metric_display_names()
     sections.append(
-        f"Model performance was evaluated on the workflow's held-out data using {', '.join(metrics_used)}. "
+        f"Model performance was evaluated on the workflow's held-out data using "
+        f"{', '.join(_METRIC_NAMES.get(m, m) for m in metrics_used)}. "
         f"When available, 95% confidence intervals were computed from 1,000 BCa bootstrap resamples. "
     )
     # The parameter was never passed by anything: page 10 assembles this call
@@ -1726,6 +1696,15 @@ def generate_methods_section(
         # explained: the evaluation sample is capped at the page's slider, and
         # at 50 rows on the model-agnostic kernel path.
         shap_eval_rows: List[int] = []
+        # Which rows the analyses read (decision D14): the development rows for
+        # every model, recorded as {'part', 'n'}, and the test rows in addition
+        # for opened models marked for the paper. An entry written before the
+        # page recorded its rows was computed on the test set, and is described
+        # that way.
+        explain_rows: Optional[Dict[str, Any]] = None
+        explain_test_models: Dict[str, List[str]] = {}
+        explain_n_test = 0
+        shap_eval_rows_test: List[int] = []
         explainability_entries = logged_steps.get('Explainability', [])
         if explainability_entries:
             for entry in explainability_entries:
@@ -1739,6 +1718,15 @@ def generate_methods_section(
                         explainability_models_by_method[_method].extend(_ms)
                 shap_eval_rows.extend(
                     int(r) for r in (details.get('shap_n_eval_rows') or []) if r)
+                if isinstance(details.get('rows'), dict):
+                    explain_rows = details['rows']
+                for _method, _ms in (details.get('test_rows_models_by_analysis') or {}).items():
+                    explain_test_models.setdefault(_method, []).extend(_ms or [])
+                explain_n_test = int(details.get('n_test_rows') or explain_n_test or 0)
+                shap_eval_rows_test.extend(
+                    int(r) for r in (details.get('shap_n_eval_rows_test') or []) if r)
+        explain_test_models = {k: list(dict.fromkeys(v)) for k, v in explain_test_models.items()}
+        shap_eval_rows_test = sorted(set(shap_eval_rows_test))
         # Deduplicate models, preserving first-seen order so the sentence reads
         # the same way twice.
         explainability_models = list(dict.fromkeys(explainability_models))
@@ -1749,17 +1737,26 @@ def generate_methods_section(
         shap_eval_rows = sorted(set(shap_eval_rows))
 
         method_descriptions = {
-            "permutation_importance": "Permutation importance was computed to assess feature contributions by measuring the decrease in model performance when each feature was randomly shuffled.",
+            "permutation_importance": (
+                "Permutation importance was computed to assess feature contributions by "
+                "measuring the decrease in "
+                + ("accuracy" if str(task_type).lower().startswith("classif") else "R²")
+                + " when each feature was randomly shuffled."),
             "shap": "SHapley Additive exPlanations (SHAP) values were computed to quantify the contribution of each feature to individual predictions.",
-            "partial_dependence": "Partial dependence plots were generated to visualize the marginal effect of individual features on the predicted outcome.",
+            "partial_dependence": (
+                "Partial dependence plots were generated to visualize the marginal effect of "
+                "individual features on the predicted outcome, over a grid spanning each "
+                "feature's 5th to 95th percentile."),
             "calibration": (
                 "Model calibration was assessed using reliability diagrams, "
                 "Brier score, and expected calibration error (ECE)."
                 if str(task_type).lower().startswith("classif") else
                 "Model calibration was assessed by regressing the observed "
                 "outcome on the predicted value; the calibration slope (1.0 "
-                "indicates perfect calibration), the calibration intercept "
-                "(0.0 indicates no systematic bias) and R² are reported. "
+                "indicates perfect calibration), calibration-in-the-large "
+                "(the calibration intercept with the slope fixed at 1, which "
+                "is the mean of observed minus predicted; 0.0 indicates no "
+                "systematic bias) and R² are reported. "
                 "Reliability diagrams, the Brier score and the expected "
                 "calibration error are defined for predicted probabilities "
                 "and were not computed for this continuous outcome."
@@ -1769,6 +1766,30 @@ def generate_methods_section(
             "bland_altman": "Bland-Altman analysis was performed to assess agreement between model predictions.",
         }
         
+        # The rows the sentences name: the recorded development rows, or the
+        # test set for an entry written before the rows were recorded.
+        _part_noun = {"val": "validation", "train": "training", "test": "test"}
+        if explain_rows:
+            _rows_noun = _part_noun.get(str(explain_rows.get('part')), "validation")
+            _rows_n = int(explain_rows.get('n') or 0)
+        else:
+            _rows_noun, _rows_n = "test", n_test
+
+        def _rows_used(eval_rows: List[int], n_rows: int, noun: str, the: bool) -> str:
+            # Fewer rows than the set are a seeded random sample of it
+            # (`ml.regime.shap_row_sample`), and the sentence says so.
+            _of = (f" of the {n_rows:,}" if n_rows > 0 and eval_rows
+                   and eval_rows[-1] < n_rows else "")
+            _sample = "a random sample of " if _of else ""
+            if eval_rows:
+                return (f" using {_sample}{eval_rows[0]:,}{_of} {noun} observations"
+                        if len(eval_rows) == 1 else
+                        f" using {_sample}between {eval_rows[0]:,} and {eval_rows[-1]:,}"
+                        f"{_of} {noun} observations, depending on the model")
+            if n_rows > 0:
+                return f" using {'the ' if the else ''}{n_rows:,} {noun} observations"
+            return ""
+
         for method in sorted(explainability_to_mention):
             desc = method_descriptions.get(method, f"{method} analysis was performed.")
             # FIX 3: Add model scope and sample size
@@ -1777,18 +1798,25 @@ def generate_methods_section(
             if method in ['permutation_importance', 'shap'] and _method_models:
                 model_list = ', '.join(_method_models)
                 desc = desc.rstrip('.') + f" for {model_list}"
-                # SHAP names the rows it actually explained; the others still
-                # run on the whole held-out set.
+                # SHAP names the rows it actually explained; the others run on
+                # every row of the set they name.
                 _rows = shap_eval_rows if method == 'shap' else []
-                if _rows:
-                    desc += (f" using {_rows[0]:,} test observations."
-                             if len(_rows) == 1 else
-                             f" using between {_rows[0]:,} and {_rows[-1]:,} "
-                             f"test observations, depending on the model.")
-                elif n_test > 0:
-                    desc += f" using {n_test:,} test observations."
-                else:
-                    desc += "."
+                desc += _rows_used(_rows, _rows_n, _rows_noun, bool(explain_rows)) + "."
+                if explain_rows and _rows_noun == "training":
+                    desc += (" There was no validation set, so these are the rows the "
+                             "models were fitted on and the result is optimistic.")
+                _also = explain_test_models.get(method) or []
+                if explain_rows and _also:
+                    _rows_t = shap_eval_rows_test if method == 'shap' else []
+                    desc += (f" For {', '.join(_also)}, marked for the paper, it was also "
+                             f"computed after the test set was opened for "
+                             f"{'that model' if len(_also) == 1 else 'those models'},"
+                             + _rows_used(_rows_t, explain_n_test, "test", True) + ".")
+            elif method == 'partial_dependence' and explain_rows and _rows_n:
+                desc = desc.rstrip('.') + (
+                    f", averaged over a random 2,000 of the {_rows_n:,} {_rows_noun} observations."
+                    if _rows_n > 2000 else
+                    f", averaged over the {_rows_n:,} {_rows_noun} observations.")
             sections.append(f"{desc} ")
 
     # Sensitivity Analysis — check methodology log and session state
@@ -1842,7 +1870,20 @@ def generate_methods_section(
                     f"Seed stability analysis was performed on {models_str} "
                     f"to assess sensitivity to random initialization. "
                 )
-            
+            # What each seed re-split (decision D14): the development rows only.
+            _seed_rows = seed_entries[-1]
+            if _seed_rows.get('rows') == 'development':
+                _n_dev = int(_seed_rows.get('n_development_rows') or 0)
+                _n_held = int(_seed_rows.get('n_held_out_per_seed') or 0)
+                _which = ("training and validation"
+                          if int(_seed_rows.get('n_validation_rows') or 0) else "training")
+                sections.append(
+                    f"Each seed drew a fresh split of the {_n_dev:,} development observations "
+                    f"({_which}) into training and held-out parts, retrained the model, and "
+                    f"scored the held-out part (about {_n_held:,} observations); the test set "
+                    f"was not used. "
+                )
+
             # Include actual results from session state for the most recent run
             try:
                 seed_df = st.session_state.get('sensitivity_seed_results')
@@ -1868,8 +1909,10 @@ def generate_methods_section(
                 d = dropout_entries[0]
                 sections.append(
                     f"Feature dropout analysis was performed on {_publication_model_label(d.get('model', '?'))}, "
-                    f"sequentially removing each of {d.get('n_features_tested', '')} features and retraining "
-                    f"to measure the impact on {d.get('metric', 'the primary metric')}. "
+                    f"neutralizing each of {d.get('n_features_tested', '')} features in turn (holding it at "
+                    f"its training median, or mode for a categorical feature, so the column stays but its "
+                    f"variation is gone) and retraining to measure the impact on "
+                    f"{d.get('metric', 'the primary metric')}. "
                 )
             else:
                 parts = []
@@ -1880,7 +1923,25 @@ def generate_methods_section(
                     )
                 sections.append(
                     f"Feature dropout analysis was performed on {' and '.join(parts)}, "
-                    f"sequentially removing individual features and retraining to measure impact. "
+                    f"neutralizing each feature in turn (holding it at its training median, or mode for a "
+                    f"categorical feature) and retraining to measure the impact. "
+                )
+            # The rows the refits were scored on (decision D14).
+            _drop_rows = dropout_entries[-1].get('rows')
+            if isinstance(_drop_rows, dict) and _drop_rows.get('n'):
+                _noun = {"val": "validation", "train": "training"}.get(
+                    str(_drop_rows.get('part')), "validation")
+                _test_rows = dropout_entries[-1].get('test_rows')
+                sections.append(
+                    f"Each retrained model was scored on the {int(_drop_rows['n']):,} {_noun} "
+                    f"observations"
+                    + (", the rows the models were fitted on, so the impacts are optimistic"
+                       if _noun == "training" else "")
+                    + (f", and, for this model marked for the paper, also on the "
+                       f"{int(_test_rows.get('n') or 0):,} test observations after the test "
+                       f"set was opened"
+                       if isinstance(_test_rows, dict) and _test_rows.get('n') else "")
+                    + ". "
                 )
 
     # Software - get actual versions
@@ -1983,15 +2044,12 @@ def generate_methods_section(
 
     if _has_dropout:
         sections.append(
-            "**Feature dropout analysis:** When assessing the impact of individual feature removal, "
-            "models were retrained using median imputation only (without the full preprocessing pipeline) "
-            "due to the complexity of dynamically reconstructing column-specific pipelines for each "
-            "feature permutation. This simplification is inconsequential for tree-based models, which are "
-            "invariant to monotonic feature transformations. For linear and neural network models, "
-            "dropout impact estimates should be interpreted with caution, as the absence of scaling "
-            "may confound the effect of feature removal. Permutation importance and SHAP values, "
-            "which operate on the fully preprocessed data, provide more reliable feature importance "
-            "estimates for these model types.\n\n"
+            "**Feature dropout analysis:** Each feature was neutralized in turn rather than removed: "
+            "it was set to its training median (numeric) or mode (categorical), so the column stays "
+            "but its variation is gone. The model's own preprocessing pipeline was then re-fitted and "
+            "the model retrained on the training rows, and the impact is the change in the stated "
+            "metric on the scored rows. Correlated features can carry a neutralized feature's "
+            "information, so a small impact does not show that a feature is irrelevant.\n\n"
         )
 
     # 3. Feature engineering transform detection
@@ -2030,21 +2088,26 @@ def generate_methods_section(
         sections.append(f"\n### Model Performance\n")
         sections.append("This draft reports computed model outputs from the current workflow state and leaves interpretation to the author. ")
 
-        # Determine best model from actual metrics while preserving manuscript-primary policy
-        actual_best = manuscript_facts.get('best_model_by_metric') or _determine_best_model(selected_model_results, task_type)
+        # The marked model that ranked first on unseen rows, as the export
+        # handed it in (`best_model_by_metric`). These metrics are TEST metrics
+        # and are never ranked here to find one (K7, decision D14).
+        actual_best = manuscript_facts.get('best_model_by_metric')
         manuscript_primary_model = manuscript_facts.get('manuscript_primary_model')
+        ranked_on = manuscript_facts.get('best_metric_name') or 'unseen rows'
 
         if manuscript_primary_model:
             sections.append(f"The manuscript-primary model was **{_publication_model_label(manuscript_primary_model)}**. ")
             if actual_best and actual_best != manuscript_primary_model:
-                metric_name = manuscript_facts.get('best_metric_name') or 'held-out metric'
-                sections.append(f"The best model by {metric_name} was **{_publication_model_label(actual_best)}**. ")
+                sections.append(f"Of the models marked for the paper, **{_publication_model_label(actual_best)}** "
+                                f"ranked first on {ranked_on}. ")
         elif actual_best:
-            metric_name = manuscript_facts.get('best_metric_name') or 'held-out metric'
+            why = manuscript_facts.get('primary_selection_criteria') or (
+                f"its rank among the models marked for the paper on {ranked_on}")
             sections.append(
-                f"The best model by {metric_name} was **{_publication_model_label(actual_best)}**. "
-                "No manuscript-primary model was explicitly selected in the workflow. "
+                f"The primary model was **{_publication_model_label(actual_best)}**, chosen on {why}. "
             )
+        else:
+            sections.append("No manuscript-primary model was explicitly selected in the workflow. ")
 
         sections.append(
             f"The bullet list below summarizes held-out performance for the {len(selected_model_results)} included model(s) "
@@ -2058,10 +2121,12 @@ def generate_methods_section(
             metric_strs = []
             for m, v in _ordered_metric_items(metrics, task_type):
                 ci = cis.get(m)
+                # F1 is named for what it holds (`ml.eval.f1_label`).
+                shown = f1_display_name() if m == "F1" else m
                 if ci and hasattr(ci, 'ci_lower'):
-                    metric_strs.append(f"{m}: {v:.4f} (95% CI: {ci.ci_lower:.4f}–{ci.ci_upper:.4f})")
+                    metric_strs.append(f"{shown}: {v:.4f} (95% CI: {ci.ci_lower:.4f}–{ci.ci_upper:.4f})")
                 else:
-                    metric_strs.append(f"{m}: {v:.4f}")
+                    metric_strs.append(f"{shown}: {v:.4f}")
             sections.append(f"**{_publication_model_label(name)}:** {'; '.join(metric_strs)}\n\n")
 
         # Calibration. `MISC-102`: this block was unreachable — no caller passed
@@ -2309,6 +2374,7 @@ def plot_forest_subgroups(subgroup_df: pd.DataFrame, metric_name: str = "Metric"
 _AUDIT_PHASE_MAP = {
     'Upload & Audit': 'Data Preparation',
     'Data Cleaning': 'Data Preparation',
+    'Data Audit': 'Data Preparation',
     'EDA': 'Data Preparation',
     'Preprocessing': 'Data Preparation',
     'Feature Engineering': 'Feature Engineering',

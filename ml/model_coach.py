@@ -15,6 +15,8 @@ from enum import Enum
 # §A5.4. The threshold, the denominator and the sentence that says the rule of
 # 10 is superseded all live there so the two doors cannot state them differently.
 from ml import sample_size as _ss
+# The imbalance headline in `select_top_picks` cites `_imbalance.CITATION`.
+from ml import imbalance_advice as _imbalance
 
 
 class TrainingTimeTier(Enum):
@@ -453,7 +455,7 @@ def _skew_transform_clause(profile: Any, skewed: Sequence[str]) -> str:
             "transformed is not checked here, and a second log is silent.")
 
 
-def _huber_why(tp: Any) -> str:
+def _huber_why(tp: Any, door: str = "guided") -> str:
     """Why Huber, in the tier the app can actually distinguish.
 
     `AUDIT-012`. BEFORE — one sentence for every regression target alike:
@@ -477,7 +479,11 @@ def _huber_why(tp: Any) -> str:
     about this column the sentence says THAT rather than implying a check it
     did not make. Huber is still the pick in all three branches; the shelf is
     not shortened.
+
+    `door` picks where an entry error is sent (`ml.hard_limits.REPAIR_HINTS`):
+    Classic has no plausibility card, and passes "classic".
     """
+    from ml.hard_limits import limits_provenance, repair_hint
     rate = tp.outlier_rate or 0.0
     tail = ("Feature outliers are handled in preprocessing instead.")
     read = getattr(tp, "physio_read", "unread")
@@ -487,21 +493,23 @@ def _huber_why(tp: Any) -> str:
     if read == "matched" and band is not None and count:
         floor, ceiling, unit = band
         return (f"{rate:.0%} of the outcome's values fall outside the IQR "
-                f"fences, and {count:,} of them are outside the published "
-                f"impossible range for {tp.physio_variable} "
-                f"({floor:g}–{ceiling:g} {unit}). Those are entry errors rather "
-                f"than extreme measurements, and Huber DOWNWEIGHTS them instead "
-                f"of removing them — repair them on the plausibility card "
-                f"first, then Huber is the right model for the real extremes "
+                f"fences, and {count:,} of them are outside the hard limits "
+                f"for {tp.physio_variable} ({floor:g}–{ceiling:g} {unit}; "
+                f"{limits_provenance(tp.physio_variable)}). Those are entry "
+                f"errors rather than extreme measurements, and Huber "
+                f"DOWNWEIGHTS them instead of removing them — "
+                f"{repair_hint(door)} first, then Huber is the right model for "
+                f"the real extremes "
                 f"that remain. {tail}")
 
     if read == "matched" and band is not None:
         floor, ceiling, unit = band
         return (f"The outcome itself contains outliers ({rate:.0%} of values by "
                 f"the IQR fences) — Huber downweights extreme residuals so they "
-                f"don't steer the fit. None of them is outside the published "
-                f"impossible range for {tp.physio_variable} "
-                f"({floor:g}–{ceiling:g} {unit}), so they read as real extremes "
+                f"don't steer the fit. None of them is outside the hard limits "
+                f"for {tp.physio_variable} ({floor:g}–{ceiling:g} {unit}; "
+                f"{limits_provenance(tp.physio_variable)}), so they read as real "
+                f"extremes "
                 f"rather than entry errors, which is exactly the case Huber is "
                 f"for. {tail}")
 
@@ -516,7 +524,8 @@ def _huber_why(tp: Any) -> str:
             f"same way. {tail}")
 
 
-def select_top_picks(profile: Any, probe: Any = None) -> Tuple[List[TopPick], List[Tuple[str, str]], str]:
+def select_top_picks(profile: Any, probe: Any = None,
+                     door: str = "guided") -> Tuple[List[TopPick], List[Tuple[str, str]], str]:
     """Select 2-3 models from the dataset's SHAPE, dominant constraint first.
 
     The old logic reacted to whatever signal it checked first (feature
@@ -622,7 +631,7 @@ def select_top_picks(profile: Any, probe: Any = None) -> Tuple[List[TopPick], Li
                           f"feature shortlist for the manuscript.")
         elif target_outliers:
             linear_key, linear_name = "huber", "Huber Regression"
-            linear_why = _huber_why(tp)
+            linear_why = _huber_why(tp, door)
         elif is_high_dim:
             linear_key, linear_name = "ridge", "Ridge Regression"
             linear_why = (f"At {p} predictors for {n:,} rows, the L2 penalty stabilizes "
@@ -1018,6 +1027,21 @@ def generate_preprocessing_insights(
 
 # ── Post-Training Diagnostics ──────────────────────────────────────────────
 
+def _f1_name() -> str:
+    """What the app calls F1 for this outcome (`ml.eval.f1_label`).
+
+    Display only: every rule here still reads the metrics' 'F1' key and its
+    thresholds are unchanged.
+    """
+    from ml.eval import f1_display_name
+    return f1_display_name()
+
+
+def _shown(metric: str) -> str:
+    """A metric key as the reader sees it; only F1 is renamed."""
+    return _f1_name() if metric == "F1" else metric
+
+
 def _model_display_name_coach(key: str) -> str:
     """Return a human-readable model name from the coach's model info dict."""
     info = _get_model_info()
@@ -1058,154 +1082,186 @@ def _resolve_primary_model(
     return next(iter(model_results)), "only model with residuals available"
 
 
-def _detect_prefer_simpler(
-    model_results: Dict[str, Dict[str, Any]],
-    task_type: str,
-    tolerance: float = 0.05,
-) -> List[Dict[str, Any]]:
-    """Detect when simple models perform within tolerance of complex ones.
+# `_detect_prefer_simpler` WAS HERE, and it is gone on purpose. It recommended
+# the simpler model whenever its score was within 5% of a complex model's, and
+# nothing could say what that "negligible loss in predictive accuracy" meant.
+# The owner's answer (K7) was that the coach recommends nothing: it
+# states the best performer on unseen rows and the models with no validity
+# warnings, and the trade-off when they differ (`compose_coach_summary`). A
+# 5% tolerance nobody could defend was a recommendation in disguise.
 
-    Simple = interpretability 'high' (linear, GLM, Huber, etc.)
-    Complex = interpretability 'low' (boosting, neural net, etc.)
-    """
-    info = _get_model_info()
-    simple = {}  # key -> primary metric
-    complex_ = {}
 
-    for key, results in model_results.items():
-        metrics = results.get('metrics', {})
-        model_info = info.get(key, info.get(key.lower(), {}))
-        interp = model_info.get('interpretability', 'medium')
+#: What each model family's overfitting usually answers to. Read only BEFORE
+#: the test set is opened (`_detect_overfit`, `compose_coach_summary`): once it
+#: is open, changing a model in response to anything makes the test set part of
+#: model selection. Bagged forests are absent because their training-row fit is
+#: near perfect by design (`ml.model_validity.FOREST_MODELS`).
+OVERFIT_LEVERS: Dict[str, str] = {
+    "boosting": "a lower learning rate, fewer or shallower trees, or more rows per leaf",
+    "glm": "fewer predictors, or a penalized fit such as ridge or lasso",
+    "logreg": "a stronger penalty (a smaller C) or fewer predictors",
+    "penalized": "a larger penalty (alpha)",
+    "huber": "a larger L2 penalty (alpha) or fewer predictors",
+    "knn": "more neighbors (a larger k)",
+    "svm": "a smaller C, or a smaller gamma for the RBF kernel",
+    "nn": "more weight decay (L2 regularization), more dropout, or earlier stopping",
+    "probabilistic": "fewer predictors, or shrinkage for LDA",
+}
 
-        if task_type == 'regression':
-            val = metrics.get('RMSE')
-        else:
-            val = metrics.get('F1', metrics.get('Accuracy'))
 
-        if val is None:
-            continue
-        if interp == 'high':
-            simple[key] = val
-        elif interp == 'low':
-            complex_[key] = val
+def overfit_levers(model_key: str) -> Optional[str]:
+    """The family's usual levers against overfitting, or None (forests)."""
+    k = str(model_key).lower()
+    if k in ("rf", "extratrees_reg", "extratrees_clf"):
+        return None
+    if k.startswith(("xgb", "lgbm", "histgb")):
+        return OVERFIT_LEVERS["boosting"]
+    if k in ("ridge", "lasso", "elasticnet"):
+        return OVERFIT_LEVERS["penalized"]
+    if k.startswith("knn"):
+        return OVERFIT_LEVERS["knn"]
+    if k in ("svr", "svc"):
+        return OVERFIT_LEVERS["svm"]
+    if k in ("gaussian_nb", "naive_bayes", "lda"):
+        return OVERFIT_LEVERS["probabilistic"]
+    return OVERFIT_LEVERS.get(k)
 
-    if not simple or not complex_:
-        return []
 
-    if task_type == 'regression':
-        best_simple_key = min(simple, key=lambda k: simple[k])
-        best_complex_key = min(complex_, key=lambda k: complex_[k])
-        best_simple_val = simple[best_simple_key]
-        best_complex_val = complex_[best_complex_key]
-        within_tolerance = best_simple_val <= best_complex_val * (1 + tolerance)
-        margin_pct = ((best_simple_val - best_complex_val) / best_complex_val * 100) if best_complex_val else 0
-        metric_name = 'RMSE'
-    else:
-        best_simple_key = max(simple, key=lambda k: simple[k])
-        best_complex_key = max(complex_, key=lambda k: complex_[k])
-        best_simple_val = simple[best_simple_key]
-        best_complex_val = complex_[best_complex_key]
-        within_tolerance = best_simple_val >= best_complex_val * (1 - tolerance)
-        margin_pct = ((best_complex_val - best_simple_val) / best_complex_val * 100) if best_complex_val else 0
-        metric_name = 'F1'
-
-    if not within_tolerance:
-        return []
-
-    simple_name = _model_display_name_coach(best_simple_key)
-    complex_name = _model_display_name_coach(best_complex_key)
-
-    return [{
-        'id': 'train_prefer_simpler',
-        'severity': 'warning',
-        'finding': (
-            f"{simple_name} performed within {abs(margin_pct):.1f}% of {complex_name} "
-            f"({metric_name} {best_simple_val:.4f} vs {best_complex_val:.4f}). "
-            "A reviewer would question why the more complex model was selected."
-        ),
-        'implication': (
-            "When models perform comparably, parsimony favors the simpler, more "
-            "interpretable model. Complex models carry higher risk of overfitting "
-            "and are harder to explain in publication."
-        ),
-        'recommended_action': (
-            f"Consider selecting {simple_name} as the primary model, or justify "
-            "the complex model's selection based on domain-specific requirements."
-        ),
-        'manuscript_text': (
-            f"the simpler {simple_name} performed within {abs(margin_pct):.1f}% of "
-            f"the more complex {complex_name} ({metric_name} {best_simple_val:.4f} "
-            f"vs {best_complex_val:.4f}), so parsimony considerations favor the "
-            "simpler specification"
-        ),
-        'model_scope': [],
-        'metadata': {
-            'simple_best_model': best_simple_key,
-            'simple_best_name': simple_name,
-            'simple_best_score': float(best_simple_val),
-            'complex_best_model': best_complex_key,
-            'complex_best_name': complex_name,
-            'complex_best_score': float(best_complex_val),
-            'margin_pct': float(margin_pct),
-            'tolerance_pct': float(tolerance * 100),
-            'metric_name': metric_name,
-        },
-    }]
+def _rows_phrase(basis: str) -> str:
+    """'on the test set' / 'in 5-fold cross-validation' \u2014 where numbers came from."""
+    b = str(basis or "test set")
+    if b == "test set":
+        return "on the test set"
+    if "cross-validation" in b:
+        return f"in {b} (out-of-fold rows)"
+    return f"on the {b}"
 
 
 def _detect_low_overall_performance(
     model_results: Dict[str, Dict[str, Any]],
     task_type: str,
+    basis: str = "test set",
 ) -> List[Dict[str, Any]]:
-    """Detect when the best model has very low performance, suggesting feature engineering."""
+    """Report the best model's R\u00b2 (or AUC) when it is low or negative.
+
+    `basis` names the rows the numbers come from: the test set once it is
+    opened for the marked models, or the cross-validation or validation rows
+    before that. The finding says what the numbers are and gives no advice to
+    go back and change the model: revising a model in response to its test-set
+    score turns the test set into a tuning set. A negative R\u00b2 is flagged as a
+    warning, because it means the predictions are further from the outcome than
+    the outcome's own mean is. A low positive R\u00b2 is reported as the share of
+    variance explained and is not called a poor fit: an outcome can be hard to
+    predict from the measured predictors without the model being wrong.
+    """
     if not model_results:
         return []
+    where = _rows_phrase(basis)
+    on_test = str(basis or "test set") == "test set"
+    held = "on the held-out test set" if on_test else where
 
     if task_type == 'regression':
-        best_r2 = max(
-            (r.get('metrics', {}).get('R2', -1) for r in model_results.values()),
-            default=-1,
-        )
-        if best_r2 >= 0.15 or best_r2 < 0:
+        import numpy as np
+        # Only a finite R\u00b2 counts. A model without one used to be read as
+        # R\u00b2 = -1 (the old `.get('R2', -1)` default), which was harmless only
+        # while negative values were ignored; a NaN slipped past both
+        # comparisons and printed "explains nan%".
+        r2_values = []
+        for r in model_results.values():
+            try:
+                val = float((r.get('metrics') or {}).get('R2'))
+            except (TypeError, ValueError):
+                continue
+            if np.isfinite(val):
+                r2_values.append(val)
+        if not r2_values:
             return []
+        best_r2 = max(r2_values)
+        if best_r2 >= 0.15:
+            return []
+        if best_r2 < 0:
+            return [{
+                'id': 'train_low_performance',
+                'severity': 'warning',
+                'finding': (
+                    (f"The highest test-set R\u00b2 among the models marked for the "
+                     f"paper is negative (R\u00b2 = {best_r2:.3f}): the predictions "
+                     "are worse than predicting the mean of the test-set outcome "
+                     "for every row.")
+                    if on_test else
+                    (f"The best R\u00b2 {where} is negative (R\u00b2 = {best_r2:.3f}): "
+                     "the predictions are worse than predicting the mean of the "
+                     "outcome on those rows.")
+                ),
+                'implication': (
+                    "A negative R\u00b2 means the squared prediction errors exceed "
+                    "the outcome's variance around its own mean, so these "
+                    "predictions carry no usable information about the outcome "
+                    "on held-out rows."
+                ),
+                'recommended_action': (
+                    ("Report the negative R\u00b2 as observed. Check that the "
+                     "predictions are on the outcome's original scale; changing "
+                     "the model in response to this test-set result would make "
+                     "the test set part of model selection.")
+                    if on_test else
+                    ("Check that the predictions are on the outcome's original "
+                     "scale. These rows were not the test set, which has not "
+                     "been opened for any model yet.")
+                ),
+                'manuscript_text': (
+                    f"the highest R\u00b2 {held} was negative "
+                    f"({best_r2:.3f}), meaning the predictions were less accurate "
+                    "than predicting the mean outcome for every observation"
+                ),
+                'model_scope': [],
+                'metadata': {'best_r2': float(best_r2), 'basis': basis},
+            }]
         return [{
             'id': 'train_low_performance',
-            'severity': 'opportunity',
+            'severity': 'info',
             'finding': (
-                f"Best model explains only {best_r2 * 100:.1f}% of outcome variance "
-                f"(R\u00b2 = {best_r2:.3f}). This suggests the current features capture "
-                "limited predictive signal."
+                f"The highest share of variance explained {where} is "
+                f"{best_r2 * 100:.1f}% (R\u00b2 = {best_r2:.3f})."
             ),
             'implication': (
-                "Low R\u00b2 may indicate that important predictors are missing, "
-                "that the relationship is non-linear and not captured by current features, "
-                "or that the outcome is inherently difficult to predict."
+                "A low R\u00b2 can mean the outcome is hard to predict from the "
+                "measured predictors, for example because of within-person "
+                "variability or measurement error in the outcome. It does not by "
+                "itself mean the model is misspecified."
             ),
             'recommended_action': (
-                "Return to Feature Engineering to explore interaction terms, non-linear "
-                "transforms, or domain-driven composite features. Also consider whether "
-                "additional data sources are available."
+                "Report the share of variance explained as observed, beside the "
+                "error metrics (RMSE, MAE) on the outcome's own scale."
             ),
             'manuscript_text': (
-                f"absolute predictive performance was modest (best R\u00b2 = "
-                f"{best_r2:.3f}), indicating that the available predictors capture "
-                "a limited share of outcome variance"
+                f"the models explained at most {best_r2 * 100:.1f}% of the variance "
+                f"in the outcome {held} (R\u00b2 = {best_r2:.3f})"
             ),
             'model_scope': [],
-            'metadata': {'best_r2': float(best_r2)},
+            'metadata': {'best_r2': float(best_r2), 'basis': basis},
         }]
     else:
-        best_auc = max(
-            (r.get('metrics', {}).get('AUC', 0) for r in model_results.values()),
-            default=0,
-        )
+        # `ml.eval.calculate_classification_metrics` names it 'ROC-AUC'; the
+        # unseen-row view (`ml.unseen_performance.unseen_view`), bootstrap and
+        # baselines name it 'AUC'. A model with neither (no predict_proba) has
+        # no AUC, not an AUC of 0.
+        import math
+        aucs = []
+        for r in model_results.values():
+            m = r.get('metrics') or {}
+            val = m.get('ROC-AUC', m.get('AUC'))
+            if isinstance(val, (int, float)) and math.isfinite(val):
+                aucs.append(float(val))
+        best_auc = max(aucs, default=0)
         if best_auc >= 0.60 or best_auc <= 0:
             return []
         return [{
             'id': 'train_low_performance',
             'severity': 'opportunity',
             'finding': (
-                f"Best model achieved AUC of {best_auc:.3f}, indicating weak "
+                f"The highest AUC is {best_auc:.3f}"
+                f"{' on the test set' if on_test else ' ' + where}, indicating weak "
                 "discrimination between classes."
             ),
             'implication': (
@@ -1213,16 +1269,20 @@ def _detect_low_overall_performance(
                 "guessing. The current features may not capture the decision boundary."
             ),
             'recommended_action': (
-                "Return to Feature Engineering to explore interaction terms, "
-                "non-linear transforms, or domain-driven composite features."
+                ("Report the AUC as observed. Changing the model in response to "
+                 "this test-set result would make the test set part of model "
+                 "selection.")
+                if on_test else
+                ("Report the AUC as observed. These rows were not the test set, "
+                 "which has not been opened for any model yet.")
             ),
             'manuscript_text': (
-                f"discriminative performance was weak (best AUC = {best_auc:.3f}), "
+                f"discriminative performance was weak (highest AUC = {best_auc:.3f}), "
                 "indicating limited separation between outcome classes with the "
                 "available predictors"
             ),
             'model_scope': [],
-            'metadata': {'best_auc': float(best_auc)},
+            'metadata': {'best_auc': float(best_auc), 'basis': basis},
         }]
 
 
@@ -1303,37 +1363,57 @@ def _detect_high_cv_variance(
 def _detect_overfit(
     model_results: Dict[str, Dict[str, Any]],
     task_type: str,
-    gap_threshold: float = 0.10,
+    gap_threshold: Optional[float] = None,
+    basis: str = "cross-validation",
 ) -> List[Dict[str, Any]]:
-    """Detect when train performance significantly exceeds test performance.
+    """Training-row performance well above performance on unseen rows.
 
-    For regression, compares Train R² vs Test R².
-    For classification, compares Train F1 vs Test F1.
-    Flags models where the gap exceeds ``gap_threshold``.
+    `metrics` must hold the UNSEEN-row scores — out-of-fold or validation
+    (`ml.unseen_performance.unseen_view`) — never the test set's: this check
+    runs before the test set is opened, and its advice is to change the model,
+    which after the test set is opened would make the test set part of model
+    selection. Regression compares R²; classification compares AUC (decision
+    D15), falling back to F1 or accuracy when a model gives no probabilities.
+    The limits are `ml.model_validity.GAP_LIMITS` unless `gap_threshold` is
+    given. Bagged forests are skipped: they fit their own training rows almost
+    exactly by design, so the gap says nothing about them.
+
+    The advice is the model family's own (`overfit_levers`). It used to read
+    "increase regularization strength, reduce model complexity, or add
+    dropout" for every model, random forests included.
     """
-    info = _get_model_info()
+    from ml.model_validity import FOREST_MODELS, GAP_LIMITS
     findings = []
+    where = _rows_phrase(basis)
 
     for key, results in model_results.items():
-        train_m = results.get('train_metrics', {})
-        test_m = results.get('metrics', {})
+        if str(key).lower() in FOREST_MODELS:
+            continue
+        train_m = results.get('train_metrics') or {}
+        unseen_m = results.get('metrics') or {}
         if not train_m:
             continue
 
         if task_type == 'regression':
-            train_val = train_m.get('R2')
-            test_val = test_m.get('R2')
-            metric_name = 'R²'
+            metric, metric_name = 'R2', 'R²'
+            train_val, unseen_val = train_m.get('R2'), unseen_m.get('R2')
         else:
-            train_val = train_m.get('F1', train_m.get('Accuracy'))
-            test_val = test_m.get('F1', test_m.get('Accuracy'))
-            metric_name = 'F1' if 'F1' in train_m else 'Accuracy'
+            t_auc = train_m.get('AUC', train_m.get('ROC-AUC'))
+            u_auc = unseen_m.get('AUC', unseen_m.get('ROC-AUC'))
+            if t_auc is not None and u_auc is not None:
+                metric, metric_name, train_val, unseen_val = 'AUC', 'AUC', t_auc, u_auc
+            elif 'F1' in train_m and 'F1' in unseen_m:
+                metric, metric_name = 'F1', _f1_name()
+                train_val, unseen_val = train_m['F1'], unseen_m['F1']
+            else:
+                metric, metric_name = 'Accuracy', 'Accuracy'
+                train_val, unseen_val = train_m.get('Accuracy'), unseen_m.get('Accuracy')
 
-        if train_val is None or test_val is None:
+        if train_val is None or unseen_val is None:
             continue
-
-        gap = train_val - test_val
-        if gap <= gap_threshold:
+        limit = gap_threshold if gap_threshold is not None else GAP_LIMITS.get(metric, 0.10)
+        gap = float(train_val) - float(unseen_val)
+        if gap <= limit:
             continue
 
         display_name = _model_display_name_coach(key)
@@ -1344,29 +1424,32 @@ def _detect_overfit(
         from utils.insight_ledger import MODEL_TO_FAMILY as _mtf
         _fam = _mtf.get(key, _mtf.get(str(key).lower()))
         family_scope = [_fam] if _fam else []
+        levers = overfit_levers(key)
 
         findings.append({
             'id': f'train_overfit_{key}',
             'severity': 'warning',
             'finding': (
-                f"{display_name} shows signs of overfitting: train {metric_name} = "
-                f"{train_val:.3f} vs test {metric_name} = {test_val:.3f} "
-                f"(gap: {gap:.3f}). The model memorizes training data patterns "
-                "that don't generalize."
+                f"{display_name} shows signs of overfitting: {metric_name} is "
+                f"{float(train_val):.3f} on its training rows and "
+                f"{float(unseen_val):.3f} {where} (gap {gap:.3f}, above {limit:.2f})."
             ),
             'implication': (
-                "Overfitting inflates apparent performance. A reviewer would note "
-                "the train/test discrepancy and question whether the model is "
-                "learning signal or noise."
+                "The training-row score overstates how the model does on rows it "
+                "has not seen; the unseen-row score is the one to report."
             ),
             'recommended_action': (
-                f"Consider regularizing {display_name} (increase regularization "
-                "strength, reduce model complexity, or add dropout). Alternatively, "
-                "use a simpler model or collect more training data."
+                (f"For {display_name}, the usual levers are {levers}. Change them "
+                 "before the test set is opened, then retrain; once it is open, a "
+                 "change made in response to any result makes the test set part "
+                 "of model selection.")
+                if levers else
+                "Report the unseen-row score; no change is suggested for this model."
             ),
             'manuscript_text': (
-                f"{display_name} showed a marked train–test performance gap "
-                f"({metric_name} {train_val:.3f} vs {test_val:.3f}), indicating "
+                f"{display_name} showed a marked gap between its training-row "
+                f"performance and its performance {where} ({metric_name} "
+                f"{float(train_val):.3f} vs {float(unseen_val):.3f}), indicating "
                 "overfitting risk for this model"
             ),
             'model_scope': family_scope,
@@ -1374,9 +1457,11 @@ def _detect_overfit(
                 'model_key': key,
                 'model_name': display_name,
                 'train_score': float(train_val),
-                'test_score': float(test_val),
+                'unseen_score': float(unseen_val),
                 'gap': float(gap),
+                'limit': float(limit),
                 'metric_name': metric_name,
+                'basis': basis,
             },
         })
 
@@ -1420,7 +1505,7 @@ def _detect_accuracy_vs_nir(
         'id': 'train_accuracy_below_nir',
         'severity': 'warning',
         'finding': (
-            f"Best accuracy ({best_acc:.3f}, {name}) does not beat the "
+            f"The highest accuracy ({best_acc:.3f}, {name}) does not beat the "
             f"no-information rate ({nir:.3f} — always predicting the majority "
             f"class). The models have not learned beyond prevalence."
         ),
@@ -1447,23 +1532,26 @@ def _detect_ci_overlap(
     task_type: str,
     bootstrap_results: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
-    """When bootstrap CIs exist, use them: if the top two models' intervals
-    on the primary metric overlap substantially, the ranking is not
-    established and the simpler/preferred model needs no apology."""
+    """When the test set's bootstrap intervals of two reported models overlap.
+
+    This runs after the test set is opened for the models marked for the
+    paper, and the test set chooses nothing (K7, decision D14). It used to
+    rank the models on their test scores, take the "top two" and invite the
+    researcher to prefer the simpler one: a choice made on the test set. It
+    now reports the first pair of marked models, in the order given, whose
+    intervals overlap on the primary metric, ranks nothing and suggests no
+    change: the marks were recorded before the test set was read.
+
+    Overlap of two separate intervals is not a test of the difference: models
+    scored on the same test rows can differ reliably while their intervals
+    overlap. The finding says so rather than calling the models equivalent.
+    """
     if not bootstrap_results or len(model_results) < 2:
         return []
     metric = "RMSE" if task_type == "regression" else "F1"
-    higher_better = task_type != "regression"
-
-    scored = []
-    for key, r in model_results.items():
-        val = r.get("metrics", {}).get(metric)
-        if val is not None:
-            scored.append((key, float(val)))
-    if len(scored) < 2:
-        return []
-    scored.sort(key=lambda kv: kv[1], reverse=higher_better)
-    (k1, v1), (k2, v2) = scored[0], scored[1]
+    if task_type != "regression" and all(
+            (bootstrap_results.get(k) or {}).get("AUC") is not None for k in model_results):
+        metric = "AUC"
 
     def _ci(key):
         cis = bootstrap_results.get(key) or {}
@@ -1474,42 +1562,48 @@ def _detect_ci_overlap(
             lo, hi = ci.get("ci_lower"), ci.get("ci_upper")
         return (lo, hi)
 
-    lo1, hi1 = _ci(k1)
-    lo2, hi2 = _ci(k2)
-    if None in (lo1, hi1, lo2, hi2):
-        return []
     import math
-    if any(isinstance(x, float) and math.isnan(x) for x in (lo1, hi1, lo2, hi2)):
+    intervals = []
+    for key in model_results:
+        lo, hi = _ci(key)
+        if lo is None or hi is None or any(
+                isinstance(x, float) and math.isnan(x) for x in (lo, hi)):
+            continue
+        intervals.append((key, float(lo), float(hi)))
+    pair = next(((a, b) for i, a in enumerate(intervals) for b in intervals[i + 1:]
+                 if min(a[2], b[2]) - max(a[1], b[1]) > 0), None)
+    if pair is None:
         return []
-    overlap = min(hi1, hi2) - max(lo1, lo2)
-    if overlap <= 0:
-        return []
+    (k1, lo1, hi1), (k2, lo2, hi2) = pair
 
     n1, n2 = _model_display_name_coach(k1), _model_display_name_coach(k2)
     return [{
         'id': 'train_ci_overlap_top_models',
         'severity': 'info',
         'finding': (
-            f"The 95% bootstrap CIs of the top two models overlap on {metric}: "
-            f"{n1} [{lo1:.3f}, {hi1:.3f}] vs {n2} [{lo2:.3f}, {hi2:.3f}]. "
-            f"The ranking between them is not established."
+            f"On the test set, the 95% bootstrap intervals of {n1} and {n2} overlap on "
+            f"{_shown(metric)}: {n1} [{lo1:.3f}, {hi1:.3f}], {n2} [{lo2:.3f}, {hi2:.3f}]. "
+            f"Overlap is not a test of their difference: it does not show that "
+            f"they perform the same, and models scored on the same test rows "
+            f"can differ reliably even when their intervals overlap."
         ),
         'implication': (
-            "With overlapping intervals, choosing on the point estimate alone "
-            "over-interprets noise; parsimony and interpretability are valid "
-            "tie-breakers."
+            "The difference between the two point estimates on these rows is "
+            "uncertain, and overlap alone does not measure it. The models were "
+            "marked for the paper before the test set was read, so this calls "
+            "for no change."
         ),
         'recommended_action': (
-            f"Feel free to prefer the simpler of {n1}/{n2}; report both CIs."
+            f"Report both intervals as observed; do not rank {n1} and {n2} on the test set."
         ),
         'manuscript_text': (
-            f"the bootstrap confidence intervals of the two best-performing "
-            f"models overlapped on {metric} ({n1}: {lo1:.3f}\u2013{hi1:.3f}; "
-            f"{n2}: {lo2:.3f}\u2013{hi2:.3f}), so their ranking should not be "
-            f"over-interpreted"
+            f"the bootstrap confidence intervals of {n1} and {n2} on the test set "
+            f"overlapped on {_shown(metric)} ({n1}: {lo1:.3f}\u2013{hi1:.3f}; "
+            f"{n2}: {lo2:.3f}\u2013{hi2:.3f}); overlap of separate intervals is "
+            f"not a test of their difference"
         ),
         'model_scope': [],
-        'metadata': {'metric': metric, 'top': k1, 'second': k2},
+        'metadata': {'metric': metric, 'models': [k1, k2]},
     }]
 
 
@@ -1546,7 +1640,7 @@ def _detect_no_bootstrap_ci(
             f"computed for the reported metrics{rank_clause}."
         ),
         'implication': (
-            f"A single test split gives one draw of {metric}; without an "
+            f"A single test split gives one draw of {_shown(metric)}; without an "
             f"interval the number carries no visible sampling error, and a "
             f"difference small enough to be noise reads as a real one."
         ),
@@ -1626,28 +1720,176 @@ def _detect_heteroscedastic_residuals(
     }]
 
 
+#: Which detectors run at which stage of Train & Compare.
+#:   'unseen' — after training, on the out-of-fold or validation rows, before
+#:              the test set is opened: the only stage whose findings may
+#:              advise changing a model.
+#:   'test'   — after the test set is opened for the marked models: findings
+#:              that describe reported numbers (low performance, the
+#:              no-information rate, interval overlap) and advise no change.
+#:   'all'    — every detector, for callers that pass one dict of results.
+STAGES = ("unseen", "test", "all")
+
+
 def run_post_training_diagnostics(
     model_results: Dict[str, Dict[str, Any]],
     task_type: str,
     tolerance: float = 0.05,
     bootstrap_results: Optional[Dict[str, Any]] = None,
     primary_model: str = "",
+    basis: str = "test set",
+    stage: str = "all",
 ) -> List[Dict[str, Any]]:
-    """Run all post-training diagnostic checks and return a list of findings.
+    """Run the post-training diagnostic checks and return a list of findings.
 
     Each finding is a dict with keys: id, severity, finding, implication,
     recommended_action, manuscript_text, model_scope, metadata.
+
+    `basis` names the rows `model_results[...]['metrics']` were computed on,
+    and every finding that quotes a number says it. `tolerance` is accepted
+    for older callers and no longer used: the detector it tuned, which
+    recommended the simpler model within 5%, was retired (see the note above
+    `OVERFIT_LEVERS`).
     """
+    del tolerance
     findings = []
-    findings.extend(_detect_prefer_simpler(model_results, task_type, tolerance))
-    findings.extend(_detect_low_overall_performance(model_results, task_type))
-    findings.extend(_detect_high_cv_variance(model_results, task_type))
-    findings.extend(_detect_overfit(model_results, task_type))
+    findings.extend(_detect_low_overall_performance(model_results, task_type, basis=basis))
+    if stage in ("unseen", "all"):
+        findings.extend(_detect_high_cv_variance(model_results, task_type))
+        findings.extend(_detect_overfit(model_results, task_type,
+                                        basis=basis if stage == "unseen" else "test set"))
     findings.extend(_detect_accuracy_vs_nir(model_results, task_type))
-    findings.extend(_detect_ci_overlap(model_results, task_type, bootstrap_results))
-    findings.extend(_detect_no_bootstrap_ci(model_results, task_type, bootstrap_results))
-    findings.extend(_detect_heteroscedastic_residuals(model_results, task_type, primary_model))
+    if stage in ("test", "all"):
+        findings.extend(_detect_ci_overlap(model_results, task_type, bootstrap_results))
+        findings.extend(_detect_no_bootstrap_ci(model_results, task_type, bootstrap_results))
+    if stage in ("unseen", "all"):
+        findings.extend(_detect_heteroscedastic_residuals(model_results, task_type, primary_model))
     return findings
+
+
+def compose_coach_summary(
+    task_type: str,
+    basis_label: str,
+    rows: Sequence[Dict[str, Any]],
+    best: Sequence[str],
+    matrix: Dict[str, Dict[str, Any]],
+    check_labels: Dict[str, str],
+    label: Any = lambda m: str(m).upper(),
+    test_open: bool = False,
+    f1_name: str = "F1",
+) -> List[Tuple[str, str]]:
+    """The coach summary, as (kind, markdown) items. Recommends nothing.
+
+    It states, in order: the best performer on unseen rows (or a tie); the
+    models with no validity warnings, or that none clear them all (decision
+    D13: no single best-validity model is named); the trade-off when the two
+    differ, as numbers; and, for each model whose overfitting check warns,
+    the family's usual levers — but only while the test set is closed.
+
+    `rows` are `ml.unseen_performance.performance_rows`, `best` its
+    `best_models`, `matrix` model -> {check key -> Check or dict}.
+    """
+    from ml.unseen_performance import PRIMARY, differences_from_best, fmt_metric, ranked
+    from ml.model_validity import WARN, warned_checks
+
+    primary, higher = PRIMARY[task_type]
+    out: List[Tuple[str, str]] = []
+    by = {r["model"]: r for r in rows}
+
+    def names(keys: Sequence[str]) -> str:
+        shown = [f"**{label(k)}**" for k in keys]
+        return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+
+    order = [r for r in ranked(rows, task_type) if r.get("primary") is not None]
+    if not best:
+        out.append(("info", f"No model has a {primary} on the {basis_label}, so none "
+                            f"can be named best on unseen rows."))
+    elif len(best) == 1:
+        b = by[best[0]]
+        sd = f" ± {fmt_metric(primary, b['sd'])}" if b.get("sd") is not None else ""
+        line = (f"**Best on unseen rows:** {names(best)} — {primary} "
+                f"{fmt_metric(primary, b['primary'])}{sd} ({basis_label}).")
+        others = [r for r in order if r["model"] not in best]
+        if others:
+            nxt = others[0]
+            shown = fmt_metric(primary, nxt["primary"])
+            # The runners-up can tie too, and then naming one of them would be
+            # the silent tie-break this summary exists to avoid.
+            tied = [r for r in others if fmt_metric(primary, r["primary"]) == shown]
+            diffs = differences_from_best(rows, task_type, best[0])
+            if len(tied) > 1:
+                wins = [diffs.get(r["model"]) for r in tied]
+                line += (f" The next best, {' and '.join(label(r['model']) for r in tied)}, "
+                         f"tie at {shown}")
+                if all(wins):
+                    counts = sorted({(w["best_better"], w["n_folds"]) for w in wins})
+                    line += (f"; it beats each of them in "
+                             f"{' or '.join(f'{b} of {k}' for b, k in counts)} folds.")
+                else:
+                    line += "."
+            elif diffs.get(nxt["model"]):
+                diff = diffs[nxt["model"]]
+                line += (f" It beats the next best, {label(nxt['model'])} "
+                         f"({shown}), in {diff['best_better']} of {diff['n_folds']} folds.")
+            else:
+                line += f" The next best is {label(nxt['model'])} ({shown})."
+        out.append(("best", line))
+    else:
+        out.append(("best", f"**Best on unseen rows: a tie.** {names(best)} have the "
+                            f"same {primary}, {fmt_metric(primary, by[best[0]]['primary'])} "
+                            f"({basis_label}); the table cannot separate them at the "
+                            f"precision it shows."))
+
+    clean = [m for m in matrix if not warned_checks(matrix[m])]
+    if clean:
+        out.append(("clean", f"**No validity warnings:** {names(clean)}."))
+    elif matrix:
+        out.append(("clean", "**No model clears every validity check.** The matrix "
+                             "above shows which checks each model fails."))
+
+    if best and clean:
+        best_clean = [m for m in best if m in clean]
+        if best_clean:
+            out.append(("tradeoff", f"{names(best_clean)}, first on unseen rows, also "
+                                    f"{'has' if len(best_clean) == 1 else 'have'} no "
+                                    f"validity warnings."))
+        else:
+            b = best[0]
+            warned = [check_labels.get(k, k) for k in warned_checks(matrix.get(b, {}))]
+            scored_clean = [r for r in order if r["model"] in clean]
+            line = (f"**The trade-off.** {label(b)} predicts best but warns on "
+                    f"{', '.join(warned).lower() if warned else 'a validity check'}.")
+            if scored_clean:
+                c = scored_clean[0]
+                diff = differences_from_best(rows, task_type, b).get(c["model"])
+                gap = abs(c["primary"] - by[b]["primary"])
+                worse = "higher" if not higher else "lower"
+                line += (f" Of the models with no warnings, {label(c['model'])} comes "
+                         f"closest: its {primary} is {fmt_metric(primary, gap)} {worse}")
+                if diff:
+                    line += (f" on average across folds, and {label(b)} is better in "
+                             f"{diff['best_better']} of {diff['n_folds']} folds.")
+                else:
+                    line += f" on the {basis_label}."
+            out.append(("tradeoff", line))
+
+    for m, cells in matrix.items():
+        cell = (cells or {}).get("overfit")
+        status = cell.status if hasattr(cell, "status") else (cell or {}).get("status")
+        if status != WARN:
+            continue
+        reason = cell.reason if hasattr(cell, "reason") else (cell or {}).get("reason", "")
+        levers = overfit_levers(m)
+        if test_open:
+            tail = ("The test set is open for this run, so no change is suggested: a "
+                    "change made now would let the test set choose the model.")
+        elif levers:
+            tail = (f"For this kind of model the usual levers are {levers}. Change them "
+                    f"before you open the test set, then retrain.")
+        else:
+            tail = ""
+        out.append(("overfit", f"**Overfitting gap — {label(m)}.** {reason} {tail}".strip()))
+    return out
 
 
 # ── Full-registry viability verdicts ──────────────────────────────────────

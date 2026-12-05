@@ -150,6 +150,16 @@ _PLAIN_KEYS: Tuple[str, ...] = (
     # final evaluation" about data whose first one had already been opened —
     # the same disclosure `exploratory_used` above is persisted to protect.
     "test_lockbox_retired",
+    # The EDA plausibility flag setting (`ml.physiology_reference`). A restore
+    # without it would rerun the check at the default and change which columns
+    # the saved session's report says were flagged.
+    "plausibility_preset",
+    # The models marked for the paper and the record of each test-set opening
+    # for them (`utils.paper_marks.MARKS_KEY`). A decision, not a result: the
+    # results that carried the test metrics are not saved, so without this a
+    # restored session forgot which models were marked and that the test set
+    # had been opened for them, and said it was "still sealed".
+    "paper_marks",
 )
 
 # Deferred widget keys -- stored separately because Streamlit requires setting
@@ -1096,8 +1106,126 @@ def _restore_session_data(archive_bytes: bytes) -> Tuple[int, Dict[str, Any], li
                     "evidence probe on Preprocess (~10 s)."
                 )
 
+        _retire_tda_features(warnings)
+
     _mark_working_table_as_current()
     return restored, manifest, warnings
+
+
+# ---------------------------------------------------------------------------
+# Retired options
+# ---------------------------------------------------------------------------
+
+#: Columns Feature Engineering's Topological Data Analysis tab made, before #187
+#: removed it (`TDA_H0_entropy`, `TDA_H1_wasserstein_amplitude`, ...).
+_TDA_PREFIX = "TDA_"
+
+
+def _is_tda(name: Any) -> bool:
+    return str(name).startswith(_TDA_PREFIX)
+
+
+def _is_tda_log(entry: Any) -> bool:
+    return str(entry).lstrip().upper().startswith("TDA")
+
+
+def _retire_tda_features(warnings: list) -> None:
+    """Load a session that carries TDA features, without them, and say so.
+
+    The tab computed its features on ONE point cloud for the whole dataset and
+    copied them onto every row, so each column was a constant that told a model
+    nothing about anyone. The option is gone; a session saved while it existed
+    must still load, so its columns, names, log lines and recipe steps are
+    dropped here and the researcher is told in plain words, rather than a model
+    being refitted on a column the app no longer makes.
+    """
+    ss = st.session_state
+    dropped: list = []
+
+    def _note(names) -> None:
+        for n in names:
+            if n not in dropped:
+                dropped.append(str(n))
+
+    df = ss.get("df_engineered")
+    if isinstance(df, pd.DataFrame):
+        cols = [c for c in df.columns if _is_tda(c)]
+        if cols:
+            ss["df_engineered"] = df.drop(columns=cols)
+            _note(cols)
+
+    for key in ("engineered_feature_names", "selected_features", "pre_fe_feature_cols"):
+        names = ss.get(key)
+        if isinstance(names, list) and any(_is_tda(n) for n in names):
+            _note(n for n in names if _is_tda(n))
+            ss[key] = [n for n in names if not _is_tda(n)]
+
+    dc = ss.get("data_config")
+    if dc is not None and any(_is_tda(c) for c in (getattr(dc, "feature_cols", None) or [])):
+        _note(c for c in dc.feature_cols if _is_tda(c))
+        dc.feature_cols = [c for c in dc.feature_cols if not _is_tda(c)]
+
+    transforms = ss.get("engineered_feature_transforms")
+    if isinstance(transforms, dict):
+        kept = {k: v for k, v in transforms.items() if not _is_tda(k) and v != "tda"}
+        if len(kept) != len(transforms):
+            _note(k for k in transforms if k not in kept)
+            ss["engineered_feature_transforms"] = kept
+
+    for cfg in (ss.get("preprocessing_config_by_model") or {}).values():
+        if isinstance(cfg, dict) and isinstance(cfg.get("numeric_features"), list):
+            if any(_is_tda(c) for c in cfg["numeric_features"]):
+                _note(c for c in cfg["numeric_features"] if _is_tda(c))
+                cfg["numeric_features"] = [c for c in cfg["numeric_features"] if not _is_tda(c)]
+
+    steps_dropped = False
+    recipe = ss.get("fe_recipe")
+    if isinstance(recipe, list) and any(getattr(s, "kind", "") == "tda" for s in recipe):
+        for s in recipe:
+            if getattr(s, "kind", "") == "tda":
+                _note(getattr(s, "produced", []) or [])
+        ss["fe_recipe"] = [s for s in recipe if getattr(s, "kind", "") != "tda"]
+        steps_dropped = True
+
+    # The record the Methods section is written from: a TDA line there would
+    # name a technique the analysis can no longer contain.
+    log_dropped = False
+    for entry in ss.get("methodology_log") or []:
+        details = entry.get("details") if isinstance(entry, dict) else None
+        if isinstance(details, dict) and isinstance(details.get("techniques"), list):
+            kept = [t for t in details["techniques"] if not _is_tda_log(t)]
+            if len(kept) != len(details["techniques"]):
+                details["techniques"] = kept
+                log_dropped = True
+    ledger = ss.get("insight_ledger")
+    for ins in (getattr(ledger, "_insights", None) or []):
+        details = getattr(ins, "resolution_details", None)
+        if isinstance(details, dict) and isinstance(details.get("techniques"), list):
+            kept = [t for t in details["techniques"] if not _is_tda_log(t)]
+            if len(kept) != len(details["techniques"]):
+                details["techniques"] = kept
+                log_dropped = True
+    prov = ss.get("workflow_provenance")
+    fe = getattr(prov, "feature_engineering", None)
+    if fe is not None and any(_is_tda_log(t) for t in (fe.transforms_applied or [])):
+        fe.transforms_applied = [t for t in fe.transforms_applied if not _is_tda_log(t)]
+        log_dropped = True
+    fs = getattr(prov, "feature_selection", None)
+    if fs is not None and any(_is_tda(c) for c in (fs.features_kept or [])):
+        _note(c for c in fs.features_kept if _is_tda(c))
+        fs.features_kept = [c for c in fs.features_kept if not _is_tda(c)]
+
+    if not (dropped or steps_dropped or log_dropped):
+        return
+    shown = ", ".join(dropped[:4]) + (f" and {len(dropped) - 4} more" if len(dropped) > 4 else "")
+    warnings.append(
+        "This session had Topological Data Analysis (TDA) features"
+        + (f" ({shown})" if shown else "")
+        + ". The app no longer offers TDA features: each was one number computed for "
+        "the whole dataset and copied onto every row, so it told the models nothing "
+        "about any one person. They were not restored; the rest of the session was. "
+        "Rebuild the pipelines on Preprocess and retrain before reading any result."
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -43,8 +43,6 @@ def _build_transform_map(engineered_features, engineering_log):
             transform_map[feat] = "pca"
         elif feat.startswith("UMAP_"):
             transform_map[feat] = "umap"
-        elif feat.startswith("TDA_"):
-            transform_map[feat] = "tda"
         elif "_div_" in feat:
             transform_map[feat] = "ratio"
         elif "_binned" in feat or "_bin_" in feat:
@@ -197,7 +195,7 @@ render_flash()
 st.caption("Advanced workflow step: expand the feature space only after the quick workflow baseline tells you richer features may be worth the complexity.")
 render_breadcrumb("03_Feature_Engineering")
 from utils.test_lockbox import render_lockbox_status
-render_lockbox_status("Stateful transforms (PCA, binning, UMAP, TDA) are fit on training rows, then applied to all rows.")
+render_lockbox_status("Stateful transforms (PCA, binning, UMAP) are fit on training rows, then applied to all rows.")
 render_page_navigation("03_Feature_Engineering")
 
 # (The page caption above already frames this as an advanced step — a second
@@ -396,8 +394,12 @@ if len(engineered_features) > 0:
 
 _fe_tabs = st.tabs([
     "➕ Polynomial", "🧮 Transforms", "➗ Ratios", "📊 Binning",
-    "🔬 TDA (advanced)", "🌀 PCA/UMAP", "🕳️ Missingness",
+    "🌀 PCA/UMAP", "🕳️ Missingness",
 ])
+# Topological Data Analysis features were offered here until #187. They were
+# computed on ONE point cloud for the whole dataset and copied onto every row,
+# so each column was a constant that told a model nothing about anyone. A saved
+# session that carries them loads without them (`utils.session_manager`).
 
 # ============================================================================
 # Section 1: Polynomial Features & Interactions
@@ -833,200 +835,10 @@ with _fe_tabs[3]:
                     st.error(f"❌ Error: {e}")
 
 # ============================================================================
-# Section 5: Topological Data Analysis (TDA) - Advanced
+# Section 5: Dimensionality Reduction as Features
 # ============================================================================
 
 with _fe_tabs[4]:
-    with st.expander("💡 What & when to use", expanded=False):
-        render_guidance("""
-**What:** TDA captures the **shape** and **structure** of your data using algebraic topology. It computes **persistent homology** 
-to find topological features (clusters, loops, voids) that persist across multiple scales.
-
-**For non-experts:** Imagine your data points as stars in the sky. TDA asks:
-- How many **clusters** (connected groups) are there?
-- Are there any **loops** (circular patterns)?
-- Are there any **voids** (hollow regions)?
-
-And crucially: **Which of these structures persist as you zoom in/out?** Persistent features are real structure, not noise.
-
-**When to use:**
-- Data has **spatial/geometric structure** (patient trajectories, networks, point clouds)
-- You suspect **manifold structure** (data lies on a curved surface in high dimensions)
-- **Publication novelty** — TDA is cutting-edge, underutilized in ML
-
-**When to SKIP:**
-- Tabular data with **no spatial relationships** between samples
-- **Small datasets** (<100 samples) — not enough structure
-- **Interpretability is critical** — TDA features are abstract
-
-**Explainability impact:** 🔴 **Very High** — "Persistent homology entropy of dimension 1" is nearly impossible to explain to non-experts.
-
-**Scientific precedent:** Used in genomics, neuroscience, materials science. Rare in tabular ML → **good for novelty!**
-
-**Computational cost:** O(n³) for n samples. **Strongly recommend subsampling for >500 samples.**
-""")
-    st.warning("⚠️ **TDA is computationally intensive** — O(n³) in the number of samples, so the wait is set by your row count, not by anything this page can promise. Subsample above 500 rows.")
-    
-    col1, col2, col3 = st.columns(3)
-    
-    with col1:
-        homology_dims = st.multiselect(
-            "Homology Dimensions",
-            [0, 1, 2],
-            default=[0, 1],
-            help="H₀=connected components, H₁=loops, H₂=voids"
-        )
-    
-    with col2:
-        max_edge_length = st.slider(
-            "Max Edge Length",
-            1.0, 10.0, 5.0, 0.5,
-            help="Max distance for Vietoris-Rips complex"
-        )
-    
-    with col3:
-        normalize_tda = st.checkbox(
-            "Normalize first",
-            value=True,
-            help="Recommended: scale features to [0,1]"
-        )
-    
-    # Subsampling
-    n_samples = len(X_engineered)
-    if n_samples > 500:
-        st.info(f"📊 Dataset has {n_samples:,} samples. **Subsampling recommended** to avoid long computation.")
-        subsample = st.checkbox(
-            "Subsample for TDA",
-            value=True if n_samples > 1000 else False
-        )
-        
-        if subsample:
-            subsample_size = st.slider(
-                "Subsample size",
-                100,
-                min(n_samples, 2000),
-                min(500, n_samples),
-                100
-            )
-    else:
-        subsample = False
-        subsample_size = n_samples
-    
-    if not homology_dims:
-        st.error("❌ Select at least one homology dimension")
-    elif st.button("🔬 Compute TDA Features", key="tda_btn"):
-        with st.spinner("Computing persistent homology... This may take a few minutes."):
-            try:
-                try:
-                    # Patch giotto-tda for sklearn >= 1.8 compatibility
-                    # (force_all_finite renamed to ensure_all_finite)
-                    from ml.compat import patch_gtda_for_sklearn
-                    patch_gtda_for_sklearn()
-                    from gtda.homology import VietorisRipsPersistence
-                    from gtda.diagrams import PersistenceEntropy, Amplitude, NumberOfPoints
-                except ImportError:
-                    st.error("❌ giotto-tda not installed. Run: `pip install giotto-tda`")
-                    st.stop()
-                
-                # TDA summarizes the dataset as ONE point cloud, so its output
-                # columns are dataset-level constants — build that cloud from
-                # training rows only so test structure cannot influence them.
-                from utils.test_lockbox import train_row_mask as _lb_mask
-                _fit_rows_arr = _lb_mask(X_engineered.index).values
-                X_numeric = X_engineered[numeric_features].values
-
-                if normalize_tda:
-                    scaler = StandardScaler()
-                    scaler.fit(X_numeric[_fit_rows_arr])
-                    X_numeric = scaler.transform(X_numeric)
-
-                _train_pool = X_numeric[_fit_rows_arr]
-                if subsample:
-                    rng = np.random.RandomState(42)
-                    _pool_size = min(subsample_size, len(_train_pool))
-                    indices = rng.choice(len(_train_pool), size=_pool_size, replace=False)
-                    X_tda = _train_pool[indices]
-                else:
-                    X_tda = _train_pool
-                
-                # Treat the training rows as one point cloud
-                X_point_cloud = X_tda.reshape(1, len(X_tda), -1)
-                
-                vr = VietorisRipsPersistence(
-                    homology_dimensions=homology_dims,
-                    max_edge_length=max_edge_length,
-                    n_jobs=-1
-                )
-                
-                progress_bar = st.progress(0)
-                progress_bar.progress(30, "Computing Vietoris-Rips complex...")
-                
-                diagrams = vr.fit_transform(X_point_cloud)
-                
-                progress_bar.progress(60, "Extracting features...")
-                
-                tda_features_list = []
-                tda_feature_names = []
-                
-                # Persistence Entropy
-                entropy = PersistenceEntropy()
-                entropy_features = entropy.fit_transform(diagrams).flatten()
-                for i, dim in enumerate(homology_dims):
-                    tda_features_list.append(entropy_features[i])
-                    tda_feature_names.append(f"TDA_H{dim}_entropy")
-                
-                # Amplitude
-                for metric in ['bottleneck', 'wasserstein', 'landscape']:
-                    try:
-                        amp = Amplitude(metric=metric)
-                        amp_features = amp.fit_transform(diagrams).flatten()
-                        for i, dim in enumerate(homology_dims):
-                            tda_features_list.append(amp_features[i])
-                            tda_feature_names.append(f"TDA_H{dim}_{metric}_amplitude")
-                    except:
-                        pass
-                
-                # Number of points
-                n_points = NumberOfPoints()
-                n_points_features = n_points.fit_transform(diagrams).flatten()
-                for i, dim in enumerate(homology_dims):
-                    tda_features_list.append(n_points_features[i])
-                    tda_feature_names.append(f"TDA_H{dim}_n_points")
-                
-                progress_bar.progress(90, "Adding TDA features...")
-                
-                tda_features_array = np.array(tda_features_list).reshape(1, -1)
-                tda_df = pd.DataFrame(
-                    np.tile(tda_features_array, (n_samples, 1)),
-                    columns=tda_feature_names,
-                    index=X_engineered.index
-                )
-                
-                X_engineered = pd.concat([X_engineered, tda_df], axis=1)
-                engineered_features.extend(tda_feature_names)
-                engineering_log.append(f"TDA (H{homology_dims}): +{len(tda_feature_names)} features")
-                
-                # Save back to session state
-                _fe_commit(X_engineered, engineered_features, engineering_log, created=tda_feature_names)
-                
-                progress_bar.progress(100, "Complete!")
-                
-                st.success(f"✅ Created **{len(tda_feature_names)} TDA features**")
-                st.rerun()
-                
-                with st.expander("View TDA features"):
-                    st.dataframe(tda_df.describe())
-                
-            except Exception as e:
-                st.error(f"❌ Error: {e}")
-                import traceback
-                st.code(traceback.format_exc())
-
-# ============================================================================
-# Section 6: Dimensionality Reduction as Features
-# ============================================================================
-
-with _fe_tabs[5]:
     with st.expander("💡 What & when to use", expanded=False):
         render_guidance("""
 **What:** Instead of replacing features with PCA/UMAP (like in preprocessing), **add** low-dimensional embeddings 
@@ -1136,7 +948,7 @@ as supplementary features alongside originals.
 # Missingness-as-Feature (Section 8)
 # ============================================================================
 
-with _fe_tabs[6]:
+with _fe_tabs[5]:
 
     # Identify features with any missing values
     _missing_counts = X.isnull().sum()
@@ -1414,6 +1226,7 @@ if new_features > 0:
                     n_created=len(engineered_features),
                     n_before=_n_before,
                     n_after=_n_before + len(engineered_features),
+                    features_created=list(engineered_features),
                 )
             except Exception:
                 pass  # Provenance recording should never break the workflow

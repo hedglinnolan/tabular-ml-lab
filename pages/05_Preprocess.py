@@ -24,7 +24,10 @@ from ml.pipeline import (
     build_plausibility_bounds,
     apply_plausibility_filter,
     NUMERIC_IMPUTATION_COST,
+    REFERENCE_LEVEL_RULE,
+    onehot_drop_for,
     scaling_from_recipe,
+    smart_default_scaling,
 )
 from ml.model_registry import get_registry
 from data_processor import get_numeric_columns
@@ -221,13 +224,14 @@ render_page_coaching("05_Preprocess")
 # ── Model Coach: data-aware recommendations ─────────────────────
 _profile = st.session_state.get("dataset_profile")
 _coach_picks = []
+_coach_stage = "recommendations"   # which part a failure below interrupted
 if _profile:
     try:
         from ml.model_coach import select_top_picks
 
         _probe_result = st.session_state.get("coach_probe_result")
         _coach_picks, _coach_skips, _coach_headline = select_top_picks(
-            _profile, probe=_probe_result)
+            _profile, probe=_probe_result, door="classic")
 
         if _coach_picks:
             with st.container(border=True):
@@ -256,6 +260,7 @@ if _profile:
                                  help=f"Quick seeded cross-validation on {_probe_rows_phrase}: "
                                       "is there learnable signal, does non-linearity pay, "
                                       "would more data help? Advisory — never a reportable result."):
+                        _coach_stage = "probe"
                         from ml.coach_probe import run_probe
                         from utils.test_lockbox import train_row_mask
 
@@ -280,7 +285,8 @@ if _profile:
                                             df.loc[_pm, target_col],
                                             task_type=_profile.target_profile.task_type
                                             if _profile.target_profile else "regression",
-                                            groups=_groups)
+                                            groups=_groups,
+                                            seed=st.session_state.get("random_seed", 42))
                         st.session_state["coach_probe_result"] = _pr
 
                         # Ledger: probe findings that belong in the record
@@ -347,9 +353,15 @@ if _profile:
                     st.session_state[f"train_model_{pick.model_key}"] = True
                 st.session_state["_coach_applied"] = True
 
-    except Exception as _coach_err:
-        import logging
-        logging.getLogger(__name__).debug(f"Model coach error: {_coach_err}")
+    except Exception:
+        # Not debug-level: a swallowed NameError here once emptied the
+        # classification picks and the preselection, and the page looked like
+        # a coach with nothing to recommend.
+        from utils.coaching_ui import report_coach_failure
+        report_coach_failure(
+            "The evidence probe could not be run." if _coach_stage == "probe"
+            else "The Model Coach's recommendations could not be computed. "
+                 "Choose models yourself below.")
 
 # ── Model-Scoped Preprocessing Coaching ────────────────────────────────────
 # Generate scoped insights based on selected models + data profile
@@ -381,7 +393,9 @@ try:
                 metadata=_pi.get("metadata", {}),
             ))
 except Exception:
-    pass
+    from utils.coaching_ui import report_coach_failure
+    report_coach_failure(
+        "The preprocessing advice for the selected models could not be computed.")
 
 # ============================================================================
 # 1. MODEL SELECTION FIRST
@@ -429,8 +443,8 @@ for group_name in sorted(model_groups_prep.keys()):
                 "ridge": "L2-regularized linear model. Good baseline.",
                 "lasso": "L1-regularized; performs feature selection.",
                 "elasticnet": "Combines L1 + L2 penalties.",
-                "logreg": "Standard linear classifier. Interpretable.",
-                "glm": "Ordinary least squares or logistic regression.",
+                "logreg": "L2-regularized (C = 1) linear classifier. Interpretable.",
+                "glm": "Unpenalized: ordinary least squares, or logistic regression with no regularization.",
                 "huber": "Robust to outliers in the target variable.",
                 "knn_reg": "Predicts from nearby neighbors. No assumptions.",
                 "knn_clf": "Classifies by majority vote of neighbors.",
@@ -538,7 +552,8 @@ if use_smart_defaults:
     st.markdown("**Auto-detected settings:**")
     auto_cols = st.columns(3)
     with auto_cols[0]:
-        st.markdown(f"- Scaling: **{_auto_scaling}**" + (" *(outliers detected)*" if _eda_outliers else ""))
+        st.markdown(f"- Scaling: **{_auto_scaling}**" + (" *(outliers detected)*" if _eda_outliers else "")
+                    + "; **none** for tree models")
         st.markdown(f"- Imputation: **{_auto_imputation}**")
     with auto_cols[1]:
         st.markdown(f"- Missing indicators: **{'Yes' if _auto_missing_indicators else 'No'}**")
@@ -549,18 +564,18 @@ if use_smart_defaults:
 
     st.caption("These defaults are applied to every model you train. Model-specific adjustments (e.g., enabling scaling for SVM) are handled automatically.")
 
-# Interpretability preference (both modes)
-_imode_opts = ["high", "balanced", "performance"]
-_imode_stored = st.session_state.get("interpretability_mode", "balanced")
-_imode_idx = _imode_opts.index(_imode_stored) if _imode_stored in _imode_opts else 1
-interpretability_mode = st.selectbox(
-    "Interpretability preference",
-    _imode_opts,
-    index=_imode_idx,
-    key="interpretability_mode",
-    format_func=lambda x: {"high": "🔍 High (simple pipelines, no PCA/KMeans)", "balanced": "⚖️ Balanced (recommended)", "performance": "🚀 Performance (all transforms allowed)"}[x],
-    help="Controls whether advanced transforms (PCA, KMeans, log) are allowed. High keeps pipelines simple and explainable.",
-)
+# What each optional transform does to a model's explanation. There used to be
+# an "Interpretability preference" here; only its "High" level did anything,
+# and all it did was switch these transforms off. They are off unless chosen,
+# so the note sits at the control instead (owner decision, Dec 2026).
+_MEANING_NOTE = {
+    "power": ("Coefficients and importances will then refer to the transformed values, "
+              "not the variables on the scale you measured them."),
+    "pca": ("Coefficients and importances will then refer to the PCA components, not "
+            "the variables you measured."),
+    "kmeans": ("Coefficients and importances for the added cluster features refer to "
+               "distances to cluster centers, not to a variable you measured."),
+}
 
 # `AUDIT-013`. Every scaling decision on this page now comes from
 # `ml.pipeline.scaling_from_recipe`, which asks `turbotab.recipes.resolve` —
@@ -590,7 +605,8 @@ def _scale_decision(model_key: str, data_choice: str) -> Dict[str, Any]:
 if use_smart_defaults:
     # Smart defaults: auto-upgrade scaling for models the recipe table requires it for
     for _mk in (selected_models if selected_models else ["default"]):
-        st.session_state[f"preprocess_{_mk}_numeric_scaling"] = _scale_decision(_mk, _auto_scaling)["effective"]
+        st.session_state[f"preprocess_{_mk}_numeric_scaling"] = _scale_decision(
+            _mk, smart_default_scaling(_mk, _auto_scaling, registry_prep))["effective"]
         st.session_state[f"preprocess_{_mk}_numeric_imputation"] = _auto_imputation
         st.session_state[f"preprocess_{_mk}_numeric_missing_indicators"] = _auto_missing_indicators
         st.session_state[f"preprocess_{_mk}_numeric_outlier_treatment"] = _auto_outlier
@@ -615,39 +631,14 @@ if use_smart_defaults:
     for _dep_mk, _dep in sorted(_recipe_scale_departures.items()):
         st.warning(f"**{_dep_mk.upper()}** — {_dep}", icon="⚠️")
 
-def _interpretability_guidance(
-    profile: Optional[Any],
-    insights: List[Dict],
-    eda_results: Dict,
-    selected: List[str],
-    registry: Dict,
-) -> List[str]:
-    bullets = []
-    pn = getattr(profile, "p_n_ratio", 0) if profile else 0
-    has_collinearity = any("collinearity" in str(k).lower() or "multicollinearity" in str(k).lower() for k in (eda_results or {}))
-    has_outliers = bool(profile and profile.features_with_outliers)
-    linear = [m for m in selected if m in ["ridge", "lasso", "elasticnet", "glm", "logreg"]]
-    trees = [m for m in selected if m in ["rf", "extratrees_reg", "extratrees_clf", "histgb_reg", "histgb_clf", "xgb_reg", "xgb_clf", "lgbm_reg", "lgbm_clf"]]
-    nn_only = selected and all(m == "nn" for m in selected)
-    if pn > 0.3 and linear:
-        bullets.append(f"High feature-to-sample ratio ({pn:.2f}) and linear models → **performance** can help accuracy; **high** keeps pipelines simple for stakeholders.")
-    if has_collinearity and linear:
-        bullets.append("Collinearity detected and linear models → **balanced** or **performance**; consider PCA or regularization.")
-    if has_outliers and (linear or selected and "nn" in selected):
-        bullets.append("Outliers present → **performance** (e.g. robust scaling) or **balanced**; **high** avoids extra transforms.")
-    if trees and not linear and not (selected and "nn" in selected):
-        bullets.append("Mostly tree models → interpretability preference mainly affects optional preprocessing (log, PCA, KMeans); **balanced** is a reasonable default.")
-    if nn_only:
-        bullets.append("Neural network only → interpretability affects only preprocessing; use **performance** if you care more about accuracy than explainability.")
-    if not bullets:
-        bullets.append("**Balanced** is a reasonable default. Use **high** when you need simple, explainable pipelines; **performance** when accuracy matters most.")
-    return bullets[:4]
-
-_guidance = _interpretability_guidance(profile, [], eda_results or {}, selected_models, registry_prep)
-if _guidance:
-    st.caption("**Interpretability guidance:**")
-    for _g in _guidance:
-        st.caption(f"• {_g}")
+    _auto_power = [m for m in (selected_models or [])
+                   if st.session_state.get(f"preprocess_{m}_numeric_power_transform") == "yeo-johnson"]
+    if _auto_power:
+        st.caption(
+            f"ℹ️ Smart Defaults apply a Yeo-Johnson power transform for "
+            f"{', '.join(m.upper() for m in _auto_power)}, because EDA found skewed "
+            f"features. {_MEANING_NOTE['power']}"
+        )
 
 _config_keys = ["default"] if not selected_models else selected_models
 
@@ -774,6 +765,8 @@ else:
                 help="Power transforms make skewed features more Gaussian, which helps linear models and neural nets.",
             )
             st.caption(f"ℹ️ {_transform_help.get(_sel_transform, '')}")
+            if _sel_transform != "none":
+                st.caption(f"ℹ️ {_MEANING_NOTE['power']}")
             # Map back to old log_transform key for pipeline compatibility
             st.session_state[f"preprocess_{_mk}_numeric_log_transform"] = (_sel_transform == "log1p")
 
@@ -815,7 +808,9 @@ else:
                     _out_help = {
                         "none": "No outlier treatment. Appropriate for tree models or when outliers are real data points.",
                         "percentile": "Clips values outside specified percentiles (e.g., 1st–99th). Simple and effective.",
-                        "mad": "Median Absolute Deviation. Flags values beyond k × MAD from the median. More robust than z-score.",
+                        "mad": ("Caps each value farther than k × 1.4826 × MAD from the median at that bound "
+                                "(1.4826 × MAD estimates the SD for normal data). No row is removed. "
+                                "More robust than a z-score rule."),
                     }
                     _v = _cfg(_mk, "numeric_outlier_treatment", "none")
                     _idx = safe_option_index(_out_options, _v, "none")
@@ -824,14 +819,14 @@ else:
                         _out_options,
                         index=_idx,
                         key=f"preprocess_{_mk}_numeric_outlier_treatment",
-                        format_func=lambda x: {"none": "None", "percentile": "Percentile clipping", "mad": "MAD-based removal"}[x],
+                        format_func=lambda x: {"none": "None", "percentile": "Percentile clipping", "mad": "MAD-based capping"}[x],
                     )
                     st.caption(f"ℹ️ {_out_help.get(_ot, '')}")
                     if _ot == "percentile":
                         st.number_input("Lower percentile", 0.0, 0.1, 0.01, key=f"preprocess_{_mk}_outlier_lower_q")
                         st.number_input("Upper percentile", 0.9, 1.0, 0.99, key=f"preprocess_{_mk}_outlier_upper_q")
                     elif _ot == "mad":
-                        st.number_input("MAD threshold (k)", 2.0, 6.0, 3.5, key=f"preprocess_{_mk}_outlier_mad_threshold", help="Values beyond k × MAD from the median are treated as outliers. 3.5 is a common default.")
+                        st.number_input("MAD threshold (k)", 2.0, 6.0, 3.5, key=f"preprocess_{_mk}_outlier_mad_threshold", help="Values farther than k × 1.4826 × MAD from the median are capped at that bound. 3.5 is a common default.")
                 else:
                     _ot = "none"
             with _c_out2:
@@ -840,19 +835,34 @@ else:
                 # "Domain-specific range filtering" — the word the pointer uses
                 # appeared nowhere on the page. The help also said "reference
                 # ranges", the register `ml/physiology_reference.py` disavows.
+                # It gated on the p01-p99 band, which puts about 2% of genuine
+                # values outside by construction; it now uses the hard limits.
                 _pg = st.checkbox(
-                    "Plausibility filtering (domain-specific ranges)",
+                    "Plausibility filtering (hard limits)",
                     value=bool(_cfg(_mk, "plausibility_gating", False)),
                     key=f"preprocess_{_mk}_plausibility_gating",
-                    help="Apply domain-specific plausible ranges (e.g., the NHANES p01–p99 improbability band for biomarkers). Values outside the range are clipped or filtered.",
+                    help=("Checks each recognized column against its hard limits, the "
+                          "values no assay reports or no person on record has measured; "
+                          "Upload & Audit lists each limit, its source, and the rows "
+                          "outside it. Values that are abnormal but possible are kept. "
+                          "Clip sets a value outside its limits to missing, to be imputed "
+                          "like any other blank. Remove drops the rows that hold one; "
+                          "while the held-out test set is sealed, its rows are kept. A "
+                          "column the app does not recognize is not checked. Where "
+                          "Upload & Audit calls a column's unit unclear, only values "
+                          "impossible in every unit it could be in are caught, as "
+                          "on that card. "
+                          "Runs only when Unit harmonization is also on, which "
+                          "converts each recognized column to the unit its limits "
+                          "are written in."),
                 )
                 if _pg:
                     _pm = safe_option_index(["clip", "filter"], _cfg(_mk, "plausibility_mode", "clip"), "clip")
                     st.radio(
-                        "Range filter mode",
+                        "Values outside the hard limits",
                         ["clip", "filter"],
                         index=_pm,
-                        format_func=lambda x: "Clip to NaN (keep rows)" if x == "clip" else "Remove out-of-range rows",
+                        format_func=lambda x: "Set to missing (keep rows)" if x == "clip" else "Remove the rows",
                         key=f"preprocess_{_mk}_plausibility_mode",
                         horizontal=True,
                     )
@@ -860,7 +870,11 @@ else:
                     "Unit harmonization",
                     value=bool(_cfg(_mk, "unit_harmonization", False)),
                     key=f"preprocess_{_mk}_unit_harmonization",
-                    help="Auto-detect and convert mixed units (e.g., mg/dL ↔ mmol/L) before modeling.",
+                    help=("Converts each recognized column from the unit the app reads "
+                          "it in (shown on Upload & Audit's hard-limits card) to the "
+                          "unit its reference values use, e.g. glucose in mmol/L to "
+                          "mg/dL. The whole column is converted, so a column that "
+                          "mixes two units is not fixed by this."),
                 )
 
             # ── 5. 🔬 Advanced: Dimensionality Reduction & Feature Engineering ──
@@ -876,11 +890,7 @@ else:
                 help="Replaces original features with principal components (PC1, PC2, …). Eliminates multicollinearity but DESTROYS feature interpretability.",
             )
             if _up:
-                st.warning(
-                    "⚠️ **Interpretability impact:** After PCA, you can no longer say 'BMI was the strongest predictor.' "
-                    "SHAP values will refer to PC1, PC2, etc. Use only when: (1) severe multicollinearity, "
-                    "(2) features >> samples, or (3) black-box model where only prediction accuracy matters."
-                )
+                st.caption(f"ℹ️ {_MEANING_NOTE['pca']}")
                 if _eda_collinearity:
                     st.info("✅ Collinearity was detected in EDA — PCA may be justified here.")
                 if _eda_high_pn:
@@ -920,10 +930,9 @@ else:
                 st.warning(
                     "⚠️ **Experimental feature.** Adds derived columns (distance to each KMeans centroid) "
                     "**alongside** your existing predictors, which are kept. "
-                    "Increases feature count. Makes SHAP/coefficient interpretation harder — "
-                    "'distance to cluster 3' is not meaningful to domain experts. "
                     "Most useful for neural nets or when you suspect latent subgroups in your data."
                 )
+                st.caption(f"ℹ️ {_MEANING_NOTE['kmeans']}")
                 st.number_input("Number of clusters", 2, 20, int(_cfg(_mk, "kmeans_n_clusters", 5)), key=f"preprocess_{_mk}_kmeans_n_clusters")
                 st.checkbox("Add distance features", value=bool(_cfg(_mk, "kmeans_add_distances", True)), key=f"preprocess_{_mk}_kmeans_distances")
                 st.checkbox("Add one-hot cluster labels", value=bool(_cfg(_mk, "kmeans_add_onehot", False)), key=f"preprocess_{_mk}_kmeans_onehot")
@@ -947,7 +956,7 @@ if use_smart_defaults and selected_models:
     _summary_cols = st.columns(min(len(selected_models), 4))
     for _si, _sm in enumerate(selected_models):
         with _summary_cols[_si % len(_summary_cols)]:
-            _sd = _scale_decision(_sm, _auto_scaling)
+            _sd = _scale_decision(_sm, smart_default_scaling(_sm, _auto_scaling, registry_prep))
             _needs_scale = bool(_sd["required"])
             _effective_scaling = _sd["effective"]
             st.markdown(f"""
@@ -1009,26 +1018,15 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                 df_base = df
 
             any_unit = any(_get(mk, "unit_harmonization", False) for mk in model_keys)
-            unit_overrides = st.session_state.get("unit_overrides", {})
-            unit_config = build_unit_harmonization_config(df_base, numeric_features, unit_overrides) if any_unit else None
+            # Units come from the same inference the Upload & Audit card shows;
+            # Classic has no control for setting one by hand. A column whose
+            # unit is unclear there is not gated here (`unit_clear`).
+            unit_config = build_unit_harmonization_config(df_base, numeric_features) if any_unit else None
             any_plaus = any_unit and any(_get(mk, "plausibility_gating", False) for mk in model_keys)
-            plausibility_bounds = build_plausibility_bounds(numeric_features, unit_config["conversion_factors"]) if (unit_config and any_plaus) else None
-
-            def apply_interpretability_overrides(c: Dict[str, Any], imode: str) -> List[str]:
-                notes = []
-                if imode != "high":
-                    return notes
-                if c.get("numeric_log_transform") or c.get("numeric_power_transform", "none") != "none":
-                    c["numeric_log_transform"] = False
-                    c["numeric_power_transform"] = "none"
-                    notes.append("Disabled power transform to preserve interpretability.")
-                if c.get("use_pca"):
-                    c["use_pca"] = False
-                    notes.append("Disabled PCA for interpretability.")
-                if c.get("use_kmeans_features"):
-                    c["use_kmeans_features"] = False
-                    notes.append("Disabled KMeans features for interpretability.")
-                return notes
+            plausibility_bounds = build_plausibility_bounds(
+                numeric_features, unit_config["conversion_factors"],
+                unit_clear=unit_config.get("unit_clear"),
+                unit_candidates=unit_config.get("unit_candidates")) if (unit_config and any_plaus) else None
 
             def apply_model_requirements(c: Dict[str, Any], model_key: str) -> List[str]:
                 """`AUDIT-013`: the recipe table decides, and the note says so.
@@ -1048,6 +1046,19 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     )
                     if d["departure"]:
                         notes.append(d["departure"])
+                # An unpenalized linear model needs a reference level per
+                # categorical feature: with every level and an intercept, its
+                # design matrix is singular and its level coefficients have no
+                # unique values. Penalized models keep every level.
+                c["onehot_drop"] = onehot_drop_for(model_key)
+                if (c["onehot_drop"] == "first" and c.get("categorical_features")
+                        and c.get("categorical_encoding", "onehot") == "onehot"):
+                    notes.append(
+                        f"One-hot encoding drops one reference level per categorical "
+                        f"feature ({REFERENCE_LEVEL_RULE}), because this model is fitted "
+                        f"without a penalty: with every level and an intercept its "
+                        f"coefficients would have no unique values. Each level's "
+                        f"coefficient is a contrast against the reference.")
                 return notes
 
             pipelines_by_model = {}
@@ -1056,6 +1067,8 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                 _get(mk, "plausibility_mode", "clip") == "filter" and _get(mk, "plausibility_gating", False)
                 for mk in model_keys
             )
+            # Training rows the filter removes, for the record (TRIPOD+AI 11, 16).
+            _n_filtered, _filter_exempt = 0, False
             if any_filter:
                 uf_list = unit_config["conversion_factors"] if unit_config else None
                 filtered_df = apply_plausibility_filter(
@@ -1087,16 +1100,19 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                                  if i in set(filtered_df.index) | set(_restored)]]
                         st.info(
                             f"Plausibility filtering removed rows from the training "
-                            f"data only. {len(_restored):,} held-out row(s) were out "
-                            f"of range and have been kept: the sealed test set is "
-                            f"never trimmed to match a training-side decision. If "
-                            f"those values are genuinely impossible rather than "
-                            f"extreme, that is an eligibility criterion and belongs "
-                            f"before the split, on Upload & Audit."
+                            f"data only. {len(_restored):,} held-out row(s) hold a "
+                            f"value outside its hard limits and have been kept: the "
+                            f"sealed test set is never trimmed to match a "
+                            f"training-side decision. Upload & Audit lists those "
+                            f"rows so they can be checked against the source "
+                            f"records; excluding them is an eligibility criterion "
+                            f"and belongs before the split."
                         )
                 _invalidate_on_row_filter_change(filtered_df.index)
                 st.session_state["filtered_data"] = filtered_df
                 sample_source = filtered_df
+                _n_filtered = int(len(df_base) - len(filtered_df))
+                _filter_exempt = bool(_lb_now and not _is_exp())
             else:
                 _invalidate_on_row_filter_change(None)
                 st.session_state.pop("filtered_data", None)
@@ -1133,7 +1149,6 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
             # left alone for classification, where it resolves binary vs
             # multiclass correctly and task_type_final cannot.
             _te_target_type = "continuous" if task_type_final == "regression" else "auto"
-            imode = st.session_state.get("interpretability_mode", "balanced")
 
             for model_key in model_keys:
                 ot = _get(model_key, "numeric_outlier_treatment", "none")
@@ -1171,7 +1186,6 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     "unit_harmonization": use_unit,
                     "plausibility_gating": use_plaus,
                     "plausibility_mode": _get(model_key, "plausibility_mode", "clip"),
-                    "interpretability_mode": imode,
                 }
                 if unit_config:
                     model_config["unit_harmonization_config"] = unit_config
@@ -1179,7 +1193,6 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     model_config["plausibility_bounds"] = plausibility_bounds
 
                 override_notes = []
-                override_notes.extend(apply_interpretability_overrides(model_config, imode))
                 override_notes.extend(apply_model_requirements(model_config, model_key))
 
                 uf = unit_config["conversion_factors"] if unit_config and use_unit else None
@@ -1227,6 +1240,7 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     categorical_imputation=model_config["categorical_imputation"],
                     categorical_encoding=model_config["categorical_encoding"],
                     categorical_target_type=_te_target_type,
+                    onehot_drop=model_config.get("onehot_drop", "if_binary"),
                     use_kmeans_features=model_config["use_kmeans_features"],
                     kmeans_n_clusters=model_config["kmeans_n_clusters"],
                     kmeans_add_distances=model_config["kmeans_add_distances"],
@@ -1282,6 +1296,7 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     categorical_imputation=model_config["categorical_imputation"],
                     categorical_encoding=model_config["categorical_encoding"],
                     categorical_target_type=_te_target_type,
+                    onehot_drop=model_config.get("onehot_drop", "if_binary"),
                     use_kmeans_features=model_config["use_kmeans_features"],
                     kmeans_n_clusters=model_config["kmeans_n_clusters"],
                     kmeans_add_distances=model_config["kmeans_add_distances"],
@@ -1323,7 +1338,7 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
             _outlier = _first_cfg.get("numeric_outlier_treatment", "none")
             _outlier_label = {"none": "no explicit outlier treatment",
                               "percentile": "percentile-based winsorization",
-                              "mad": "MAD-based outlier clipping"}.get(_outlier, _outlier)
+                              "mad": "MAD-based capping"}.get(_outlier, _outlier)
             _transform = _first_cfg.get("numeric_power_transform", "none")
             if _first_cfg.get("numeric_log_transform"):
                 _transform = "log1p"
@@ -1383,8 +1398,6 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                         parts.append(f"scaling {scaling}; the recipe table does not require scaling here.")
                     else:
                         parts.append("no scaling; the recipe table does not require it here.")
-                if any("interpretability" in str(o).lower() for o in ov):
-                    parts.append("Interpretability overrides applied (e.g. PCA/KMeans disabled).")
                 if high_card and cfg.get("categorical_encoding") == "onehot":
                     parts.append("High cardinality in EDA; one-hot may inflate feature count — consider alternatives.")
                 model_check_bullets.append(" ".join(parts))
@@ -1568,6 +1581,8 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
             get_provenance().record_preprocessing(
                 configs_by_model=configs_by_model,
                 imputation_method=_imp_method,
+                rows_filtered=_n_filtered,
+                filter_test_rows_exempt=_filter_exempt,
             )
         except Exception:
             pass  # Provenance recording should never break the workflow
