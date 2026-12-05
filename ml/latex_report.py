@@ -51,9 +51,13 @@ def compile_latex_to_pdf(latex_source: str, timeout: int = 30,
                 f.write(latex_source)
             run = None
             for _ in range(2):
+                # Run inside the folder on the bare file name. A Windows temp
+                # path is often written in its short form ("RESEAR~1"),
+                # and TeX reads "~" as a command, so an absolute path made
+                # pdflatex stop on "I can't find file" before reading a line.
                 run = subprocess.run(
-                    ["pdflatex", "-interaction=nonstopmode", "-output-directory", tmpdir, tex_path],
-                    capture_output=True, text=True, timeout=timeout,
+                    ["pdflatex", "-interaction=nonstopmode", "manuscript.tex"],
+                    capture_output=True, text=True, timeout=timeout, cwd=tmpdir,
                 )
             pdf_path = os.path.join(tmpdir, "manuscript.pdf")
             if os.path.exists(pdf_path):
