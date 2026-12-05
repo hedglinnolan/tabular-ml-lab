@@ -640,12 +640,13 @@ def _build_manuscript_context(
     scoped_best_metric_name = scoped_pick['criterion_name'] if scoped_pick['marked'] else None
     # Why the model the export calls primary is primary: the author's pick
     # among the marked models, or the marked model that ranks first.
-    from ml.holdout_selection import marked_primary_phrase
+    from ml.holdout_selection import carried_from_of, marked_primary_phrase
     _primary_used = best_model or scoped_best_model_by_metric
     _basis_label = _export_basis().label
     primary_selection_criteria = (
         marked_primary_phrase(scoped_pick['metric'], _basis_label, len(scoped_pick['marked']),
-                              ranked_first=_primary_used == scoped_best_model_by_metric)
+                              ranked_first=_primary_used == scoped_best_model_by_metric,
+                              carried_from=carried_from_of(model_results))
         if _primary_used else '')
 
     top_features: List[str] = []

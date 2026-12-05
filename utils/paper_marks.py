@@ -407,7 +407,8 @@ def export_primary(model_results: Dict[str, Dict[str, Any]], task_type: str,
     ("the RMSE in 5-fold cross-validation"), `criterion` the Methods phrase for
     why `model` is primary. Never reads a test metric to rank.
     """
-    from ml.holdout_selection import marked_primary_phrase, unseen_criterion_phrase
+    from ml.holdout_selection import (carried_from_of, marked_primary_phrase,
+                                      unseen_criterion_phrase)
     from ml.unseen_performance import PRIMARY, primary_among
     marked = opened_models(model_results)
     if among is not None:
@@ -417,7 +418,10 @@ def export_primary(model_results: Dict[str, Dict[str, Any]], task_type: str,
     model, tied = primary_among(model_results, marked, task_type, basis) if marked else (None, [])
     return {"model": model, "tied": list(tied), "marked": list(marked), "metric": metric,
             "criterion_name": unseen_criterion_phrase(metric, label),
-            "criterion": (marked_primary_phrase(metric, label, len(marked)) if model else "")}
+            "criterion": (marked_primary_phrase(
+                metric, label, len(marked),
+                carried_from=carried_from_of({m: model_results[m] for m in marked}))
+                if model else "")}
 
 
 def record_opening_in_provenance(model_results: Dict[str, Dict[str, Any]],
@@ -434,7 +438,7 @@ def record_opening_in_provenance(model_results: Dict[str, Dict[str, Any]],
     """
     try:
         from utils.workflow_provenance import get_provenance
-        from ml.holdout_selection import marked_phrase
+        from ml.holdout_selection import carried_from_of, marked_phrase
         prov = get_provenance()
         training = getattr(prov, "training", None)
         if training is None:
@@ -445,11 +449,13 @@ def record_opening_in_provenance(model_results: Dict[str, Dict[str, Any]],
         if len(opened) > 1 and task_type and basis is not None:
             pick = export_primary(model_results, task_type, basis)
             training.primary_model = pick["model"] or ""
-            training.selection_criteria = pick["criterion"] or marked_phrase(basis_label)
+            training.selection_criteria = pick["criterion"] or marked_phrase(
+                basis_label, carried_from_of(model_results))
         else:
             training.primary_model = opened[0] if len(opened) == 1 else ""
             if opened:
-                training.selection_criteria = marked_phrase(basis_label)
+                training.selection_criteria = marked_phrase(
+                    basis_label, carried_from_of(model_results))
         training.selected_on_holdout = False
     except Exception:
         pass  # provenance must never break the page
