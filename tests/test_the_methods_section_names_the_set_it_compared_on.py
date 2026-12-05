@@ -118,7 +118,9 @@ def test_a_record_that_never_named_a_criterion_does_not_acquire_the_false_word()
     `validation RMSE` / `validation F1`, so the claim arrived on a record that
     had never made it.
     """
-    for task, metric in (("regression", "RMSE"), ("classification", "F1")):
+    # Since K7 the default names the task's ranking metric on unseen rows,
+    # not a held-out score.
+    for task, metric in (("regression", "RMSE"), ("classification", "AUC")):
         prov = WorkflowProvenance()
         prov.record_upload("y", task, ["a", "b"], 200)
         prov.record_training(models_trained=["ridge", "rf"], primary_model="rf")
