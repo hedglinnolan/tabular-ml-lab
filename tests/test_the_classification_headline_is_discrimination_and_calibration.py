@@ -3,7 +3,7 @@
 Train & Compare reports test-set performance as the AUC with its bootstrap
 interval, the calibration slope and calibration-in-the-large, then F1 and
 accuracy read at the 0.5 threshold. The export led with accuracy and an
-unlabelled F1 instead: "achieved accuracy = 0.6556 on the held-out test set",
+unlabeled F1 instead: "achieved accuracy = 0.6556 on the held-out test set",
 "On the test set, Logistic Regression had F1 0.4895. Discrimination was
 supported by an AUC of 0.7184", and a LaTeX table of Accuracy, F1, ROC-AUC.
 Every surface now states the same headline in the same order and names.

@@ -410,7 +410,7 @@ def extract_model_coefficients(model, model_key: str, feature_names: list,
     reference level was dropped is labeled with it: "smoking_former (vs current)".
 
     With three or more outcome classes the model holds one row of coefficients
-    per class. The table used to print the first row, unlabelled, as if it were
+    per class. The table used to print the first row, unlabeled, as if it were
     the model's only one; it now prints every class's column, headed by the
     class (`class_names`, else the model's own `classes_`), ordered by the
     largest magnitude across classes.
@@ -1729,7 +1729,7 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         else:
             # Discrimination and calibration first, then F1 and accuracy at the
             # 0.5 threshold, named as Train & Compare names them. This printed
-            # accuracy and an unlabelled F1 as the headline.
+            # accuracy and an unlabeled F1 as the headline.
             from ml.headline_metrics import cell as _cell
             for _label, _value, _ci in _report_headline(best_model_key):
                 report_lines.append(f"**Test {_label}"

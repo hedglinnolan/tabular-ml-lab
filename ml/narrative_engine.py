@@ -326,7 +326,7 @@ AUTHOR_ONLY_ITEMS = {
         "between sociodemographic groups relevant to this outcome or its care (TRIPOD+AI "
         "3c).] [INVESTIGATOR: give the dates of the data: the start and end of participant "
         "accrual and, where relevant, of follow-up (TRIPOD+AI 5b).] [INVESTIGATOR: "
-        "describe the setting: the type of care, the location and the number of centres "
+        "describe the setting: the type of care, the location and the number of centers "
         "(TRIPOD+AI 6a).] [INVESTIGATOR: describe any treatments the participants "
         "received and how they were handled in the analysis (TRIPOD+AI 6c).]"),
     "fairness": (
@@ -2080,7 +2080,7 @@ class NarrativeEngine:
             elif task_type == "classification":
                 # Discrimination and calibration lead, then F1 and accuracy at
                 # the 0.5 threshold — the order and names Train & Compare uses.
-                # This led with accuracy and an unlabelled F1.
+                # This led with accuracy and an unlabeled F1.
                 from ml.headline_metrics import prose
                 lead = f"On the test set, the primary model, {model_label}, had "
                 said = prose(self._classification_headline(primary_model))

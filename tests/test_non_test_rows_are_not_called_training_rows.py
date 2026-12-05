@@ -1,7 +1,7 @@
 """The non-test rows are not called training rows.
 
 With a sealed test set the dataset profile is computed on every row that is not
-a test row: training and validation together. The export labelled that count
+a test row: training and validation together. The export labeled that count
 "training rows only, n=510 of 600" beside "420 training, 90 validation", and the
 cohort comparison table headed the same kind of count "Trained on" (255) while
 the group's manifest reported `n_train` 210. Both now name what they count.

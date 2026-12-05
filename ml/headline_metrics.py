@@ -3,8 +3,8 @@
 Train & Compare reports a classification model's test-set performance as
 discrimination and calibration first — AUC with its bootstrap interval, the
 calibration slope and calibration-in-the-large — and then F1 and accuracy,
-labelled as read at the 0.5 probability threshold (`utils.train_results_ui.
-_test_table`). The export led with accuracy and F1 instead, unlabelled, so the
+labeled as read at the 0.5 probability threshold (`utils.train_results_ui.
+_test_table`). The export led with accuracy and F1 instead, unlabeled, so the
 paper's headline was not the one the app shows. This module composes the same
 headline once, from the same quantities, for every surface that states one.
 

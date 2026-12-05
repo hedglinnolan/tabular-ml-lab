@@ -2,7 +2,7 @@
 
 With three or more outcome classes a logistic model holds one row of
 coefficients per class. The report printed `coef[0]`, the first class's row,
-unlabelled, as if it were the model's coefficients. Every class now gets its
+unlabeled, as if it were the model's coefficients. Every class now gets its
 own column, headed by the class.
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _model(classes):
     return LogisticRegression(max_iter=500).fit(X, y)
 
 
-def test_three_classes_get_three_labelled_columns():
+def test_three_classes_get_three_labeled_columns():
     fns = _fns()
     model = _model(["low", "mid", "high"])
     table = fns["extract_model_coefficients"](model, "logreg", ["a", "b", "c"],

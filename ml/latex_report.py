@@ -510,7 +510,7 @@ def _build_structured_abstract_sections(
             # Discrimination and calibration first — the AUC with its interval,
             # the calibration slope and calibration-in-the-large — then F1 and
             # accuracy at the 0.5 threshold, as Train & Compare reports them.
-            # This led with an unlabelled F1 and added the AUC after it.
+            # This led with an unlabeled F1 and added the AUC after it.
             from ml.headline_metrics import classification_parts, prose
             parts = (context.get('test_headline_by_model') or {}).get(best_model_key)
             if not parts:
