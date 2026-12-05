@@ -1909,8 +1909,10 @@ def generate_methods_section(
                 d = dropout_entries[0]
                 sections.append(
                     f"Feature dropout analysis was performed on {_publication_model_label(d.get('model', '?'))}, "
-                    f"sequentially removing each of {d.get('n_features_tested', '')} features and retraining "
-                    f"to measure the impact on {d.get('metric', 'the primary metric')}. "
+                    f"neutralizing each of {d.get('n_features_tested', '')} features in turn (holding it at "
+                    f"its training median, or mode for a categorical feature, so the column stays but its "
+                    f"variation is gone) and retraining to measure the impact on "
+                    f"{d.get('metric', 'the primary metric')}. "
                 )
             else:
                 parts = []
@@ -1921,7 +1923,8 @@ def generate_methods_section(
                     )
                 sections.append(
                     f"Feature dropout analysis was performed on {' and '.join(parts)}, "
-                    f"sequentially removing individual features and retraining to measure impact. "
+                    f"neutralizing each feature in turn (holding it at its training median, or mode for a "
+                    f"categorical feature) and retraining to measure the impact. "
                 )
             # The rows the refits were scored on (decision D14).
             _drop_rows = dropout_entries[-1].get('rows')
@@ -2041,15 +2044,12 @@ def generate_methods_section(
 
     if _has_dropout:
         sections.append(
-            "**Feature dropout analysis:** When assessing the impact of individual feature removal, "
-            "models were retrained using median imputation only (without the full preprocessing pipeline) "
-            "due to the complexity of dynamically reconstructing column-specific pipelines for each "
-            "feature permutation. This simplification is inconsequential for tree-based models, which are "
-            "invariant to monotonic feature transformations. For linear and neural network models, "
-            "dropout impact estimates should be interpreted with caution, as the absence of scaling "
-            "may confound the effect of feature removal. Permutation importance and SHAP values, "
-            "which operate on the fully preprocessed data, provide more reliable feature importance "
-            "estimates for these model types.\n\n"
+            "**Feature dropout analysis:** Each feature was neutralized in turn rather than removed: "
+            "it was set to its training median (numeric) or mode (categorical), so the column stays "
+            "but its variation is gone. The model's own preprocessing pipeline was then re-fitted and "
+            "the model retrained on the training rows, and the impact is the change in the stated "
+            "metric on the scored rows. Correlated features can carry a neutralized feature's "
+            "information, so a small impact does not show that a feature is irrelevant.\n\n"
         )
 
     # 3. Feature engineering transform detection
