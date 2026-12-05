@@ -34,7 +34,8 @@ HARD_LIMITS = Entry(
     meaning=(
         "A fasting glucose of 5 mg/dL is not a rare patient; it is almost certainly 5 mmol/L "
         "typed into a mg/dL column, or a typo. Flagging is advisory: nothing changes until "
-        "Preprocess is asked to set those values to missing or drop their rows."),
+        "Preprocess is asked to set those values to missing or to drop those rows from the "
+        "training data (held-out test rows are kept)."),
     verification=(
         "`tests/test_every_hard_limit_names_its_source.py` holds each limit to its cited source; "
         "`tests/test_impossible_values_are_flagged_at_upload.py` and "
@@ -178,11 +179,13 @@ MISSINGNESS_SCREEN = Entry(
         "`two_sample_location_test`. The Benjamini–Hochberg step is written out in NumPy "
         "(step-up with a cumulative minimum from the largest $p$ down)."),
     meaning=(
-        "A column whose missingness goes with the outcome is not missing at random: being "
-        "missing is itself informative (a test ordered only when a clinician was worried). "
+        "A column whose missingness goes with the outcome is not missing completely at random "
+        "(MCAR); it may still be missing at random (MAR) given the outcome. Being missing is "
+        "itself informative (a test ordered only when a clinician was worried). "
         "Filling it with the median hides that; a missing-indicator column keeps it. The q-value "
-        "is the false discovery rate at which the column would be called associated; with 15 "
-        "columns tested at $p < 0.05$, one false hit is expected about half the time without it."),
+        "is the false discovery rate at which the column would be called associated. Without "
+        "it, 15 columns tested at $p < 0.05$ give at least one false hit about half the time "
+        "($1 - 0.95^{15} = 0.54$), and 0.75 false hits on average."),
     verification=(
         "`tests/r/missingness_screen_reference.R` reruns the tests with `fisher.test`, "
         "`chisq.test` and `t.test`, and the q-values with `p.adjust(p, 'BH')`, including tied "
@@ -273,13 +276,19 @@ MUTUAL_INFORMATION = Entry(
         "`sklearn.feature_selection.mutual_info_classif(X, y, random_state=42)` (defaults "
         "`n_neighbors=3`, continuous features) in `ml/eda_actions.py` "
         "`_mutual_information_ranking`, one predictor at a time on its complete cases, at most "
-        "1,000 rows (sampled with seed 42); `mutual_info_regression` for the interaction screen "
-        "in `pages/02_EDA.py`. scikit-learn scales each feature by its SD and adds noise of "
-        "about $10^{-10}$ to break ties."),
+        "1,000 rows (sampled with seed 42); `mutual_info_regression` for a numeric outcome. "
+        "scikit-learn scales each feature by its SD and adds noise of about $10^{-10}$ to break "
+        "ties.\n\n"
+        "The *Suggested interactions* screen in `pages/02_EDA.py` is separate: on at most "
+        "1,000 rows (seed 42) of up to 30 numeric predictors, with missing values filled by "
+        "each column's median rather than dropped, it calls the same function for the "
+        "outcome type (`random_state=42`), scores the product of each pair among the ten "
+        "highest-ranked predictors, and reports the gain over the better of the two alone."),
     meaning=(
         "Unlike a correlation, mutual information catches U-shaped and threshold relationships. "
-        "It has no fixed upper bound for a continuous predictor and no p-value here, so read it "
-        "as a ranking: which predictors carry the most information about the outcome. With few "
+        "With a class outcome it cannot exceed the outcome's entropy ($\\ln 2 = 0.693$ nats for "
+        "two equal classes); with a numeric outcome it has no upper bound. There is no p-value "
+        "here, so read it as a ranking: which predictors carry the most information about the outcome. With few "
         "rows it is noisy."),
     verification=(
         "A library call, checked against scikit-learn's documentation and Ross (2014); "
@@ -581,7 +590,8 @@ CLUSTERING_STABILITY = Entry(
     ),
     implementation=(
         "The application's own code: `ml/clustering.py` `seed_stability` (refits "
-        "`sklearn.cluster.KMeans` with `n_init=10` and seeds 42…51, scores pairs with "
+        "`sklearn.cluster.KMeans` with `n_init=10` and seeds 42…51 (`MiniBatchKMeans` with 3 "
+        "starts above 20,000 rows), scores pairs with "
         "`sklearn.metrics.adjusted_rand_score`) and `sweep_k` (silhouette by "
         "`sklearn.metrics.silhouette_score` on at most 4,000 rows; the shuffled-data baseline)."),
     meaning=(
@@ -657,8 +667,11 @@ CLUSTERING_OUTCOME = Entry(
     meaning=(
         "Testing clusters against the variables they were built from is circular and always "
         "'significant'. The outcome was held out, so this is the one non-circular check: do the "
-        "clusters mean something for what you care about? $V$ of 0.3 or $\\eta^2$ of 0.14 is a moderate "
-        "association; the thresholds are where the app starts calling it meaningful."),
+        "clusters mean something for what you care about? By Cohen's benchmarks a $V$ of 0.3 is "
+        "medium for a 2×2 table (with more categories a smaller $V$ is medium), and an "
+        "$\\eta^2$ of 0.06 is medium and 0.14 large. The app's reading thresholds, 0.15 for $V$ "
+        "and 0.06 for $\\eta^2$, are its own rules for where it starts calling the association "
+        "meaningful."),
     verification=(
         "`tests/r/clustering_reference.R` (`chisq.test`, `kruskal.test`, $\\eta^2$ from `aov` sums of "
         "squares) and `tests/r/cramers_v_reference.R`; `tests/test_clustering_statistics_match_r.py` "

@@ -14,7 +14,7 @@ UNIVARIATE_SCREENING = Entry(
     anchor="univariate-screening",
     title="Univariate screening with a false discovery rate",
     group="selection",
-    summary="Each predictor tested against the outcome on its own, with Benjamini–Hochberg q-values; predictors with $q$ below 0.05 are kept.",
+    summary="Each predictor tested against the outcome on its own, with Benjamini–Hochberg q-values; predictors with $q$ at or below 0.05 are kept.",
     surfaces=("Feature Selection: univariate screening",),
     kind="library",
     formula=(
@@ -99,7 +99,8 @@ STABILITY_SELECTION = Entry(
         "either the PFER (default 1), from which $q$ follows, or $q$, from which the bound follows "
         "(`stability_parameters`).\n\n"
         "Each of 100 halves is $\\lfloor n/2\\rfloor$ rows drawn without replacement "
-        "(`numpy.random.RandomState(42)`), and the features are standardized on that half's own "
+        "(`numpy.random.RandomState(seed)`, the session's random seed, 42 by default), and the "
+        "features are standardized on that half's own "
         "rows (mean 0, SD with divisor $n$, as glmnet and lars do). A numeric outcome follows the "
         "exact lasso path (`sklearn.linear_model.lars_path(method='lasso')`). Two classes follow "
         "the L1-penalized logistic path, and three or more the multinomial path, where a predictor "

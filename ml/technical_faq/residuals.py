@@ -33,8 +33,9 @@ RESIDUAL_SUMMARIES = Entry(
         "A mean far from 0 says the model is biased overall. A skewness above about 1 in "
         "absolute value says the errors have a long tail on one side (often a sign that the "
         "outcome should be modeled on a log scale). A clear correlation between residual and "
-        "prediction says the errors depend on the predicted value; out of sample this is "
-        "expected to some degree, because predictions are pulled toward the mean."),
+        "prediction says the errors depend on the predicted value. Out of sample some "
+        "correlation is expected: overfitted predictions are too extreme, so the residual "
+        "$y - \\hat y$ tends to fall as the prediction rises (a negative correlation)."),
     verification=(
         "`tests/r/residual_statistics_reference.R` (quantile type 7, e1071's type-1 skewness "
         "written in base R, `cor()`), pinned by `tests/test_residual_statistics_match_r.py`; the "

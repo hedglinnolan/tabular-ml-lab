@@ -133,8 +133,8 @@ PARTIAL_DEPENDENCE = Entry(
         "percentiles=(0.05, 0.95), grid_resolution=100)` in `pages/07_Explainability.py`, on the "
         "rows after the model's preprocessing (at most 2,000, drawn with seed 42), for the four "
         "predictors with the largest permutation importance; pairs use `grid_resolution=15` on "
-        "at most 1,000 rows (seed 43). For a classifier the curve is the predicted probability "
-        "of the positive class."),
+        "at most 1,000 rows (seed 43). For a two-class outcome the curve is the predicted "
+        "probability of the event (column 1; see *F1*)."),
     meaning=(
         "A rising curve says the model predicts higher values as the predictor rises, holding "
         "the rest of each person's record fixed. It shows what the model does, which can differ "
@@ -231,8 +231,9 @@ SHAP_VALUES = Entry(
                    "uses the default."),
         Convention("Log-odds versus probability",
                    "For gradient-boosted classifiers the SHAP values add up to the log-odds, not "
-                   "the probability. A contribution of +0.5 is an odds ratio of $e^{0.5} = 1.65$ for "
-                   "that person, not 0.5 on the risk scale."),
+                   "the probability. A contribution of +0.5 multiplies this person's predicted odds "
+                   "by $e^{0.5} = 1.65$ relative to the model's baseline. It is not an odds "
+                   "ratio for the predictor, and not 0.5 on the risk scale."),
     ),
     references=("Lundberg SM, Lee S-I. A unified approach to interpreting model predictions. NeurIPS 2017.",
                 "Lundberg SM, et al. From local explanations to global understanding with explainable AI for trees. Nat Mach Intell 2020;2:56-67."),

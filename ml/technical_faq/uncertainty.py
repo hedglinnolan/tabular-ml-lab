@@ -31,7 +31,7 @@ BCA = Entry(
     anchor="bootstrap-bca-intervals",
     title="Bootstrap BCa confidence intervals",
     group="test_set",
-    summary="The 95% interval printed beside every test-set metric: bootstrap resamples of the test rows (1,000 on Train & Compare, 500 for external validation), with Efron's bias-corrected and accelerated (BCa) adjustment.",
+    summary="The 95% interval printed beside the test-set RMSE, MAE, $R^2$, median absolute error, accuracy, F1 and AUC: bootstrap resamples of the test rows (1,000 on Train & Compare, 500 for external validation, 200 for subgroup analysis), with Efron's bias-corrected and accelerated (BCa) adjustment.",
     surfaces=("Train & Compare: Final estimate on the test set", "Explainability: external validation", "Report Export"),
     kind="custom",
     formula=(
@@ -51,7 +51,10 @@ BCA = Entry(
         "rather than replaced. `_jackknife_values` leaves out every row in turn (identical rows "
         "share one computation), `_bca_constants` gives $z_0$ and $a$, and `_bca_ci` the interval. "
         "`bootstrap_all_regression_metrics` and `bootstrap_all_classification_metrics` apply it "
-        "to RMSE, MAE, $R^2$, median AE, accuracy, F1 and AUC."),
+        "to RMSE, MAE, $R^2$, median AE, accuracy, F1 and AUC. Log loss, average precision, the "
+        "Brier score and the test-set calibration slope and calibration-in-the-large are shown "
+        "without an interval. Subgroup analysis on Explainability calls `bootstrap_metric` with "
+        "200 resamples."),
     meaning=(
         "The interval shows how much the metric would move if a different test set of the same "
         "size had been drawn from the same population. It does not include the uncertainty "
@@ -170,6 +173,10 @@ SEED_SENSITIVITY = Entry(
     r_scripts=("tests/r/sample_sd_reference.R",),
     pytests=("tests/test_seed_sensitivity_summary_matches_r.py", "tests/test_standard_deviations_use_n_minus_1.py"),
     conventions=(
+        Convention("The reading bands are the app's",
+                   "The CV bands (under 2% highly robust, 2–5% moderate, 5–10% some sensitivity, "
+                   "10% or more sensitive) and the 10% robustness rule are the app's own reading "
+                   "rules, not published standards."),
         Convention("Sample SD ($n - 1$)",
                    "The SD divides by $S - 1$, as R's `sd()` and pandas' `std()`. With few seeds "
                    "the difference from dividing by $S$ is large: for four seeds, $\\sqrt{4/3} = 1.15$ times."),

@@ -35,7 +35,8 @@ GROUPS: Tuple[Group, ...] = (
     Group("validity", "Train & Compare: validity",
           "Whether a model behaves the way its numbers assume."),
     Group("calibration", "Calibration and clinical usefulness",
-          "Whether predicted risks can be taken at face value, and whether acting on them helps."),
+          "Whether predicted risks can be taken at face value; the decision curve is computed but "
+          "not yet shown on a page."),
     Group("test_set", "Train & Compare: the test set", "The final estimate and its uncertainty."),
     Group("residuals", "Residuals", "Where and how a regression model misses."),
     Group("explain", "Explainability", "What the model relies on, and how two models agree."),

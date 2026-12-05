@@ -270,9 +270,11 @@ REGRESSION_CALIBRATION = Entry(
         "is `numpy.mean(y − ŷ)`, and $R^2$ is `sklearn.metrics.r2_score` of $y$ against the fitted "
         "line. Non-finite predictions are dropped first."),
     meaning=(
-        "A slope below 1 means the predictions spread out more than the outcome does (high "
-        "predictions too high, low ones too low); above 1, they are squeezed toward the "
-        "middle. Calibration-in-the-large is the average bias in the outcome's unit: +2 mg/dL "
+        "A slope below 1 means the predictions are too extreme for how well they track the "
+        "outcome: high predictions too high, low ones too low. The slope is "
+        "$r\\cdot\\mathrm{SD}(y)/\\mathrm{SD}(\\hat y)$, so this can happen even when the "
+        "predictions vary less than the outcome does. Above 1, the predictions are too timid: "
+        "squeezed toward the middle. Calibration-in-the-large is the average bias in the outcome's unit: +2 mg/dL "
         "means the model predicts 2 mg/dL too low on average. The line's intercept is not "
         "reported: it is the fitted outcome at a prediction of 0, which says nothing about "
         "average bias unless the slope is exactly 1."),
@@ -322,7 +324,7 @@ DECISION_CURVE = Entry(
     title="Decision curve: net benefit",
     group="calibration",
     summary="Net benefit at each threshold risk: true positives gained per person, minus false positives weighted by the odds at the threshold, against treating everyone or no one.",
-    surfaces=("Library call ml.calibration.decision_curve_analysis; not yet shown on a page (the landing page says so)",),
+    surfaces=("Application code (ml.calibration.decision_curve_analysis); not yet shown on a page (the landing page says so)",),
     kind="custom",
     formula=(
         F(r"\mathrm{NB}(p_t) = \frac{TP}{n} - \frac{FP}{n}\cdot\frac{p_t}{1 - p_t}",

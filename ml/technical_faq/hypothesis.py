@@ -41,7 +41,7 @@ TABLE_ONE = Entry(
         F(r"\mathrm{SMD}_{\text{categorical}} = \sqrt{T^{\top} S^{-1} T},\qquad T = \hat p_1 - \hat p_2",
           "Yang & Dalton: $\\hat p$ are the category shares after the first category; $S$ is the average of the two multinomial covariance matrices (generalized inverse)"),
         F(r"\text{continuous: } \begin{cases}\text{Welch } t \ / \ \text{Welch ANOVA} & \text{every group normal}\\ \text{Wilcoxon rank-sum} \ / \ \text{Kruskal–Wallis} & \text{otherwise}\end{cases}",
-          "a group counts as normal when it has 8 or more values and Shapiro–Wilk $p > 0.05$ (D'Agostino–Pearson from 5,000 values); summaries are mean ± SD for normal variables, else median [IQR]"),
+          "a group counts as normal when it has 8 or more values and Shapiro–Wilk $p > 0.05$ (D'Agostino–Pearson from 5,000 values). The summary and the test use this rule separately: the summary is mean ± SD when the pooled column passes it, else median [IQR]; the test is Welch's when every group passes it. A row can show mean ± SD beside a rank-based $p$, or median [IQR] beside Welch's"),
         F(r"\text{categorical: } \begin{cases}\text{Fisher's exact (any table size)} & \min E_{ij} < 5\\ \text{Pearson chi-square (Yates on a 2×2)} & \text{otherwise}\end{cases}"),
         F(r"q = \text{Benjamini–Hochberg over every } p \text{ in the table}", "raw p-values are not shown"),
     ),

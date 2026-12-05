@@ -32,9 +32,9 @@ REGRESSION_METRICS = Entry(
         "In cross-validation the same function scores each fold's held-out rows, and the "
         "table shows the mean over folds (see *Cross-validation summaries*)."),
     meaning=(
-        "RMSE and MAE are in the outcome's unit: an RMSE of 12 mg/dL means a typical miss "
-        "of about 12 mg/dL. RMSE weighs large misses more than MAE does, so RMSE $\\ge$ MAE, and"
-        "a big gap between them says a few rows are missed badly. $R^2$ is the share of the "
+        "RMSE and MAE are in the outcome's unit. An MAE of 12 mg/dL means the average miss "
+        "is 12 mg/dL. RMSE squares the misses before averaging, so a few large misses pull it "
+        "up: RMSE $\\ge$ MAE always, and a big gap between them says a few rows are missed badly. $R^2$ is the share of the "
         "outcome's variance in these rows that the predictions account for. It can be "
         "negative: then the model does worse than predicting the mean of these rows. "
         "$R^2$ uses the mean of the rows being scored, not the training mean."),
@@ -105,9 +105,10 @@ ACCURACY_LOG_LOSS = Entry(
         "`ml/eval.py` `calculate_classification_metrics` calls `sklearn.metrics.accuracy_score"
         "(y_true, y_pred)` (defaults) and `log_loss(y_true, y_proba, labels=...)`, with `labels` "
         "set to the model's classes so a test set that lacks one class is still scored. "
-        "On the test set `y_pred` is the model's own `predict`; on out-of-fold rows the "
-        "labels are read at a probability of 0.5 (`ml/eval.py` `_threshold_labels`), and the "
-        "caption says so."),
+        "On out-of-fold rows and on the test set the labels are read at a probability of 0.5 "
+        "(`ml/eval.py` `_threshold_labels`; on the test set through `utils/paper_marks.py` "
+        "`open_test_set`), and the caption and the table header say so. Only a model without "
+        "probabilities is scored on its own `predict`."),
     meaning=(
         "Accuracy depends on the class balance: with 90% non-events, predicting 'no event' "
         "for everyone scores 0.90. Read it beside the share of the largest class. Log loss "
@@ -186,7 +187,8 @@ F1_SCORE = Entry(
         "F1 answers: among the rows the model calls events, and among the real events, how "
         "well does it do? It ignores true negatives, so it does not reward a model for the "
         "easy 'no event' rows. It depends on the threshold that turns probabilities into "
-        "classes (0.5 on out-of-fold rows, stated in the caption). It is not symmetric: the "
+        "classes (0.5, on out-of-fold rows and on the test set, stated in the caption and the "
+        "header). It is not symmetric: the "
         "F1 of the other class is a different number."),
     verification=(
         "`tests/r/library_metrics_reference.R` computes $2TP/(2TP+FP+FN)$ and the macro mean "
@@ -459,8 +461,10 @@ CV_SUMMARIES = Entry(
         "not independent (folds share most of their training rows), so a paired t-test or "
         "Wilcoxon test on them gives p-values that are too small (Nadeau & Bengio, 2003). "
         "That is why no p-value is shown. Read the spread of Δ beside its mean: a model that "
-        "is better in 5 of 5 folds by a margin larger than the fold-to-fold spread is "
-        "convincingly better; one better in 3 of 5 is not."),
+        "is better in 5 of 5 folds, by a margin larger than the fold-to-fold spread, is "
+        "consistently better on these folds; one better in 3 of 5 is not. Neither is a test: "
+        "the same dependence applies, and even with independent folds 5 of 5 would give a "
+        "two-sided sign-test $p$ of 0.0625."),
     verification=(
         "The per-fold metrics are the regression and classification metrics above, each "
         "checked against R. The summaries are means, sample SDs and differences: "
