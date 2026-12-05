@@ -746,30 +746,26 @@ DATA_SUFFICIENCY = Entry(
         "n_parameters)`. $p$ counts predictor columns; the parameter count counts a 5-level factor "
         "as 4, and with no event or parameter count no EPV is given (`ml/sample_size.py` "
         "`events_per_parameter`).\n\n"
-        "Each further check is combined with `min(level, other, key=<position in the list "
-        "abundant, adequate, limited, scarce, critical>)`, which keeps the level nearer "
-        "*abundant*. So a worse ratio or EPV never lowers the rating, and a *critical* rating from "
-        "$n$ becomes *scarce* when the ratio is above 0.5 or the EPV is between 5 and 10. The "
-        "sentences still report the ratio and the EPV, and a further sentence warns about neural "
-        "networks when $n < 20p$."),
+        "The rating is the least favorable of the three: a ratio or EPV check can lower the level "
+        "from $n$ but never raise it. When one of them sets the rating, the narrative says which "
+        "and names the level the row count alone would give, rather than calling the sample "
+        "adequate for most models. A further sentence warns about neural networks when "
+        "$n < 20p$. Readers of the rating: the EDA card and insights, Preprocess, TRIPOD+AI item "
+        "10, and the sample-size sentence in the exports, which is listed under Strengths only "
+        "for *abundant* or *adequate*."),
     meaning=(
         "This is a rule of thumb, not a sample-size calculation; Riley et al. (2020) give the "
-        "calculation. As coded, the level reflects the number of rows alone, so read the ratio and "
-        "EPV sentences beside it: 18 candidate parameters for 30 events is too few events however "
-        "the level reads."),
+        "calculation. A low rating names the check that set it, so read that sentence first: 18 "
+        "candidate parameters for 30 events is too few events however many rows there are."),
     verification=(
-        "R 4.6.0 applies the same thresholds and the same combination in the worked example; "
+        "R 4.6.0 applies the same thresholds, keeping the least favorable level, in the worked "
+        "example; `tests/test_the_sufficiency_rating_keeps_the_least_favorable_level.py` holds the "
+        "rule and its readers. "
         "`tests/test_paper_alignment.py` checks that Train & Compare calls it."),
     rows=(TableRow("assess_data_sufficiency (ml/dataset_profile.py); events_per_parameter (ml/sample_size.py)", "custom (application code)",
                    "R 4.6.0 findInterval() and the same combination rule (worked example agrees with R 4.6.0)"),),
-    pytests=("tests/test_paper_alignment.py",),
+    pytests=("tests/test_the_sufficiency_rating_keeps_the_least_favorable_level.py", "tests/test_paper_alignment.py"),
     conventions=(
-        Convention("Better of two, not worse of two",
-                   "The thresholds read as if the worse of the two levels were meant: more "
-                   "predictors than rows is labeled critical. The code takes the better one. In "
-                   "the worked example an EPV of 1.7 leaves the rating at *limited*, and 30 "
-                   "predictors on 40 rows raises *critical* to *scarce*; the worse of the two would "
-                   "give *critical* both times."),
         Convention("The bands are the app's",
                    "The row and ratio bands and the EPV cut points of 5 and 10 are the app's "
                    "reading rules. Events per variable is a superseded heuristic (Riley et al. "
@@ -778,33 +774,38 @@ DATA_SUFFICIENCY = Entry(
     references=("Riley RD, et al. Calculating the sample size required for developing a clinical prediction model. BMJ 2020;368:m441.",),
     example=Example(
         data=(T(("Case", "Rows $n$", "Predictors $p$", "Minority-class rows", "Candidate parameters"),
-                (1, 120, 15, 30, 18), (2, 40, 30, "—", "—"), caption="Case 1 has a class outcome; case 2 a numeric one",
-                align="lrrrr"),),
+                (1, 120, 15, 30, 18), (2, "1,000", 600, "—", "—"), (3, "1,000", 10, 300, 10),
+                caption="Cases 1 and 3 have a class outcome; case 2 a numeric one", align="lrrrr"),),
         code=(
             "from ml.dataset_profile import DataSufficiencyLevel, assess_data_sufficiency\n"
             "from ml.sample_size import events_per_parameter\n"
             "order = list(DataSufficiencyLevel)        # abundant 0, adequate 1, limited 2, scarce 3, critical 4\n"
             "one, _ = assess_data_sufficiency(120, 15, 'classification', minority_class_size=30, n_parameters=18)\n"
-            "two, _ = assess_data_sufficiency(40, 30, 'regression')\n"
-            "result = {'level 1': order.index(one), 'p/n 1': 15 / 120, 'EPV 1': events_per_parameter(30, 18),\n"
-            "          'level 2': order.index(two), 'rating 1': one.value, 'rating 2': two.value}"),
+            "two, said = assess_data_sufficiency(1000, 600, 'regression')\n"
+            "three, _ = assess_data_sufficiency(1000, 10, 'classification', minority_class_size=300, n_parameters=10)\n"
+            "result = {'level 1': order.index(one), 'EPV 1': events_per_parameter(30, 18),\n"
+            "          'level 2': order.index(two), 'p/n 2': 600 / 1000, 'level 3': order.index(three),\n"
+            "          'case 2 says': said.split('. ')[0]}"),
         steps=(
             S("Case 1: 120 rows gives *limited*", r"100 \le 120 < 500 \Rightarrow \text{level } 2"),
-            S("Its ratio is below 0.5, so no change", r"p/n = 15/120 = 0.125"),
-            S("Its EPV is below 5, which reads *critical*, but `min` keeps *limited*",
-              r"\mathrm{EPV} = 30/18 = 1.666667 \Rightarrow \text{level stays } 2"),
-            S("Case 2: 40 rows gives *critical*; $p/n = 30/40 = 0.75 > 0.5$ reads *scarce*, and `min` takes it",
-              r"\text{level } 4 \to 3"),
+            S("Its EPV is below 5, which means *critical*; the less favorable level is kept",
+              r"\mathrm{EPV} = 30/18 = 1.666667 \Rightarrow \text{level } 4"),
+            S("Case 2: 1,000 rows gives *adequate*, but the ratio is above 0.5, which means *scarce*",
+              r"p/n = 600/1000 = 0.6 \Rightarrow \text{level } 1 \to 3"),
+            S("Case 3: 1,000 rows, $p/n = 0.01$ and EPV $= 300/10 = 30$; nothing lowers it",
+              r"\text{level } 1"),
         ),
         r_code=(
             "rate <- function(n, p, events = NA, params = NA) { l <- 4 - findInterval(n, c(50, 100, 500, 5000))\n"
-            "  if (p / n > 1) l <- min(l, 4) else if (p / n > 0.5) l <- min(l, 3)\n"
-            "  e <- events / params; if (!is.na(e)) { if (e < 5) l <- min(l, 4) else if (e < 10) l <- min(l, 3) }; l }\n"
-            "c(`level 1` = rate(120, 15, 30, 18), `p/n 1` = 15 / 120, `EPV 1` = 30 / 18, `level 2` = rate(40, 30))"),
-        values=(Value("level 1", "Case 1 level (0 abundant … 4 critical)", 2),
-                Value("p/n 1", "Case 1 $p/n$", 15 / 120),
+            "  if (p / n > 1) l <- max(l, 4) else if (p / n > 0.5) l <- max(l, 3)                  # the least favorable\n"
+            "  e <- events / params; if (!is.na(e)) { if (e < 5) l <- max(l, 4) else if (e < 10) l <- max(l, 3) }; l }\n"
+            "c(`level 1` = rate(120, 15, 30, 18), `EPV 1` = 30 / 18, `level 2` = rate(1000, 600), `p/n 2` = 600 / 1000,\n"
+            "  `level 3` = rate(1000, 10, 300, 10))"),
+        values=(Value("level 1", "Case 1 level (0 abundant … 4 critical)", 4),
                 Value("EPV 1", "Case 1 EPV", 30 / 18),
-                Value("level 2", "Case 2 level", 3)),
+                Value("level 2", "Case 2 level", 3),
+                Value("p/n 2", "Case 2 $p/n$", 0.6),
+                Value("level 3", "Case 3 level", 1)),
     ),
 )
 

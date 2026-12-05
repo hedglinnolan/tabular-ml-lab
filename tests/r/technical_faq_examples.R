@@ -31,9 +31,10 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
 # Data sufficiency rating
 .faq_print('data-sufficiency', local({
   rate <- function(n, p, events = NA, params = NA) { l <- 4 - findInterval(n, c(50, 100, 500, 5000))
-    if (p / n > 1) l <- min(l, 4) else if (p / n > 0.5) l <- min(l, 3)
-    e <- events / params; if (!is.na(e)) { if (e < 5) l <- min(l, 4) else if (e < 10) l <- min(l, 3) }; l }
-  c(`level 1` = rate(120, 15, 30, 18), `p/n 1` = 15 / 120, `EPV 1` = 30 / 18, `level 2` = rate(40, 30))
+    if (p / n > 1) l <- max(l, 4) else if (p / n > 0.5) l <- max(l, 3)                  # the least favorable
+    e <- events / params; if (!is.na(e)) { if (e < 5) l <- max(l, 4) else if (e < 10) l <- max(l, 3) }; l }
+  c(`level 1` = rate(120, 15, 30, 18), `EPV 1` = 30 / 18, `level 2` = rate(1000, 600), `p/n 2` = 600 / 1000,
+    `level 3` = rate(1000, 10, 300, 10))
 }))
 
 # The missingness screen and its Benjamini–Hochberg q-values

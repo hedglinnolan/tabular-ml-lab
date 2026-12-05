@@ -909,7 +909,10 @@ with cols[5]:
                      "limited": "Fair", "scarce": "Weak",
                      "critical": "Poor"}.get(sufficiency_val, sufficiency_val.title()[:4])
     st.metric("Sufficiency", _suff_display,
-              help=f"Data sufficiency: {sufficiency_val} (based on samples-per-feature ratio)")
+              help=(f"Data sufficiency: {sufficiency_val}. The least favorable of three "
+                    "checks: the number of rows, the predictor-to-row ratio, and (for a "
+                    "class outcome) events per candidate parameter. A rule of thumb, not a "
+                    "sample-size calculation."))
 
 # Alert ribbon — only if blockers exist
 if ledger.has_blockers():
