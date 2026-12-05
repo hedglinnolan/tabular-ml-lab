@@ -264,6 +264,31 @@ def _format_abstract_models_sentence(context: Dict[str, Any],
             "test set.")
 
 
+def _abstract_results_per_model(task_type: str, resolved_results: Dict[str, Any],
+                                resolved_bootstrap: Dict[str, Any]) -> List[str]:
+    """The abstract's Results when no primary model was named.
+
+    One clause per model the export reports, in the order reported, so no
+    model reads as the result. Regression gives the RMSE, classification the
+    AUC, each with its bootstrap interval when one exists.
+    """
+    metric, key = (('RMSE', 'RMSE') if task_type == 'regression' else ('AUC', 'ROC-AUC'))
+    clauses = []
+    for model_key, result in resolved_results.items():
+        metrics = (result or {}).get('metrics', {}) or {}
+        value = metrics.get(key, metrics.get(metric))
+        if value is None:
+            continue
+        text = f"{_model_display_name(model_key)} had an {metric} of {value:.4f}"
+        ci = (resolved_bootstrap or {}).get(model_key, {}).get(metric)
+        if ci and hasattr(ci, 'ci_lower') and hasattr(ci, 'ci_upper'):
+            text += f" (95% CI: [{ci.ci_lower:.4f}, {ci.ci_upper:.4f}])"
+        clauses.append(text)
+    if not clauses:
+        return []
+    return [f"No primary model was named. On the test set, {_human_join(clauses)}."]
+
+
 _CALIBRATION_METRIC_LABELS = (
     ('brier_score', 'Brier score', 4),
     ('ece', 'expected calibration error', 4),
@@ -388,10 +413,13 @@ def _build_structured_abstract_sections(
     target_stats = context.get('target_stats') or {}
     top_features = context.get('top_features') or []
 
+    # The primary model as named, or the only model reported. With several
+    # reported and none named there is no "the" result: the first key of the
+    # results dict used to be reported as if it were the primary model's.
     best_model_key = (
         manuscript_facts.get('manuscript_primary_model')
         or manuscript_facts.get('best_model_by_metric')
-        or next(iter(resolved_results.keys()), None)
+        or (next(iter(resolved_results.keys())) if len(resolved_results) == 1 else None)
     )
     best_result = resolved_results.get(best_model_key, {}) if best_model_key else {}
     metrics_dict = best_result.get('metrics', {})
@@ -452,6 +480,10 @@ def _build_structured_abstract_sections(
             auc = metrics_dict.get('ROC-AUC', metrics_dict.get('AUC'))
             if auc is not None:
                 results_bits.append(f"Discrimination was supported by an AUC of {auc:.4f}.")
+    elif resolved_results:
+        # No primary model: one clause per model reported, none singled out.
+        results_bits.extend(_abstract_results_per_model(
+            task_type, resolved_results, resolved_bootstrap))
 
     if top_features:
         results_bits.append(
