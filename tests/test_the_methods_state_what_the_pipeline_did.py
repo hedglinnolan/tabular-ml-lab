@@ -105,6 +105,9 @@ def test_missing_data_states_both_strategies_and_the_indicators():
 def test_explainability_names_the_method_metric_and_rows():
     said = _draft().explainability
     assert "decrease in accuracy" in said, said
+    # Models by their display names, never the session keys.
+    assert "for GLM (OLS/Logistic) and Logistic Regression" in said, said
+    assert "glm, logreg" not in said, said
     assert "90 validation observations" in said, said
     assert "test" in said and "marked for the paper" in said, said
 

@@ -781,7 +781,9 @@ def interpretability_methods_text(logged_steps: Dict[str, List[Dict[str, Any]]],
                 "individual features on the predicted outcome, over a grid spanning each "
                 "feature's 5th to 95th percentile."),
             "calibration": (
-                "Model calibration was assessed using reliability diagrams, "
+                "Model calibration was assessed with the calibration slope and "
+                "calibration-in-the-large (a logistic recalibration of the outcome on "
+                "the logit of the predicted risk), reliability diagrams, "
                 "Brier score, and expected calibration error (ECE)."
                 if str(task_type).lower().startswith("classif") else
                 "Model calibration was assessed by regressing the observed "
@@ -829,7 +831,9 @@ def interpretability_methods_text(logged_steps: Dict[str, List[Dict[str, Any]]],
             _method_models = explainability_models_by_method.get(
                 method, explainability_models)
             if method in ['permutation_importance', 'shap'] and _method_models:
-                model_list = ', '.join(_method_models)
+                # Display names, not session keys ("glm, logreg"): this text is
+                # the Methods of both drafts.
+                model_list = _oxford_join([_publication_model_label(m) for m in _method_models])
                 desc = desc.rstrip('.') + f" for {model_list}"
                 # SHAP names the rows it actually explained; the others run on
                 # every row of the set they name.
@@ -841,7 +845,8 @@ def interpretability_methods_text(logged_steps: Dict[str, List[Dict[str, Any]]],
                 _also = explain_test_models.get(method) or []
                 if explain_rows and _also:
                     _rows_t = shap_eval_rows_test if method == 'shap' else []
-                    desc += (f" For {', '.join(_also)}, marked for the paper, it was also "
+                    desc += (f" For {_oxford_join([_publication_model_label(m) for m in _also])}, "
+                             f"marked for the paper, it was also "
                              f"computed after the test set was opened for "
                              f"{'that model' if len(_also) == 1 else 'those models'},"
                              + _rows_used(_rows_t, explain_n_test, "test", True) + ".")
