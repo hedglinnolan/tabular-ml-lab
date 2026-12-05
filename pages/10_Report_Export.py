@@ -401,11 +401,18 @@ def generate_metadata() -> Dict[str, Any]:
 
 
 def extract_model_coefficients(model, model_key: str, feature_names: list,
-                               pipeline=None) -> Optional[pd.DataFrame]:
+                               pipeline=None,
+                               class_names: Optional[List[Any]] = None) -> Optional[pd.DataFrame]:
     """Extract coefficients from linear models.
 
     With the model's fitted `pipeline`, a one-hot column of a feature whose
     reference level was dropped is labeled with it: "smoking_former (vs current)".
+
+    With three or more outcome classes the model holds one row of coefficients
+    per class. The table used to print the first row, unlabelled, as if it were
+    the model's only one; it now prints every class's column, headed by the
+    class (`class_names`, else the model's own `classes_`), ordered by the
+    largest magnitude across classes.
     """
     try:
         # Try to get coefficients from the model
@@ -420,9 +427,12 @@ def extract_model_coefficients(model, model_key: str, feature_names: list,
             intercept = model.intercept_ if hasattr(model, 'intercept_') else None
         
         if coef is not None:
-            # Handle multi-class case
-            if len(coef.shape) > 1:
-                coef = coef[0]  # Take first class for binary classification
+            coef = np.asarray(coef)
+            if coef.ndim > 1 and coef.shape[0] > 1:
+                return _per_class_coefficients(model, coef, intercept, feature_names,
+                                               pipeline, class_names)
+            if coef.ndim > 1:
+                coef = coef[0]      # binary: one row, the event's log-odds
 
             # A name/coefficient count mismatch means the names are from the
             # wrong space (raw vs post-transform); positional truncation would
@@ -451,6 +461,44 @@ def extract_model_coefficients(model, model_key: str, feature_names: list,
         logger.debug(f"Could not extract coefficients for {model_key}: {e}")
     
     return None
+
+
+def _per_class_coefficients(model, coef, intercept, feature_names, pipeline,
+                            class_names) -> Optional[pd.DataFrame]:
+    """One coefficient column per outcome class, headed by the class."""
+    if feature_names is None or len(feature_names) != coef.shape[1]:
+        return None
+    names = list(class_names) if class_names is not None else list(
+        getattr(getattr(model, 'model', model), 'classes_', []) or [])
+    if len(names) != coef.shape[0]:
+        names = [f"class {i}" for i in range(coef.shape[0])]
+    labels = list(feature_names)
+    if pipeline is not None:
+        from ml.pipeline import label_reference_levels
+        labels = label_reference_levels(labels, pipeline)
+    cols = [f"Coefficient ({c})" for c in names]
+    df = pd.DataFrame(coef.T, columns=cols)
+    df.insert(0, 'Feature', labels)
+    df = df.loc[df[cols].abs().max(axis=1).sort_values(ascending=False).index]
+    if intercept is not None and np.ndim(intercept) == 1 and len(intercept) == len(cols):
+        top = pd.DataFrame([['(Intercept)'] + [float(v) for v in intercept]],
+                           columns=['Feature'] + cols)
+        df = pd.concat([top, df], ignore_index=True)
+    return df.reset_index(drop=True)
+
+
+def _outcome_class_names(model) -> Optional[List[Any]]:
+    """The model's classes as the outcome names them, decoded when encoded."""
+    classes = getattr(getattr(model, 'model', model), 'classes_', None)
+    if classes is None:
+        return None
+    encoder = st.session_state.get('target_label_encoder')
+    if encoder is not None:
+        try:
+            return list(encoder.inverse_transform(np.asarray(classes)))
+        except Exception:
+            pass
+    return list(classes)
 
 
 def _export_basis():
@@ -2050,7 +2098,7 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                           or (st.session_state.get('preprocessing_pipelines_by_model') or {}).get(model_key))
             coef_df = extract_model_coefficients(
                 model_wrapper, model_key, _post_transform_names or feature_names,
-                pipeline=_coef_pipe,
+                pipeline=_coef_pipe, class_names=_outcome_class_names(model_wrapper),
             )
             if coef_df is None:
                 report_lines.append("_Coefficient table omitted: post-transform feature names "
@@ -2058,13 +2106,18 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                                     "are worse than none._")
                 report_lines.append("")
             if coef_df is not None:
-                report_lines.append("**Model Coefficients (Top 10 by magnitude), a description of the fitted model:**")
+                _by_class = any(str(c).startswith("Coefficient (") for c in coef_df.columns)
+                report_lines.append(
+                    "**Model Coefficients (Top 10 by magnitude), a description of the fitted model"
+                    + (", one column per outcome class (each against the model's reference "
+                       "for that class):**" if _by_class else ":**"))
                 report_lines.append("")
                 try:
                     report_lines.append(coef_df.head(10).to_markdown(index=False, floatfmt='.4f'))
                 except:
                     for _, row in coef_df.head(10).iterrows():
-                        report_lines.append(f"- {row['Feature']}: {row['Coefficient']:.4f}")
+                        report_lines.append(f"- {row['Feature']}: " + ", ".join(
+                            f"{c}={row[c]:.4f}" for c in coef_df.columns if c != 'Feature'))
                 report_lines.append("")
 
                 # Interpretation note. The scale is read from THIS model's
