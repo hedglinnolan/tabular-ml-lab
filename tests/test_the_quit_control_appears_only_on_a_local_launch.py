@@ -116,6 +116,8 @@ def test_it_is_rendered_in_one_place():
 
 #: Files that start the app for one person on their own computer.
 LOCAL_STARTERS = (
+    "launcher/windows_setup.ps1",
+    "launcher/posix_launch.sh",
     "run.sh",
     "run.ps1",
 )

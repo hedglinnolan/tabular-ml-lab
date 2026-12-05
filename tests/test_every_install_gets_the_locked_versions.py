@@ -137,6 +137,28 @@ def _read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
+def test_the_windows_starter_syncs_the_windows_lock_and_hashes_it():
+    ps1 = _read("launcher/windows_setup.ps1")
+    assert "locks\\requirements-windows-x86_64.txt" in ps1
+    assert re.search(r"pip sync .*\$Lock", ps1)
+    # The lock is part of the setup hash, so an existing install re-syncs once.
+    assert re.search(r"\$hashInputs \+= \$Lock", ps1)
+    # The extras are constrained by the lock.
+    assert re.search(r'"--constraint", \$Lock', ps1)
+    # No lock for this machine: requirements.txt, with a note.
+    assert "-r $Reqs" in ps1 and "No list of tested versions" in ps1
+
+
+def test_the_posix_starter_syncs_the_right_lock_and_hashes_it():
+    sh = _read("launcher/posix_launch.sh")
+    for name in ("macos-arm64", "macos-x86_64", "linux-x86_64"):
+        assert f"locks/requirements-{name}.txt" in sh, name
+    assert re.search(r'pip sync .*"\$LOCK"', sh)
+    assert re.search(r'files\+=\("\$LOCK"\)', sh)
+    assert '--constraint "$LOCK"' in sh
+    assert '-r "$ROOT/requirements.txt"' in sh and "No list of tested versions" in sh
+
+
 @pytest.mark.parametrize("rel,names", [
     ("setup.sh", ("macos-arm64", "macos-x86_64", "linux-x86_64")),
     ("setup.ps1", ("windows-x86_64",)),
