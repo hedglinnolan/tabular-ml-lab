@@ -43,12 +43,14 @@ def launched_locally() -> bool:
     return os.environ.get(LOCAL_LAUNCH_ENV) == "1"
 
 
-def stop_server_soon(delay_s: float = 1.5, hard_exit_after_s: float = 8.0) -> bool:
+def stop_server_soon(delay_s: float = 1.5, hard_exit_after_s: float = 3.0) -> bool:
     """Stop this Streamlit server shortly, so the stopped message reaches the tab first.
 
-    Asks Streamlit's runtime to shut down the way Ctrl+C does, and ends the
-    process outright if anything (a long computation in another session, a
-    non-daemon thread) keeps it alive past `hard_exit_after_s`.
+    Asks Streamlit's runtime to shut down the way Ctrl+C does, then ends the
+    process outright `hard_exit_after_s` later. The second step is not a
+    formality: under Streamlit 1.63 the runtime stops but the web server keeps
+    the process and the port (its health check answers "Runtime has stopped"),
+    and a long computation in another session could hold it too.
 
     Returns False, and does nothing, when no Streamlit server is running in
     this process, as under AppTest or a plain import, so a test can never end

@@ -78,9 +78,10 @@ function Show-Message($text) {
 
 try {
     # -- 0. Already running? ---------------------------------------------
-    # A second click on the icon used to start a second copy of the app on the
-    # same port (Windows lets both bind it), each with its own memory and its
-    # own empty session. Now it opens the copy that is already running.
+    # A second click on the icon used to start a second Streamlit, which on
+    # 1.63 stops with "Port 8501 is not available": the setup error message
+    # in a minimized window, and no browser tab. (1.60 instead bound the same
+    # port a second time.) Now it opens the copy that is already running.
     $state = Get-AppState $Port
     for ($i = 0; $state -eq "starting" -and $i -lt 60; $i++) {
         Start-Sleep -Seconds 1
