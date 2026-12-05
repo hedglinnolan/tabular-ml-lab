@@ -34,7 +34,8 @@ HARD_LIMITS = Entry(
     meaning=(
         "A fasting glucose of 5 mg/dL is not a rare patient; it is almost certainly 5 mmol/L "
         "typed into a mg/dL column, or a typo. Flagging is advisory: nothing changes until "
-        "Preprocess is asked to set those values to missing or drop their rows."),
+        "Preprocess is asked to set those values to missing or to drop those rows from the "
+        "training data (held-out test rows are kept)."),
     verification=(
         "`tests/test_every_hard_limit_names_its_source.py` holds each limit to its cited source; "
         "`tests/test_impossible_values_are_flagged_at_upload.py` and "
@@ -168,7 +169,7 @@ MISSINGNESS_SCREEN = Entry(
         F(r"\text{class outcome: } \max_k \big\lvert \Pr(y = k \mid \text{missing}) - \Pr(y = k \mid \text{present}) \big\rvert",
           "tested by Fisher's exact test on a 2×2 table, chi-square on larger ones"),
         F(r"\text{numeric outcome: } \bar y_{\text{missing}} - \bar y_{\text{present}} \ \text{ and } \ \frac{\bar y_{\text{missing}} - \bar y_{\text{present}}}{\mathrm{SD}(y)}",
-          "tested by Welch's t-test when the whole outcome passes Shapiro–Wilk ($p \\ge 0.05$), else by the Wilcoxon rank-sum test"),
+          "tested by Welch's t-test when the whole outcome passes the app's normality rule ($p \\ge 0.05$; Shapiro–Wilk up to 5,000 values, D'Agostino–Pearson above), else by the Wilcoxon rank-sum test"),
         F(r"q_{(i)} = \min_{j \ge i}\ \min\!\left(1,\ \frac{m\,p_{(j)}}{j}\right)", "Benjamini–Hochberg over the $m$ columns tested"),
     ),
     implementation=(
@@ -178,11 +179,13 @@ MISSINGNESS_SCREEN = Entry(
         "`two_sample_location_test`. The Benjamini–Hochberg step is written out in NumPy "
         "(step-up with a cumulative minimum from the largest $p$ down)."),
     meaning=(
-        "A column whose missingness goes with the outcome is not missing at random: being "
-        "missing is itself informative (a test ordered only when a clinician was worried). "
+        "A column whose missingness goes with the outcome is not missing completely at random "
+        "(MCAR); it may still be missing at random (MAR) given the outcome. Being missing is "
+        "itself informative (a test ordered only when a clinician was worried). "
         "Filling it with the median hides that; a missing-indicator column keeps it. The q-value "
-        "is the false discovery rate at which the column would be called associated; with 15 "
-        "columns tested at $p < 0.05$, one false hit is expected about half the time without it."),
+        "is the false discovery rate at which the column would be called associated. Without "
+        "it, 15 columns tested at $p < 0.05$ give at least one false hit about half the time "
+        "($1 - 0.95^{15} = 0.54$), and 0.75 false hits on average."),
     verification=(
         "`tests/r/missingness_screen_reference.R` reruns the tests with `fisher.test`, "
         "`chisq.test` and `t.test`, and the q-values with `p.adjust(p, 'BH')`, including tied "
@@ -273,13 +276,23 @@ MUTUAL_INFORMATION = Entry(
         "`sklearn.feature_selection.mutual_info_classif(X, y, random_state=42)` (defaults "
         "`n_neighbors=3`, continuous features) in `ml/eda_actions.py` "
         "`_mutual_information_ranking`, one predictor at a time on its complete cases, at most "
-        "1,000 rows (sampled with seed 42); `mutual_info_regression` for the interaction screen "
-        "in `pages/02_EDA.py`. scikit-learn scales each feature by its SD and adds noise of "
-        "about $10^{-10}$ to break ties."),
+        "1,000 rows (sampled with seed 42); `mutual_info_regression` for a numeric outcome. "
+        "scikit-learn scales each feature by its SD and adds noise of about $10^{-10}$ to break "
+        "ties.\n\n"
+        "The *Suggested interactions* screen in `pages/02_EDA.py` is separate: on at most "
+        "1,000 rows (seed 42) of up to 30 numeric predictors, with missing values filled by "
+        "each column's median rather than dropped, it calls the same function for the "
+        "outcome type (`random_state=42`), scores the product of each pair among the ten "
+        "highest-ranked predictors, and reports the gain over the better of the two alone.\n\n"
+        "When a class among a predictor's complete cases has fewer than 8 rows "
+        "(`ml/eda_actions.py` `MI_MIN_CLASS_ROWS`), the estimate is kept but marked "
+        "'(unreliable)', with a warning naming the class; the interaction gains are marked the "
+        "same way."),
     meaning=(
         "Unlike a correlation, mutual information catches U-shaped and threshold relationships. "
-        "It has no fixed upper bound for a continuous predictor and no p-value here, so read it "
-        "as a ranking: which predictors carry the most information about the outcome. With few "
+        "With a class outcome it cannot exceed the outcome's entropy ($\\ln 2 = 0.693$ nats for "
+        "two equal classes); with a numeric outcome it has no upper bound. There is no p-value "
+        "here, so read it as a ranking: which predictors carry the most information about the outcome. With few "
         "rows it is noisy."),
     verification=(
         "A library call, checked against scikit-learn's documentation and Ross (2014); "
@@ -509,12 +522,14 @@ RESIDUAL_NORMALITY = Entry(
     kind="custom",
     formula=(
         F(r"W = \frac{\left(\sum_i a_i\, e_{(i)}\right)^2}{\sum_i (e_i - \bar e)^2}",
-          "$e$ = residuals of OLS of $y$ on the numeric predictors (median-filled), first 5,000 rows; $a_i$ from Royston's approximation; $p$ from his normalizing transformation (see *Shapiro–Wilk*)"),
+          "$e$ = residuals of OLS of $y$ on the numeric predictors (median-filled), every row; $a_i$ from Royston's approximation; $p$ from his normalizing transformation (see *Shapiro–Wilk*). Above 5,000 residuals the test is D'Agostino–Pearson's instead"),
     ),
     implementation=(
         "The application's own code around a library test: `ml/eda_actions.py` "
-        "`normality_residuals` fits `LinearRegression`, then calls `scipy.stats.shapiro` on the "
-        "residuals (`scipy.stats.probplot` draws the Q–Q plot). Same refusal gate as the "
+        "`normality_residuals` fits `LinearRegression`, then tests the residuals with "
+        "`ml/stats_tests.py` `normality_check`: `scipy.stats.shapiro` up to 5,000 values, "
+        "`scipy.stats.normaltest` (D'Agostino–Pearson) above, always on every value "
+        "(`scipy.stats.probplot` draws the Q–Q plot). Same refusal gate as the "
         "influence screen."),
     meaning=(
         "Normal residuals matter for the confidence intervals and p-values of a linear model's "
@@ -530,10 +545,11 @@ RESIDUAL_NORMALITY = Entry(
     r_scripts=("tests/r/residual_normality_reference.R",),
     pytests=("tests/test_eda_diagnostics_match_r.py",),
     conventions=(
-        Convention("First 5,000 rows here, a random 5,000 on Hypothesis Testing",
-                   "Shapiro–Wilk is defined up to $n = 5{,}000$. This screen takes the first 5,000 "
-                   "residuals; the Hypothesis Testing page draws 5,000 at random (seed 42). Above "
-                   "5,000 rows the two can differ."),
+        Convention("One rule above 5,000 values",
+                   "Royston's approximation to the Shapiro–Wilk $p$ holds up to 5,000 values, and "
+                   "R's `shapiro.test` refuses more. Above that the app uses D'Agostino–Pearson on "
+                   "every value, here, on Hypothesis Testing and in Table 1 alike, rather than "
+                   "Shapiro–Wilk on a subsample."),
     ),
     references=("Royston P. Remark AS R94: a remark on algorithm AS 181. Applied Statistics 1995;44:547-551.",),
     example=Example(
@@ -581,7 +597,8 @@ CLUSTERING_STABILITY = Entry(
     ),
     implementation=(
         "The application's own code: `ml/clustering.py` `seed_stability` (refits "
-        "`sklearn.cluster.KMeans` with `n_init=10` and seeds 42…51, scores pairs with "
+        "`sklearn.cluster.KMeans` with `n_init=10` and seeds 42…51 (`MiniBatchKMeans` with 3 "
+        "starts above 20,000 rows), scores pairs with "
         "`sklearn.metrics.adjusted_rand_score`) and `sweep_k` (silhouette by "
         "`sklearn.metrics.silhouette_score` on at most 4,000 rows; the shuffled-data baseline)."),
     meaning=(
@@ -657,8 +674,11 @@ CLUSTERING_OUTCOME = Entry(
     meaning=(
         "Testing clusters against the variables they were built from is circular and always "
         "'significant'. The outcome was held out, so this is the one non-circular check: do the "
-        "clusters mean something for what you care about? $V$ of 0.3 or $\\eta^2$ of 0.14 is a moderate "
-        "association; the thresholds are where the app starts calling it meaningful."),
+        "clusters mean something for what you care about? By Cohen's benchmarks a $V$ of 0.3 is "
+        "medium for a 2×2 table (with more categories a smaller $V$ is medium), and an "
+        "$\\eta^2$ of 0.06 is medium and 0.14 large. The app's reading thresholds, 0.15 for $V$ "
+        "and 0.06 for $\\eta^2$, are its own rules for where it starts calling the association "
+        "meaningful."),
     verification=(
         "`tests/r/clustering_reference.R` (`chisq.test`, `kruskal.test`, $\\eta^2$ from `aov` sums of "
         "squares) and `tests/r/cramers_v_reference.R`; `tests/test_clustering_statistics_match_r.py` "
@@ -708,5 +728,86 @@ CLUSTERING_OUTCOME = Entry(
     ),
 )
 
-ENTRIES = (HARD_LIMITS, PLAUSIBILITY_BAND, MISSINGNESS_SCREEN, MUTUAL_INFORMATION, LEVERAGE_COOK, VIF,
+DATA_SUFFICIENCY = Entry(
+    anchor="data-sufficiency",
+    title="Data sufficiency rating",
+    group="eda",
+    summary="A five-level rating (abundant, adequate, limited, scarce, critical) from the number of rows with an outcome, with sentences on the predictor-to-row ratio and, for a class outcome, events per candidate parameter.",
+    surfaces=("Explore (EDA): insights", "Preprocess", "Report Export"),
+    kind="rule",
+    formula=(
+        F(r"\text{level from } n: \begin{cases}\text{critical} & n < 50\\ \text{scarce} & 50 \le n < 100\\ \text{limited} & 100 \le n < 500\\ \text{adequate} & 500 \le n < 5000\\ \text{abundant} & n \ge 5000\end{cases}",
+          "$n$: rows with an outcome value in the analysis population"),
+        F(r"p/n > 1 \Rightarrow \text{critical},\quad p/n > 0.5 \Rightarrow \text{scarce};\qquad \mathrm{EPV} = \frac{\text{minority-class rows}}{\text{candidate parameters}}:\ < 5 \Rightarrow \text{critical},\ < 10 \Rightarrow \text{scarce}",
+          "the two further checks; how they are combined with the level from $n$ is described below"),
+    ),
+    implementation=(
+        "`ml/dataset_profile.py` `assess_data_sufficiency(n, p, task_type, minority_class_size, "
+        "n_parameters)`. $p$ counts predictor columns; the parameter count counts a 5-level factor "
+        "as 4, and with no event or parameter count no EPV is given (`ml/sample_size.py` "
+        "`events_per_parameter`).\n\n"
+        "The rating is the least favorable of the three: a ratio or EPV check can lower the level "
+        "from $n$ but never raise it. When one of them sets the rating, the narrative says which "
+        "and names the level the row count alone would give, rather than calling the sample "
+        "adequate for most models. A further sentence warns about neural networks when "
+        "$n < 20p$. Readers of the rating: the EDA card and insights, Preprocess, TRIPOD+AI item "
+        "10, and the sample-size sentence in the exports, which is listed under Strengths only "
+        "for *abundant* or *adequate*."),
+    meaning=(
+        "This is a rule of thumb, not a sample-size calculation; Riley et al. (2020) give the "
+        "calculation. A low rating names the check that set it, so read that sentence first: 18 "
+        "candidate parameters for 30 events is too few events however many rows there are."),
+    verification=(
+        "R 4.6.0 applies the same thresholds, keeping the least favorable level, in the worked "
+        "example; `tests/test_the_sufficiency_rating_keeps_the_least_favorable_level.py` holds the "
+        "rule and its readers. "
+        "`tests/test_paper_alignment.py` checks that Train & Compare calls it."),
+    rows=(TableRow("assess_data_sufficiency (ml/dataset_profile.py); events_per_parameter (ml/sample_size.py)", "custom (application code)",
+                   "R 4.6.0 findInterval() and the same combination rule (worked example agrees with R 4.6.0)"),),
+    pytests=("tests/test_the_sufficiency_rating_keeps_the_least_favorable_level.py", "tests/test_paper_alignment.py"),
+    conventions=(
+        Convention("The bands are the app's",
+                   "The row and ratio bands and the EPV cut points of 5 and 10 are the app's "
+                   "reading rules. Events per variable is a superseded heuristic (Riley et al. "
+                   "2020), and the app says so beside it."),
+    ),
+    references=("Riley RD, et al. Calculating the sample size required for developing a clinical prediction model. BMJ 2020;368:m441.",),
+    example=Example(
+        data=(T(("Case", "Rows $n$", "Predictors $p$", "Minority-class rows", "Candidate parameters"),
+                (1, 120, 15, 30, 18), (2, "1,000", 600, "—", "—"), (3, "1,000", 10, 300, 10),
+                caption="Cases 1 and 3 have a class outcome; case 2 a numeric one", align="lrrrr"),),
+        code=(
+            "from ml.dataset_profile import DataSufficiencyLevel, assess_data_sufficiency\n"
+            "from ml.sample_size import events_per_parameter\n"
+            "order = list(DataSufficiencyLevel)        # abundant 0, adequate 1, limited 2, scarce 3, critical 4\n"
+            "one, _ = assess_data_sufficiency(120, 15, 'classification', minority_class_size=30, n_parameters=18)\n"
+            "two, said = assess_data_sufficiency(1000, 600, 'regression')\n"
+            "three, _ = assess_data_sufficiency(1000, 10, 'classification', minority_class_size=300, n_parameters=10)\n"
+            "result = {'level 1': order.index(one), 'EPV 1': events_per_parameter(30, 18),\n"
+            "          'level 2': order.index(two), 'p/n 2': 600 / 1000, 'level 3': order.index(three),\n"
+            "          'case 2 says': said.split('. ')[0]}"),
+        steps=(
+            S("Case 1: 120 rows gives *limited*", r"100 \le 120 < 500 \Rightarrow \text{level } 2"),
+            S("Its EPV is below 5, which means *critical*; the less favorable level is kept",
+              r"\mathrm{EPV} = 30/18 = 1.666667 \Rightarrow \text{level } 4"),
+            S("Case 2: 1,000 rows gives *adequate*, but the ratio is above 0.5, which means *scarce*",
+              r"p/n = 600/1000 = 0.6 \Rightarrow \text{level } 1 \to 3"),
+            S("Case 3: 1,000 rows, $p/n = 0.01$ and EPV $= 300/10 = 30$; nothing lowers it",
+              r"\text{level } 1"),
+        ),
+        r_code=(
+            "rate <- function(n, p, events = NA, params = NA) { l <- 4 - findInterval(n, c(50, 100, 500, 5000))\n"
+            "  if (p / n > 1) l <- max(l, 4) else if (p / n > 0.5) l <- max(l, 3)                  # the least favorable\n"
+            "  e <- events / params; if (!is.na(e)) { if (e < 5) l <- max(l, 4) else if (e < 10) l <- max(l, 3) }; l }\n"
+            "c(`level 1` = rate(120, 15, 30, 18), `EPV 1` = 30 / 18, `level 2` = rate(1000, 600), `p/n 2` = 600 / 1000,\n"
+            "  `level 3` = rate(1000, 10, 300, 10))"),
+        values=(Value("level 1", "Case 1 level (0 abundant … 4 critical)", 4),
+                Value("EPV 1", "Case 1 EPV", 30 / 18),
+                Value("level 2", "Case 2 level", 3),
+                Value("p/n 2", "Case 2 $p/n$", 0.6),
+                Value("level 3", "Case 3 level", 1)),
+    ),
+)
+
+ENTRIES = (HARD_LIMITS, PLAUSIBILITY_BAND, DATA_SUFFICIENCY, MISSINGNESS_SCREEN, MUTUAL_INFORMATION, LEVERAGE_COOK, VIF,
            RESIDUAL_NORMALITY, CLUSTERING_STABILITY, CLUSTERING_OUTCOME)

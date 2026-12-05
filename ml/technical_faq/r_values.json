@@ -15,6 +15,13 @@
    "p01": 70.0,
    "p99": 90.0
   },
+  "data-sufficiency": {
+   "EPV 1": 1.6666666666666667,
+   "level 1": 4.0,
+   "level 2": 3.0,
+   "level 3": 1.0,
+   "p/n 2": 0.6
+  },
   "missingness-screen": {
    "gap A": 0.75,
    "gap B": 0.0,
@@ -67,12 +74,32 @@
    "q x2": 0.33745865113108686,
    "|r| x1": 0.855235974119758
   },
+  "lasso-path": {
+   "alpha": 0.11513831431507439,
+   "b1": 1.6348616856849256,
+   "b2": 0.5098616856849257,
+   "b3": -0.0,
+   "kept": 2.0
+  },
+  "rfe-cv": {
+   "b3": -0.06666666666666693,
+   "kept": 2.0,
+   "mse 1": 2.113044678464321,
+   "mse 2": 1.5613833378852093,
+   "mse 3": 1.9720073474089468,
+   "rank x3": 2.0
+  },
   "stability-selection": {
    "bound": 0.9,
    "bound, q = 3 and cutoff 0.8": 0.7499999999999999,
    "kept": 2.0,
    "q": 3.0,
    "selected on this half": 2.0
+  },
+  "consensus-features": {
+   "kept": 3.0,
+   "kept, LASSO alone": 0.0,
+   "threshold": 2.0
   },
   "regression-metrics": {
    "MAE": 0.625,
@@ -118,6 +145,10 @@
    "spread_warns": 1.0
   },
   "validity-fit-checks": {
+   "A complete": 1.0,
+   "A separated": 1.0,
+   "B complete": 0.0,
+   "B separated": 1.0,
    "cook_cut": 0.8284271247461898,
    "cook_max": 6.514285714285725,
    "epp": 7.5,
@@ -127,10 +158,11 @@
    "rows_above_cut": 1.0
   },
   "calibration-curve-brier-ece": {
-   "Brier": 0.17572000000000002,
-   "ECE": 0.254,
-   "MCE": 0.44999999999999996,
-   "bins_used": 6.0
+   "Brier": 0.17927,
+   "ECE": 0.32699999999999996,
+   "ECE_cut": 0.255,
+   "MCE": 0.7,
+   "bins_used": 7.0
   },
   "calibration-slope-and-citl": {
    "citl": 0.49041462650586315,
@@ -193,7 +225,8 @@
    "x1_repeat_1": 2.2857142857142856,
    "x1_repeat_2": 0.8,
    "x1_repeat_3": 0.9142857142857143,
-   "x1_std": 0.675049338920737,
+   "x1_sd": 0.8267632157794553,
+   "x1_std_sklearn": 0.675049338920737,
    "x2_importance": 0.0
   },
   "partial-dependence": {
@@ -211,6 +244,18 @@
    "tree phi x1, row 1": -4.0,
    "tree phi x1, row 5": 2.666666666666666,
    "tree phi x2, row 5": 0.0
+  },
+  "subgroup-analysis": {
+   "F": 1.2909944487358056,
+   "M": 1.61245154965971,
+   "groups shown": 2.0,
+   "overall": 1.3228756555322954
+  },
+  "glm-coefficients": {
+   "former": -5.9999999999999805,
+   "intercept": 133.99999999999994,
+   "never": -12.999999999999979,
+   "rank with every level kept": 3.0
   },
   "seed-sensitivity": {
    "cv_percent": 73.57328385899815,

@@ -28,6 +28,15 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
   c(p01 = x[which(F >= 0.01)[1]], p99 = x[which(F >= 0.99)[1]], flag_sensitive = as.numeric(1/25 > 0.03), flag_standard = as.numeric(1/25 > 0.05), flag_lenient = as.numeric(1/25 > 0.10))
 }))
 
+# Data sufficiency rating
+.faq_print('data-sufficiency', local({
+  rate <- function(n, p, events = NA, params = NA) { l <- 4 - findInterval(n, c(50, 100, 500, 5000))
+    if (p / n > 1) l <- max(l, 4) else if (p / n > 0.5) l <- max(l, 3)                  # the least favorable
+    e <- events / params; if (!is.na(e)) { if (e < 5) l <- max(l, 4) else if (e < 10) l <- max(l, 3) }; l }
+  c(`level 1` = rate(120, 15, 30, 18), `EPV 1` = 30 / 18, `level 2` = rate(1000, 600), `p/n 2` = 600 / 1000,
+    `level 3` = rate(1000, 10, 300, 10))
+}))
+
 # The missingness screen and its Benjamini–Hochberg q-values
 .faq_print('missingness-screen', local({
   y <- rep(1:0, each = 6); miss <- list(A = 1:4, B = 5:8, C = c(1:3, 7))
@@ -80,6 +89,37 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
   c(`|r| x1` = abs(cor(x1, y)), `p x1` = p[1], `p x2` = p[2], `q x1` = q[1], `q x2` = q[2], kept = sum(q < 0.05))
 }))
 
+# LASSO path: the penalty chosen by cross-validation, and the predictors it keeps
+.faq_print('lasso-path', local({
+  X <- cbind(x1 = rep(c(1, -1), each = 4), x2 = rep(rep(c(1, -1), each = 2), 2), x3 = rep(c(1, -1), 4))
+  y <- c(12.9, 12.4, 11.7, 10.8, 9.1, 8.9, 6.8, 9.0); folds <- c(1, 1, 2, 2, 3, 3, 4, 5)
+  lasso <- function(X, y, a) { Xc <- scale(X, scale = FALSE); yc <- y - mean(y); b <- rep(0, ncol(X))
+    repeat { old <- b; for (j in seq_along(b)) { z <- sum(Xc[, j] * (yc - Xc[, -j, drop = FALSE] %*% b[-j])) / nrow(X)
+      b[j] <- sign(z) * max(abs(z) - a, 0) / mean(Xc[, j]^2) }; if (max(abs(b - old)) < 1e-14) break }
+    list(b = b, b0 = mean(y) - sum(colMeans(X) * b)) }
+  grid <- max(abs(crossprod(X, y - mean(y)))) / 8 * 10^(-3 * (0:99) / 99)
+  cv <- sapply(grid, function(a) mean(sapply(1:5, function(k) { f <- lasso(X[folds != k, ], y[folds != k], a)
+    mean((y[folds == k] - X[folds == k, , drop = FALSE] %*% f$b - f$b0)^2) })))
+  a <- grid[which.min(cv)]; b <- lasso(X, y, a)$b
+  c(alpha = a, b1 = b[1], b2 = b[2], b3 = b[3], kept = sum(abs(b) > 1e-10))
+}))
+
+# RFE-CV: recursive elimination with a cross-validated number of predictors
+.faq_print('rfe-cv', local({
+  X <- cbind(x1 = rep(c(1, -1), each = 4), x2 = rep(rep(c(1, -1), each = 2), 2), x3 = rep(c(1, -1), 4))
+  y <- c(12.9, 12.4, 11.7, 10.8, 9.1, 8.9, 6.8, 9.0); folds <- c(1, 1, 2, 2, 3, 3, 4, 5)
+  ridge <- function(X, y) { Xc <- scale(X, scale = FALSE)
+    b <- drop(solve(crossprod(Xc) + diag(ncol(X)), crossprod(Xc, y - mean(y)))); list(b = b, b0 = mean(y) - sum(colMeans(X) * b)) }
+  mse <- matrix(NA, 5, 3)
+  for (k in 1:5) { S <- 1:3; tr <- folds != k
+    repeat { f <- ridge(X[tr, S, drop = FALSE], y[tr]); mse[k, length(S)] <- mean((y[!tr] - X[!tr, S, drop = FALSE] %*% f$b - f$b0)^2)
+      if (length(S) == 1) break; S <- S[-which.min(f$b^2)] } }
+  cv <- colMeans(mse); m <- min(which(cv == min(cv)))
+  S <- 1:3; out <- c(); while (length(S) > m) { d <- S[which.min(ridge(X[, S, drop = FALSE], y)$b^2)]; out <- c(out, d); S <- setdiff(S, d) }
+  rank <- rep(1, 3); rank[rev(out)] <- seq_along(out) + 1
+  c(b3 = unname(ridge(X, y)$b[3]), `mse 1` = cv[1], `mse 2` = cv[2], `mse 3` = cv[3], kept = m, `rank x3` = rank[3])
+}))
+
 # Stability selection (Meinshausen–Bühlmann) with a cutoff and an error bound
 .faq_print('stability-selection', local({
   pars <- function(p, cutoff = NULL, q = NULL, PFER = NULL) {   # stabs::stabsel_parameters, assumption 'none'
@@ -91,6 +131,13 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
   for (nz in list(3, c(3, 7), c(3, 7, 1, 9))) { if (length(union(ever, nz)) > one[['q']]) break; ever <- union(ever, nz); chosen <- nz }
   c(q = one[['q']], bound = one[['bound']], `bound, q = 3 and cutoff 0.8` = two[['bound']],
     `selected on this half` = length(chosen), kept = sum(c(92, 75, 74, 12) / 100 >= one[['cutoff']]))
+}))
+
+# Consensus features: kept by at least two of the selection methods
+.faq_print('consensus-features', local({
+  kept <- list(LASSO = c("a", "b", "c"), RFE = c("a", "b"), Univariate = c("a", "d"), Stability = c("a", "c"))
+  n <- table(unlist(kept)); threshold <- max(2, length(kept) %/% 2)
+  c(threshold = threshold, kept = sum(n >= threshold), `kept, LASSO alone` = sum(table(kept$LASSO) >= max(2, 1 %/% 2)))
 }))
 
 # Regression metrics: RMSE, MAE, R² and median absolute error
@@ -144,14 +191,20 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
 # Validity checks on the fit: overfitting gap, fold stability, influential rows, events per parameter, separation
 .faq_print('validity-fit-checks', local({
   x <- c(0, 1, 2, 3, 4, 8); y <- c(1, 2, 2, 4, 5, 4); D <- cooks.distance(lm(y ~ x))
-  c(gap = 0.92 - 0.78, gap_warns = 1, epp = 30 / 4, epp_warns = 1, cook_max = max(D), cook_cut = qf(0.5, 2, 4), rows_above_cut = sum(D > qf(0.5, 2, 4)))
+  sep <- function(x, y) c(max(x[y == 0]) <= min(x[y == 1]), max(x[y == 0]) < min(x[y == 1]))   # one predictor, events on the right
+  a <- sep(1:4, c(0, 0, 1, 1)); b <- sep(c(1, 2, 3, 3, 4, 5), c(0, 0, 0, 1, 1, 1))
+  c(gap = 0.92 - 0.78, gap_warns = 1, epp = 30 / 4, epp_warns = 1, cook_max = max(D), cook_cut = qf(0.5, 2, 4), rows_above_cut = sum(D > qf(0.5, 2, 4)),
+    `A separated` = a[1], `A complete` = a[2], `B separated` = b[1], `B complete` = b[2])
 }))
 
 # Calibration curve, Brier score, ECE and MCE
 .faq_print('calibration-curve-brier-ece', local({
-  y <- c(0, 1, 0, 0, 1, 1, 0, 1, 1, 1); p <- c(.12, .18, .33, .37, .55, .64, .66, .82, .86, .93)
-  b <- cut(p, seq(0, 1, 0.1), right = FALSE, include.lowest = TRUE); g <- abs(tapply(y, b, mean) - tapply(p, b, mean)); n <- table(b)
-  c(Brier = mean((p - y)^2), ECE = sum(n * g, na.rm = TRUE) / length(y), MCE = max(g, na.rm = TRUE), bins_used = sum(n > 0))
+  y <- c(0, 1, 0, 0, 1, 1, 0, 1, 1, 1); p <- c(.12, .18, .3, .37, .55, .64, .7, .82, .86, .93)
+  gaps <- function(b) { g <- abs(tapply(y, b, mean) - tapply(p, b, mean)); n <- table(b); list(g = g, n = n) }
+  a <- gaps(pmin(floor(10 * (p + 1e-9)), 9))                                  # the app's rule
+  k <- gaps(cut(p, seq(0, 1, 0.1), right = FALSE, include.lowest = TRUE))      # for contrast
+  c(Brier = mean((p - y)^2), ECE = sum(a$n * a$g) / 10, MCE = max(a$g), bins_used = length(a$n),
+    ECE_cut = sum(k$n * k$g, na.rm = TRUE) / 10)
 }))
 
 # Calibration slope and calibration-in-the-large
@@ -211,7 +264,7 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
 .faq_print('permutation-importance', local({
   x <- 1:6; s <- rbind(c(5, 1, 6, 3, 2, 4), c(3, 1, 2, 6, 5, 4), c(3, 1, 4, 5, 2, 6))
   d <- apply(s, 1, function(z) sum((x - z)^2)) / sum((x - mean(x))^2)
-  c(x1_repeat_1 = d[1], x1_repeat_2 = d[2], x1_repeat_3 = d[3], x1_importance = mean(d), x1_std = sqrt(mean((d - mean(d))^2)), x2_importance = 0)
+  c(x1_repeat_1 = d[1], x1_repeat_2 = d[2], x1_repeat_3 = d[3], x1_importance = mean(d), x1_sd = sd(d), x1_std_sklearn = sqrt(mean((d - mean(d))^2)), x2_importance = 0)
 }))
 
 # Partial dependence
@@ -225,6 +278,21 @@ cat("R_VERSION\t", paste(R.version$major, R.version$minor, sep = "."), "\n", sep
   x1 <- 1:5; x2 <- c(3, 1, 4, 2, 5); y <- 1 + 2 * x1 + x2; b <- coef(lm(y ~ x1 + x2))
   L <- mean(y[x1 <= 2.5]); R <- mean(y[x1 > 2.5]); E <- mean(ifelse(x1 <= 2.5, L, R))
   c(`linear E[f]` = mean(fitted(lm(y ~ x1 + x2))), `linear phi x1, row 1` = b[[2]] * (x1[1] - mean(x1)), `linear phi x2, row 5` = b[[3]] * (x2[5] - mean(x2)), `tree E[f]` = E, `tree phi x1, row 1` = L - E, `tree phi x1, row 5` = R - E, `tree phi x2, row 5` = 0)
+}))
+
+# Subgroup analysis: the test-set metric within each group, with BCa intervals
+.faq_print('subgroup-analysis', local({
+  miss <- c(1, -1, 2, -2, 0, 0, 3, -1, 1, -1, 1, 0.5, -0.5, 1); g <- rep(c("F", "M", "X"), c(6, 5, 3))
+  rmse <- tapply(miss, g, function(e) sqrt(mean(e^2)))
+  c(overall = sqrt(mean(miss^2)), F = rmse[["F"]], M = rmse[["M"]], `groups shown` = sum(table(g) >= 5))
+}))
+
+# GLM coefficients: each level of a categorical predictor against a reference level
+.faq_print('glm-coefficients', local({
+  smoke <- factor(rep(c("current", "former", "never"), c(3, 3, 4))); y <- c(130, 134, 138, 126, 128, 130, 118, 122, 120, 124)
+  b <- coef(lm(y ~ smoke))
+  c(intercept = b[[1]], former = b[["smokeformer"]], never = b[["smokenever"]],
+    `rank with every level kept` = qr(cbind(1, model.matrix(~ smoke - 1)))$rank)
 }))
 
 # Seed sensitivity: mean, SD, range and coefficient of variation across seeds

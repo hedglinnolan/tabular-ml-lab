@@ -2279,6 +2279,7 @@ with _explain_tabs[2]:
     # ════════════════════════════════════════════════════════════════
 with _explain_tabs[3]:
     st.header("📊 Subgroup Analysis")
+    render_faq_link("subgroup-analysis")
     render_guidance(
         "<strong>Reviewers often ask:</strong> \"Does your model work equally well for all subgroups?\" "
         "Subgroup analysis reveals performance disparities across demographics or clinical categories.",

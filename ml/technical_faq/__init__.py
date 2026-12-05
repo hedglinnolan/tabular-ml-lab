@@ -35,7 +35,8 @@ GROUPS: Tuple[Group, ...] = (
     Group("validity", "Train & Compare: validity",
           "Whether a model behaves the way its numbers assume."),
     Group("calibration", "Calibration and clinical usefulness",
-          "Whether predicted risks can be taken at face value, and whether acting on them helps."),
+          "Whether predicted risks can be taken at face value; the decision curve is computed but "
+          "not yet shown on a page."),
     Group("test_set", "Train & Compare: the test set", "The final estimate and its uncertainty."),
     Group("residuals", "Residuals", "Where and how a regression model misses."),
     Group("explain", "Explainability", "What the model relies on, and how two models agree."),
@@ -56,6 +57,14 @@ R_VALUES_PATH = Path(__file__).with_name("r_values.json")
 R_SCRIPT_PATH = Path("tests") / "r" / "technical_faq_examples.R"
 #: Public source links for scripts and tests named in the entries.
 REPOSITORY_URL = "https://github.com/hedglinnolan/tabular-ml-lab/blob/main/"
+
+#: Numbers shown on a page that no entry documents yet; the FAQ's opening
+#: paragraph names them, so it does not claim to cover every number.
+NOT_YET_COVERED: Tuple[str, ...] = (
+    "the outlier counts and the Calinski–Harabasz and Davies–Bouldin indices on Explore (EDA)",
+    "the feature-dropout check on Sensitivity Analysis",
+    "the sample-size statement on Explore (EDA) and Report Export",
+)
 
 
 def entry(anchor: str) -> Entry:

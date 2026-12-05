@@ -31,7 +31,7 @@ BCA = Entry(
     anchor="bootstrap-bca-intervals",
     title="Bootstrap BCa confidence intervals",
     group="test_set",
-    summary="The 95% interval printed beside every test-set metric: bootstrap resamples of the test rows (1,000 on Train & Compare, 500 for external validation), with Efron's bias-corrected and accelerated (BCa) adjustment.",
+    summary="The 95% interval printed beside the test-set RMSE, MAE, $R^2$, median absolute error, accuracy, F1 and AUC: bootstrap resamples of the test rows (1,000 on Train & Compare, 500 for external validation, 200 for subgroup analysis), with Efron's bias-corrected and accelerated (BCa) adjustment.",
     surfaces=("Train & Compare: Final estimate on the test set", "Explainability: external validation", "Report Export"),
     kind="custom",
     formula=(
@@ -51,7 +51,10 @@ BCA = Entry(
         "rather than replaced. `_jackknife_values` leaves out every row in turn (identical rows "
         "share one computation), `_bca_constants` gives $z_0$ and $a$, and `_bca_ci` the interval. "
         "`bootstrap_all_regression_metrics` and `bootstrap_all_classification_metrics` apply it "
-        "to RMSE, MAE, $R^2$, median AE, accuracy, F1 and AUC."),
+        "to RMSE, MAE, $R^2$, median AE, accuracy, F1 and AUC. Log loss, average precision, the "
+        "Brier score and the test-set calibration slope and calibration-in-the-large are shown "
+        "without an interval. Subgroup analysis on Explainability calls `bootstrap_metric` with "
+        "200 resamples."),
     meaning=(
         "The interval shows how much the metric would move if a different test set of the same "
         "size had been drawn from the same population. It does not include the uncertainty "
@@ -140,16 +143,18 @@ SEED_SENSITIVITY = Entry(
     kind="custom",
     formula=(
         F(r"\bar m = \frac{1}{S}\sum_{s=1}^{S} m_s \qquad \mathrm{SD} = \sqrt{\frac{1}{S-1}\sum_{s=1}^{S}(m_s - \bar m)^2}",
-          r"$m_s$ is the metric on seed $s$'s test rows after re-splitting and refitting"),
+          r"$m_s$ is the metric on seed $s$'s held-out rows after re-splitting the training and validation rows and refitting"),
         F(r"\mathrm{CV} = 100\cdot\frac{\mathrm{SD}}{\lvert\bar m\rvert}\ \%",
           "under 2% highly robust, 2–5% moderate, 5–10% some sensitivity, 10% or more sensitive"),
         F(r"\text{Robust (10\%)} \iff \max_s \frac{\lvert m_s - m_{\text{baseline}}\rvert}{\lvert m_{\text{baseline}}\rvert} \le 0.10"),
     ),
     implementation=(
-        "The application's own code. `pages/08_Sensitivity_Analysis.py` pools the training, "
-        "validation and test rows, re-splits them with each seed (`train_test_split`, same test "
-        "share), refits the model and scores the new test rows with the scikit-learn metric "
-        "functions. Its table (`_seed_summary_table`) uses pandas `Series.mean`, `Series.std` "
+        "The application's own code. `pages/08_Sensitivity_Analysis.py` pools the training and "
+        "validation rows only; the sealed test rows are never trained on or scored. It "
+        "re-splits the pool with each seed (`train_test_split`, stratified for a class outcome, "
+        "holding out as many rows as the validation set, or a fifth of the pool when there is "
+        "none, kept between 5% and 50%), refits the preprocessing and the model (whose own seed "
+        "is varied too) and scores the held-out part with the scikit-learn metric functions. Its table (`_seed_summary_table`) uses pandas `Series.mean`, `Series.std` "
         "($n - 1$), `min`, `max`, and CV = SD/|mean|·100. `ml/sensitivity.py` "
         "`sensitivity_summary_table` computes the same mean, SD and range for the summary "
         "row; the worked example calls it, because a page module cannot be imported. A seed "
@@ -157,9 +162,8 @@ SEED_SENSITIVITY = Entry(
     meaning=(
         "If the RMSE moves from 10.1 to 11.9 just by drawing a different test set, a 0.5 "
         "difference between two models on one split is within split luck. The CV puts the SD "
-        "on the metric's own scale. Pooling puts the sealed test rows back in, so this is a "
-        "statement about split sensitivity, and the app records it as an opening of the test "
-        "set."),
+        "on the metric's own scale. The test rows are not in the pool, so the sweep opens "
+        "nothing: it measures split sensitivity within the training and validation rows."),
     verification=(
         "`tests/r/sample_sd_reference.R` computes `mean()`, `sd()` and `range()`; "
         "`tests/test_seed_sensitivity_summary_matches_r.py` and "
@@ -170,6 +174,10 @@ SEED_SENSITIVITY = Entry(
     r_scripts=("tests/r/sample_sd_reference.R",),
     pytests=("tests/test_seed_sensitivity_summary_matches_r.py", "tests/test_standard_deviations_use_n_minus_1.py"),
     conventions=(
+        Convention("The reading bands are the app's",
+                   "The CV bands (under 2% highly robust, 2–5% moderate, 5–10% some sensitivity, "
+                   "10% or more sensitive) and the 10% robustness rule are the app's own reading "
+                   "rules, not published standards."),
         Convention("Sample SD ($n - 1$)",
                    "The SD divides by $S - 1$, as R's `sd()` and pandas' `std()`. With few seeds "
                    "the difference from dividing by $S$ is large: for four seeds, $\\sqrt{4/3} = 1.15$ times."),

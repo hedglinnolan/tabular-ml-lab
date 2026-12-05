@@ -5,7 +5,7 @@ import math
 
 from ml.technical_faq.model import F, S, T, Convention, Entry, Example, TableRow, Value
 
-_P = (0.12, 0.18, 0.33, 0.37, 0.55, 0.64, 0.66, 0.82, 0.86, 0.93)
+_P = (0.12, 0.18, 0.3, 0.37, 0.55, 0.64, 0.7, 0.82, 0.86, 0.93)
 _Y = (0, 1, 0, 0, 1, 1, 0, 1, 1, 1)
 
 CALIBRATION_CURVE = Entry(
@@ -16,8 +16,8 @@ CALIBRATION_CURVE = Entry(
     surfaces=("Train & Compare: Final estimate on the test set", "Report Export"),
     kind="custom",
     formula=(
-        F(r"B_b = [\,0.1(b-1),\ 0.1b\,), \quad b = 1, \dots, 10",
-          "ten equal-width bins; the last one includes 1"),
+        F(r"B_b = [\,0.1(b-1),\ 0.1b\,), \quad b = 1, \dots, 10;\qquad p \in B_b \iff b = \min\big(\lfloor 10\,(p + 10^{-9})\rfloor,\ 9\big) + 1",
+          "ten equal-width bins, the last one closed; a risk within $10^{-9}$ below an edge counts as on it"),
         F(r"\bar p_b = \text{mean predicted risk in } B_b \qquad \bar o_b = \text{observed event rate in } B_b"),
         F(r"\mathrm{ECE} = \sum_{b} \frac{n_b}{n}\,\lvert \bar o_b - \bar p_b \rvert \qquad "
           r"\mathrm{MCE} = \max_b \lvert \bar o_b - \bar p_b \rvert",
@@ -26,8 +26,9 @@ CALIBRATION_CURVE = Entry(
     ),
     implementation=(
         "The application's own code: `ml/calibration.py` `calibration_classification(y_true, "
-        "y_proba, n_bins=10)`. Bins are left-closed with edges `numpy.linspace(0, 1, 11)`; the "
-        "last bin is closed on both sides. The curve plots $\\bar o_b$ against $\\bar p_b$ for the "
+        "y_proba, n_bins=10)`. Bins are $[k/10, (k+1)/10)$, the last closed, and a risk goes to "
+        "bin $\\lfloor 10\\,(p + 10^{-9})\\rfloor$ (`reliability_bin_index`), so a risk of exactly "
+        "0.3, 0.6 or 0.7 falls in the bin that edge opens. The curve plots $\\bar o_b$ against $\\bar p_b$ for the "
         "non-empty bins. It is computed on the test rows of the models marked for the paper, "
         "for a two-class outcome. `y_proba` is the predicted probability of the event "
         "(column 1; see *F1* for how the event is set), and the section heading names it."),
@@ -42,8 +43,8 @@ CALIBRATION_CURVE = Entry(
         "exactly on a bin edge, which change bins) and the Brier "
         "score is unchanged, since $(y - p)^2 = \\big((1 - y) - (1 - p)\\big)^2$."),
     verification=(
-        "`tests/r/calibration_curve_reference.R` recomputes the bins with `cut(right = FALSE)` "
-        "and `tapply`, and the Brier score as `rms::val.prob` defines it, in base R; "
+        "`tests/r/calibration_curve_reference.R` recomputes the bins by the same rule, printing "
+        "`cut(right = FALSE)`'s bins beside them, and the bin means with `tapply`, and the Brier score as `rms::val.prob` defines it, in base R; "
         "`tests/test_calibration_curve_matches_r.py` pins them (largest difference 1.1e-16)."),
     rows=(TableRow("calibration_classification (bins, Brier, ECE, MCE)", "custom (application code, ml/calibration.py)",
                    "R 4.6.0 cut()/tapply() and the rms::val.prob Brier definition (tests/r/calibration_curve_reference.R), pinned in tests/test_calibration_curve_matches_r.py; worked example agrees with R 4.6.0"),),
@@ -56,6 +57,13 @@ CALIBRATION_CURVE = Entry(
                    "or a smoothed curve (loess, as `rms::val.prob` draws) are common "
                    "alternatives, and ECE changes with the binning. The validity matrix's "
                    "small reliability plot uses equal-count groups instead."),
+        Convention("Bin edges: the app versus cut(seq())",
+                   "R's `cut(p, seq(0, 1, 0.1), right = FALSE)` builds its edges by "
+                   "multiplication, so 0.3, 0.6 and 0.7 are stored as 0.30000000000000004, "
+                   "0.6000000000000001 and 0.7000000000000001, and a risk of exactly 0.3 falls in "
+                   "$[0.2, 0.3)$. The app counts a risk within $10^{-9}$ below an edge as on it. "
+                   "The two differ only for risks on those edges, which are common for kNN votes "
+                   "and tree leaves; in the example below ECE is 0.327 against 0.255."),
     ),
     references=("Van Calster B, et al. A calibration hierarchy for risk models was defined: from utopia to empirical data. J Clin Epidemiol 2016;74:167-176.",
                 "Brier GW. Verification of forecasts expressed in terms of probability. 1950.",
@@ -65,31 +73,40 @@ CALIBRATION_CURVE = Entry(
         code=(
             "import numpy as np\n"
             "from ml.calibration import calibration_classification\n"
-            "p = np.array([0.12, 0.18, 0.33, 0.37, 0.55, 0.64, 0.66, 0.82, 0.86, 0.93])\n"
+            "p = np.array([0.12, 0.18, 0.3, 0.37, 0.55, 0.64, 0.7, 0.82, 0.86, 0.93])\n"
             "y = np.array([0, 1, 0, 0, 1, 1, 0, 1, 1, 1])\n"
             "c = calibration_classification(y, p)\n"
+            "# for contrast only: edges built as R's seq(0, 1, 0.1) builds them (0.30000000000000004, ...)\n"
+            "old = np.minimum(np.searchsorted(np.arange(11) * 0.1, p, side='right') - 1, 9)\n"
+            "ece_cut = sum((old == b).sum() * abs(y[old == b].mean() - p[old == b].mean()) for b in np.unique(old)) / len(p)\n"
             "result = {'Brier': c.brier_score, 'ECE': c.ece, 'MCE': c.mce,\n"
-            "          'bins_used': int((c.bin_counts > 0).sum())}"),
+            "          'bins_used': int((c.bin_counts > 0).sum()), 'ECE_cut': ece_cut}"),
         steps=(
-            S("Six bins hold rows: $[0.1, 0.2)$, $[0.3, 0.4)$, $[0.5, 0.6)$, $[0.6, 0.7)$, $[0.8, 0.9)$, $[0.9, 1]$",
-              r"\text{bins used} = 6"),
-            S("Their mean risks", r"\bar p_b = (0.15,\ 0.35,\ 0.55,\ 0.65,\ 0.84,\ 0.93)"),
-            S("Their event rates", r"\bar o_b = (\tfrac{1}{2},\ \tfrac{0}{2},\ \tfrac{1}{1},\ \tfrac{1}{2},\ \tfrac{2}{2},\ \tfrac{1}{1})"),
-            S("Gaps", r"\lvert \bar o_b - \bar p_b \rvert = (0.35,\ 0.35,\ 0.45,\ 0.15,\ 0.16,\ 0.07)"),
-            S("ECE, with bin sizes $(2, 2, 1, 2, 2, 1)$",
-              r"\tfrac{1}{10}(2\cdot 0.35 + 2\cdot 0.35 + 0.45 + 2\cdot 0.15 + 2\cdot 0.16 + 0.07) = 0.254"),
-            S("MCE", r"\max_b \lvert \bar o_b - \bar p_b \rvert = 0.45"),
-            S("Brier", r"\tfrac{1}{10}(0.0144 + 0.6724 + 0.1089 + \dots + 0.0049) = \tfrac{1.7572}{10} = 0.17572"),
+            S("A risk goes to bin $\\lfloor 10\\,(p + 10^{-9})\\rfloor$, so 0.3 opens $[0.3, 0.4)$ and 0.7 opens $[0.7, 0.8)$; seven bins hold rows",
+              r"\text{bins used} = 7"),
+            S("Their mean risks", r"\bar p_b = (0.15,\ 0.335,\ 0.55,\ 0.64,\ 0.7,\ 0.84,\ 0.93)"),
+            S("Their event rates", r"\bar o_b = (\tfrac{1}{2},\ \tfrac{0}{2},\ \tfrac{1}{1},\ \tfrac{1}{1},\ \tfrac{0}{1},\ \tfrac{2}{2},\ \tfrac{1}{1})"),
+            S("Gaps", r"\lvert \bar o_b - \bar p_b \rvert = (0.35,\ 0.335,\ 0.45,\ 0.36,\ 0.7,\ 0.16,\ 0.07)"),
+            S("ECE, with bin sizes $(2, 2, 1, 1, 1, 2, 1)$",
+              r"\tfrac{1}{10}(2\cdot 0.35 + 2\cdot 0.335 + 0.45 + 0.36 + 0.7 + 2\cdot 0.16 + 0.07) = 0.327"),
+            S("MCE", r"\max_b \lvert \bar o_b - \bar p_b \rvert = 0.7"),
+            S("Brier", r"\tfrac{1}{10}(0.0144 + 0.6724 + 0.09 + \dots + 0.0049) = \tfrac{1.7927}{10} = 0.17927"),
+            S("For contrast, `cut(p, seq(0, 1, 0.1), right = FALSE)` puts 0.3 in $[0.2, 0.3)$ and 0.7 in $[0.6, 0.7)$",
+              r"\mathrm{ECE} = \tfrac{1}{10}(0.7 + 0.3 + 0.37 + 0.45 + 2\cdot 0.17 + 0.32 + 0.07) = 0.255"),
         ),
         r_code=(
-            "y <- c(0, 1, 0, 0, 1, 1, 0, 1, 1, 1); p <- c(.12, .18, .33, .37, .55, .64, .66, .82, .86, .93)\n"
-            "b <- cut(p, seq(0, 1, 0.1), right = FALSE, include.lowest = TRUE); g <- abs(tapply(y, b, mean) - tapply(p, b, mean)); n <- table(b)\n"
-            "c(Brier = mean((p - y)^2), ECE = sum(n * g, na.rm = TRUE) / length(y), MCE = max(g, na.rm = TRUE), bins_used = sum(n > 0))"),
+            "y <- c(0, 1, 0, 0, 1, 1, 0, 1, 1, 1); p <- c(.12, .18, .3, .37, .55, .64, .7, .82, .86, .93)\n"
+            "gaps <- function(b) { g <- abs(tapply(y, b, mean) - tapply(p, b, mean)); n <- table(b); list(g = g, n = n) }\n"
+            "a <- gaps(pmin(floor(10 * (p + 1e-9)), 9))                                  # the app's rule\n"
+            "k <- gaps(cut(p, seq(0, 1, 0.1), right = FALSE, include.lowest = TRUE))      # for contrast\n"
+            "c(Brier = mean((p - y)^2), ECE = sum(a$n * a$g) / 10, MCE = max(a$g), bins_used = length(a$n),\n"
+            "  ECE_cut = sum(k$n * k$g, na.rm = TRUE) / 10)"),
         values=(
-            Value("Brier", "Brier score", 1.7572 / 10),
-            Value("ECE", "ECE", 2.54 / 10),
-            Value("MCE", "MCE", 0.45),
-            Value("bins_used", "Non-empty bins", 6),
+            Value("Brier", "Brier score", 1.7927 / 10),
+            Value("ECE", "ECE", 3.27 / 10),
+            Value("MCE", "MCE", 0.7),
+            Value("bins_used", "Non-empty bins", 7),
+            Value("ECE_cut", "ECE with `cut(seq())` bins (contrast)", 2.55 / 10),
         ),
     ),
 )
@@ -270,9 +287,11 @@ REGRESSION_CALIBRATION = Entry(
         "is `numpy.mean(y − ŷ)`, and $R^2$ is `sklearn.metrics.r2_score` of $y$ against the fitted "
         "line. Non-finite predictions are dropped first."),
     meaning=(
-        "A slope below 1 means the predictions spread out more than the outcome does (high "
-        "predictions too high, low ones too low); above 1, they are squeezed toward the "
-        "middle. Calibration-in-the-large is the average bias in the outcome's unit: +2 mg/dL "
+        "A slope below 1 means the predictions are too extreme for how well they track the "
+        "outcome: high predictions too high, low ones too low. The slope is "
+        "$r\\cdot\\mathrm{SD}(y)/\\mathrm{SD}(\\hat y)$, so this can happen even when the "
+        "predictions vary less than the outcome does. Above 1, the predictions are too timid: "
+        "squeezed toward the middle. Calibration-in-the-large is the average bias in the outcome's unit: +2 mg/dL "
         "means the model predicts 2 mg/dL too low on average. The line's intercept is not "
         "reported: it is the fitted outcome at a prediction of 0, which says nothing about "
         "average bias unless the slope is exactly 1."),
@@ -322,7 +341,7 @@ DECISION_CURVE = Entry(
     title="Decision curve: net benefit",
     group="calibration",
     summary="Net benefit at each threshold risk: true positives gained per person, minus false positives weighted by the odds at the threshold, against treating everyone or no one.",
-    surfaces=("Library call ml.calibration.decision_curve_analysis; not yet shown on a page (the landing page says so)",),
+    surfaces=("Application code (ml.calibration.decision_curve_analysis); not yet shown on a page (the landing page says so)",),
     kind="custom",
     formula=(
         F(r"\mathrm{NB}(p_t) = \frac{TP}{n} - \frac{FP}{n}\cdot\frac{p_t}{1 - p_t}",

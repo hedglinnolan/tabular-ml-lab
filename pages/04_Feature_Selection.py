@@ -571,8 +571,9 @@ if results:
     for result, _method_tab in zip(results, _method_tabs):
         with _method_tab:
             # The Technical FAQ entry for the methods that compute numbers of their own.
-            _faq = ("stability-selection" if result.method == "Stability Selection"
-                    else "univariate-screening" if result.method.startswith("Univariate") else None)
+            _faq = {"Stability Selection": "stability-selection", "LASSO": "lasso-path",
+                    "RFE-CV": "rfe-cv"}.get(result.method,
+                    "univariate-screening" if result.method.startswith("Univariate") else None)
             if _faq:
                 from utils.faq_links import render_faq_link
                 render_faq_link(_faq)
@@ -580,7 +581,8 @@ if results:
 
             # Score table
             scores_df = pd.DataFrame([
-                {"Feature": f, _SCORE_COLUMN.get(result.method, "Score"): s,
+                {"Feature": f,
+                 (result.details.get("score_label") or _SCORE_COLUMN.get(result.method, "Score")): s,
                  "Selected": "✅" if f in result.selected_features else ""}
                 for f, s in sorted(result.scores.items(), key=lambda x: -x[1])
             ])
@@ -661,6 +663,8 @@ if results:
 
     # Consensus features
     st.header("Consensus Features")
+    from utils.faq_links import render_faq_link as _consensus_faq_link
+    _consensus_faq_link("consensus-features")
     consensus = st.session_state.get("consensus_features", [])
 
     if consensus:

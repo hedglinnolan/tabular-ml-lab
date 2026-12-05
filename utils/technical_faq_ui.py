@@ -268,11 +268,13 @@ def render_technical_faq() -> None:
     st.markdown(_CSS, unsafe_allow_html=True)
     with st.container(key="technical-faq"):
         st.markdown(
-            "<div class='faq-intro'>Every number the app reports: what is computed, by which "
+            "<div class='faq-intro'>The numbers the app reports: what is computed, by which "
             "function, what it means, and how it was checked. Each entry's worked example runs "
             "the app's own code on data small enough to follow step by step, and sets the live "
-            "output beside the R code that reproduces it, which is the independent check. The same registry "
-            "writes the verification table, "
+            "output beside the R code that reproduces it, which is the independent check. A number "
+            "computed by the same function on other rows (the quick probe, the baselines, external "
+            "validation) is covered by that function's entry. Not yet covered: "
+            + ", ".join(faq.NOT_YET_COVERED) + ". The same registry writes the verification table, "
             f"<a href='{faq.REPOSITORY_URL}docs/technical_faq/verification_table.md' "
             "target='_blank' rel='noopener'>docs/technical_faq/verification_table.md</a>.</div>",
             unsafe_allow_html=True)

@@ -87,26 +87,54 @@ def lasso_path_selection(
         alphas_grid = np.logspace(np.log10(alpha_max), np.log10(alpha_max * eps), n_alphas)
         alphas, path_coefs, _ = lasso_path(X, y, alphas=alphas_grid)
     else:
-        coefs = model.coef_.ravel() if model.coef_.ndim > 1 else model.coef_
         # `C_` is a float without the legacy attributes, an array with them.
         optimal_alpha = 1.0 / float(np.atleast_1d(model.C_)[0]) if hasattr(model, 'C_') else 0.0
         alphas, path_coefs = None, None
 
-    # Selected features (non-zero coefficients)
-    selected_mask = np.abs(coefs) > 1e-10
+    by_class = None
+    if task_type == "regression":
+        selected_mask = np.abs(coefs) > 1e-10
+        score_label = "|Standardized coefficient|"
+    else:
+        C = np.atleast_2d(np.asarray(model.coef_, dtype=float))
+        if C.shape[0] == 1:
+            # Two classes: one row of coefficients.
+            coefs = C[0]
+            selected_mask = np.abs(coefs) > 1e-10
+            score_label = "|Standardized coefficient|"
+        else:
+            # Three or more classes: one row per class. Flattening the rows and
+            # pairing them with the names read only the first class's row, so a
+            # predictor that separated only the other classes was never kept. A
+            # predictor is selected when any class's coefficient is non-zero
+            # (the rule stability selection uses), and it is summarized by its
+            # largest absolute coefficient across classes, kept with its sign.
+            selected_mask = np.any(np.abs(C) > 1e-10, axis=0)
+            coefs = C[np.argmax(np.abs(C), axis=0), np.arange(C.shape[1])]
+            score_label = "Largest |standardized coefficient| across classes"
+            by_class = {str(k): {f: float(c) for f, c in zip(feature_names, row)}
+                        for k, row in zip(getattr(model, "classes_", range(C.shape[0])), C)}
+
     selected = [f for f, s in zip(feature_names, selected_mask) if s]
-    scores = {f: abs(c) for f, c in zip(feature_names, coefs)}
+    scores = {f: abs(float(c)) for f, c in zip(feature_names, coefs)}
 
     details = {
         "optimal_alpha": float(optimal_alpha),
         "n_selected": len(selected),
         "coefficients": {f: float(c) for f, c in zip(feature_names, coefs)},
+        "score_label": score_label,
         "standardized": True,
     }
+    if by_class is not None:
+        details["coefficients_by_class"] = by_class
+        details["selected_if"] = "any class's coefficient is non-zero"
     if alphas is not None:
         details["alphas"] = alphas.tolist()
         details["path_coefs"] = path_coefs.tolist()
 
+    multiclass_note = (" With three or more classes a feature is kept when any class's "
+                       "coefficient is non-zero, and its score is its largest absolute "
+                       "coefficient across classes." if by_class is not None else "")
     return FeatureSelectionResult(
         method="LASSO",
         selected_features=selected,
@@ -115,7 +143,7 @@ def lasso_path_selection(
         details=details,
         description=f"LASSO selected {len(selected)}/{len(feature_names)} features "
                     f"at optimal α={optimal_alpha:.4f} ({cv_folds}-fold CV). "
-                    f"{_STANDARDIZED_NOTE}",
+                    f"{_STANDARDIZED_NOTE}{multiclass_note}",
     )
 
 

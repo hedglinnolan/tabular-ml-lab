@@ -125,13 +125,16 @@ VALIDITY_FIT = Entry(
           "Cook's distance on the training rows; $h_i$ is the leverage, $p$ the number of coefficients; warns when any $D_i$ exceeds the median of $F(p,\\ n-p)$"),
         F(r"\mathrm{EPP} = \frac{\text{rarer-class count}}{\text{predictor columns after preprocessing}}", "warns below 10"),
         F(r"\max_{b\,\in\,[-1,1]^{p}} \sum_i s_i\, x_i^{\top} b \quad\text{subject to}\quad s_i\, x_i^{\top} b \ge 0",
-          "separation: $s_i = \\pm 1$ by class; a positive optimum means some direction splits the classes"),
+          "separation: $s_i = \\pm 1$ by class, $x_i$ with the intercept; a positive optimum means some direction splits the classes"),
+        F(r"\text{complete} \iff \exists\, b:\ s_i\, x_i^{\top} b \ge 1 \ \text{for every } i",
+          "otherwise quasi-complete: every separating direction leaves some rows on the boundary (Albert & Anderson 1984)"),
     ),
     implementation=(
         "The application's own code: `ml/model_validity.py` `overfitting_gap`, `fold_stability`, "
         "`cooks_distance` (pseudo-inverse fit, `scipy.stats.f.ppf(0.5, p, n − p)`), "
         "`events_per_parameter` and `separation` (`scipy.optimize.linprog(method='highs')` on "
-        "standardized predictors, the approach of Konis 2007). Cut points are module "
+        "standardized predictors, the approach of Konis 2007, then a second, feasibility linear "
+        "program that decides complete versus quasi-complete). Cut points are module "
         "constants (`GAP_LIMITS`, `STABILITY_MAX_RATIO`, `COOK_F_QUANTILE`, `EPP_MIN`)."),
     meaning=(
         "A large gap says the model learned its training rows better than the population. "
@@ -145,14 +148,17 @@ VALIDITY_FIT = Entry(
         "`tests/r/model_validity_reference.R` checks Cook's distance against "
         "`cooks.distance(lm)` with `qf(0.5, p, n − p)`, the fold SD with `sd()`, events per "
         "parameter and the overfitting gap; `tests/test_model_validity_matches_r.py` pins them. "
-        "Fold stability's random subsets and the separation linear program are checked by "
-        "behavior in `tests/test_validity_checks_from_known_truth.py`, not against R."),
+        "Fold stability's random subsets are checked by behavior in "
+        "`tests/test_validity_checks_from_known_truth.py`, and the separation check in "
+        "`tests/test_separation_is_named_for_what_it_is.py`; R reproduces the worked example's "
+        "one-predictor separation cases from the sorted values."),
     rows=(TableRow("overfitting_gap, events_per_parameter, cooks_distance", "custom (application code, ml/model_validity.py) using SciPy 1.18.0",
                    "R 4.6.0 cooks.distance(lm), qf(), sd() (tests/r/model_validity_reference.R), pinned in tests/test_model_validity_matches_r.py; worked example agrees with R 4.6.0"),
           TableRow("fold_stability, separation", "custom (application code, ml/model_validity.py) using NumPy and SciPy linprog",
-                   "behavior on constructed cases (tests/test_validity_checks_from_known_truth.py); not compared with R")),
+                   "behavior on constructed cases (tests/test_validity_checks_from_known_truth.py, tests/test_separation_is_named_for_what_it_is.py); separation's one-predictor cases agree with R 4.6.0 in the worked example")),
     r_scripts=("tests/r/model_validity_reference.R",),
-    pytests=("tests/test_model_validity_matches_r.py", "tests/test_validity_checks_from_known_truth.py"),
+    pytests=("tests/test_model_validity_matches_r.py", "tests/test_validity_checks_from_known_truth.py",
+             "tests/test_separation_is_named_for_what_it_is.py"),
     conventions=(
         Convention("Cook's cut: median of $F$ versus $4/n$ or 1",
                    "Common rules flag $D > 1$ or $D > 4/n$. The app uses Cook's own reference, the "
@@ -168,20 +174,27 @@ VALIDITY_FIT = Entry(
     example=Example(
         data=(
             T(("Check", "Input"), ("Overfitting gap", "R² 0.92 on training rows, 0.78 out of fold (a ridge model)"),
-              ("Events per parameter", "30 events, 170 non-events, 4 predictor columns"), align="ll"),
+              ("Events per parameter", "30 events, 170 non-events, 4 predictor columns"),
+              ("Separation A", "$x = 1, 2, 3, 4$; $y = 0, 0, 1, 1$"),
+              ("Separation B", "$x = 1, 2, 3, 3, 4, 5$; $y = 0, 0, 0, 1, 1, 1$"), align="ll"),
             T(("$i$", "$x_i$", "$y_i$"), (1, 0, 1), (2, 1, 2), (3, 2, 2), (4, 3, 4), (5, 4, 5), (6, 8, 4),
               caption="Influence: one predictor, six training rows"),
         ),
         code=(
             "import numpy as np\n"
-            "from ml.model_validity import cooks_distance, events_per_parameter, overfitting_gap\n"
+            "from ml.model_validity import cooks_distance, events_per_parameter, overfitting_gap, separation\n"
             "gap = overfitting_gap('ridge', 'R2', 0.92, 0.78, 'out-of-fold rows')\n"
             "epp = events_per_parameter(np.array([1] * 30 + [0] * 170), 4)\n"
             "cook = cooks_distance(np.array([[0.], [1], [2], [3], [4], [8]]), np.array([1, 2, 2, 4, 5, 4.]))\n"
             "result = {'gap': gap.value, 'gap_warns': float(gap.status == 'warn'),\n"
             "          'epp': epp.value, 'epp_warns': float(epp.status == 'warn'),\n"
             "          'cook_max': cook.value, 'cook_cut': cook.plot['cut'],\n"
-            "          'rows_above_cut': int((cook.plot['cook'] > cook.plot['cut']).sum())}"),
+            "          'rows_above_cut': int((cook.plot['cook'] > cook.plot['cut']).sum())}\n"
+            "sep_a = separation(np.array([[1.], [2], [3], [4]]), np.array([0, 0, 1, 1]))\n"
+            "sep_b = separation(np.array([[1.], [2], [3], [3], [4], [5]]), np.array([0, 0, 0, 1, 1, 1]))\n"
+            "result.update({'A separated': float(sep_a.status == 'warn'), 'A complete': float(sep_a.cell == 'complete'),\n"
+            "               'B separated': float(sep_b.status == 'warn'), 'B complete': float(sep_b.cell == 'complete'),\n"
+            "               'B kind': sep_b.cell})"),
         steps=(
             S("Gap, above the 0.10 allowed for $R^2$, so it warns (1)", r"0.92 - 0.78 = 0.14"),
             S("Events per parameter, below 10, so it warns (1)", r"30 / 4 = 7.5"),
@@ -191,10 +204,17 @@ VALIDITY_FIT = Entry(
             S("Its Cook's distance, the largest", r"D_6 = \frac{1^2\cdot 19/24}{2\cdot 1.4\cdot (5/24)^2} = \frac{456}{70} = 6.514286"),
             S(r"Cut: the median of $F(2,\,4)$; for 2 numerator df it is $\tfrac{\nu}{2}(2^{2/\nu} - 1)$", r"2(\sqrt{2} - 1) = 0.828427"),
             S("Rows above the cut", r"1"),
+            S("Separation A: the largest $x$ without the event (2) is below the smallest with it (3), so every row is strictly on its side",
+              r"\text{separated} = 1,\quad \text{complete} = 1"),
+            S("Separation B: both outcomes have $x = 3$, so any dividing point leaves rows on it",
+              r"\text{separated} = 1,\quad \text{complete} = 0 \ (\text{quasi-complete})"),
         ),
         r_code=(
             "x <- c(0, 1, 2, 3, 4, 8); y <- c(1, 2, 2, 4, 5, 4); D <- cooks.distance(lm(y ~ x))\n"
-            "c(gap = 0.92 - 0.78, gap_warns = 1, epp = 30 / 4, epp_warns = 1, cook_max = max(D), cook_cut = qf(0.5, 2, 4), rows_above_cut = sum(D > qf(0.5, 2, 4)))"),
+            "sep <- function(x, y) c(max(x[y == 0]) <= min(x[y == 1]), max(x[y == 0]) < min(x[y == 1]))   # one predictor, events on the right\n"
+            "a <- sep(1:4, c(0, 0, 1, 1)); b <- sep(c(1, 2, 3, 3, 4, 5), c(0, 0, 0, 1, 1, 1))\n"
+            "c(gap = 0.92 - 0.78, gap_warns = 1, epp = 30 / 4, epp_warns = 1, cook_max = max(D), cook_cut = qf(0.5, 2, 4), rows_above_cut = sum(D > qf(0.5, 2, 4)),\n"
+            "  `A separated` = a[1], `A complete` = a[2], `B separated` = b[1], `B complete` = b[2])"),
         values=(
             Value("gap", "Overfitting gap ($R^2$)", 0.92 - 0.78),
             Value("gap_warns", "Gap check warns (1 = yes)", 1),
@@ -203,11 +223,14 @@ VALIDITY_FIT = Entry(
             Value("cook_max", "Largest Cook's distance", 456 / 70, tol=1e-9),
             Value("cook_cut", "Cut: median of $F(2, 4)$", 2 * (math.sqrt(2) - 1)),
             Value("rows_above_cut", "Rows above the cut", 1),
+            Value("A separated", "Separation A found (1 = yes)", 1),
+            Value("A complete", "Separation A complete (1 = yes)", 1),
+            Value("B separated", "Separation B found (1 = yes)", 1),
+            Value("B complete", "Separation B complete (1 = yes)", 0),
         ),
-        note=("Fold stability draws random subsets and is not shown here. Separation is a linear "
-              "program: the verdict (warn or pass) is reliable, but on completely separated data "
-              "the solver can return a boundary solution, and the cell then says "
-              "'quasi-complete'."),
+        note=("Fold stability draws random subsets and is not shown here. With one predictor, "
+              "separation can be read from the sorted values, which is how R checks it here; with "
+              "several, the app needs its two linear programs."),
     ),
 )
 
