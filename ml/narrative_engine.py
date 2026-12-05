@@ -704,6 +704,22 @@ class NarrativeEngine:
                     frozen_metrics[model_key] = dict(payload["metrics"])
                 elif isinstance(payload, dict):
                     frozen_metrics[model_key] = dict(payload)
+            # The bootstrap intervals the LaTeX table prints, attached as the
+            # `<metric>_ci_lower/_ci_upper` keys Model Evaluation and Results
+            # look for. Those keys were never written, so the Markdown draft
+            # reported every test-set number without its interval.
+            _boot_all = self.manuscript_context.get("selected_bootstrap_results") or {}
+            for model_key, mdict in frozen_metrics.items():
+                boot = _boot_all.get(model_key) or {}
+                for metric in [k for k in list(mdict) if not k.endswith(("_ci_lower", "_ci_upper"))]:
+                    b = boot.get(metric) or boot.get({"ROC-AUC": "AUC"}.get(metric, metric))
+                    lo = getattr(b, "ci_lower", None) if b is not None else None
+                    hi = getattr(b, "ci_upper", None) if b is not None else None
+                    if isinstance(b, dict):
+                        lo, hi = b.get("ci_lower"), b.get("ci_upper")
+                    if lo is not None and hi is not None:
+                        mdict[f"{metric}_ci_lower"] = float(lo)
+                        mdict[f"{metric}_ci_upper"] = float(hi)
             if frozen_metrics:
                 # Scores only for the models the test set was opened for
                 # (`MINE-027` below); the list of models TRAINED is not this
