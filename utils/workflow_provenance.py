@@ -122,6 +122,10 @@ class FeatureEngineeringProvenance:
     n_features_before: int = 0
     n_features_after: int = 0
     timestamp: str = ""
+    #: Every engineered column, by name. `None` is a record written before the
+    #: field existed, and the columns are then unknown, not absent: the
+    #: TRIPOD+AI checklist reads predictor handling (12b) from here.
+    features_created: Optional[List[str]] = None
 
 
 @dataclass
@@ -155,6 +159,19 @@ class ModelPreprocessingConfig:
     use_pca: bool = False
     pca_n_components: Optional[Any] = None
     pca_mode: str = ""
+    # Recorded since the TRIPOD+AI audit: predictor handling the pipelines
+    # applied and the record left out (unit harmonization, plausibility
+    # gating, cluster features, whitening).
+    categorical_imputation: str = ""
+    missing_indicators: bool = False
+    unit_harmonization: bool = False
+    plausibility_gating: bool = False
+    plausibility_mode: str = ""          # "clip" (to missing, then imputed) or "filter"
+    use_kmeans: bool = False
+    kmeans_n_clusters: Optional[int] = None
+    kmeans_add_distances: bool = False
+    kmeans_add_onehot: bool = False
+    pca_whiten: bool = False
 
 
 @dataclass
@@ -167,6 +184,13 @@ class PreprocessingProvenance:
     per_model: Dict[str, ModelPreprocessingConfig] = field(default_factory=dict)
     models_configured: List[str] = field(default_factory=list)
     timestamp: str = ""
+    #: Training rows the plausibility filter removed, and whether the sealed
+    #: test rows were kept (they are whenever a seal is active).
+    rows_filtered: int = 0
+    filter_test_rows_exempt: bool = False
+    #: True for a record written with every option above. A record from an
+    #: earlier version reads False, and its omissions are then unknown.
+    records_every_option: bool = False
 
     def configs_differ(self) -> bool:
         """True if models have different preprocessing configs."""
@@ -269,6 +293,11 @@ class SplitProvenance:
     target_trim_lower: float = 0.0
     target_trim_upper: float = 1.0
     timestamp: str = ""
+    #: Rows the target trim removed (`ml.splits.Split.trim_record`), and whether
+    #: the sealed test rows were exempt from it. -1: written before the count
+    #: was recorded, so the count is unknown.
+    n_trimmed: int = -1
+    trim_test_rows_exempt: bool = False
 
 
 @dataclass
@@ -482,6 +511,7 @@ class WorkflowProvenance:
         n_created: int,
         n_before: int,
         n_after: int,
+        features_created: Optional[List[str]] = None,
     ) -> None:
         """Called by Feature Engineering when transforms are applied."""
         self.feature_engineering = FeatureEngineeringProvenance(
@@ -490,6 +520,8 @@ class WorkflowProvenance:
             n_features_before=n_before,
             n_features_after=n_after,
             timestamp=datetime.now(timezone.utc).isoformat(),
+            features_created=(None if features_created is None
+                              else [str(c) for c in features_created]),
         )
 
     def record_feature_selection(
@@ -545,6 +577,8 @@ class WorkflowProvenance:
         target_trim_enabled: bool = False,
         target_trim_lower: float = 0.0,
         target_trim_upper: float = 1.0,
+        n_trimmed: int = -1,
+        trim_test_rows_exempt: bool = False,
     ) -> None:
         """Called when data split is performed."""
         total = train_n + val_n + test_n
@@ -562,12 +596,16 @@ class WorkflowProvenance:
             target_trim_lower=target_trim_lower,
             target_trim_upper=target_trim_upper,
             timestamp=datetime.now(timezone.utc).isoformat(),
+            n_trimmed=int(n_trimmed),
+            trim_test_rows_exempt=bool(trim_test_rows_exempt),
         )
 
     def record_preprocessing(
         self,
         configs_by_model: Dict[str, Dict[str, Any]],
         imputation_method: str = "",
+        rows_filtered: int = 0,
+        filter_test_rows_exempt: bool = False,
     ) -> None:
         """Called by Preprocess when pipelines are built.
 
@@ -586,6 +624,19 @@ class WorkflowProvenance:
                 use_pca=cfg.get("use_pca", False),
                 pca_n_components=cfg.get("pca_n_components"),
                 pca_mode=cfg.get("pca_mode", ""),
+                categorical_imputation=str(cfg.get("categorical_imputation", "") or ""),
+                missing_indicators=bool(cfg.get("numeric_missing_indicators", False)),
+                unit_harmonization=bool(cfg.get("unit_harmonization", False)),
+                plausibility_gating=bool(cfg.get("plausibility_gating", False)),
+                plausibility_mode=(str(cfg.get("plausibility_mode", "") or "")
+                                   if cfg.get("plausibility_gating") else ""),
+                use_kmeans=bool(cfg.get("use_kmeans_features", False)),
+                kmeans_n_clusters=(int(cfg["kmeans_n_clusters"])
+                                   if cfg.get("use_kmeans_features") and cfg.get("kmeans_n_clusters")
+                                   else None),
+                kmeans_add_distances=bool(cfg.get("use_kmeans_features") and cfg.get("kmeans_add_distances", False)),
+                kmeans_add_onehot=bool(cfg.get("use_kmeans_features") and cfg.get("kmeans_add_onehot", False)),
+                pca_whiten=bool(cfg.get("use_pca") and cfg.get("pca_whiten", False)),
             )
 
         # Identify shared settings
@@ -602,6 +653,9 @@ class WorkflowProvenance:
             per_model=per_model,
             models_configured=list(configs_by_model.keys()),
             timestamp=datetime.now(timezone.utc).isoformat(),
+            rows_filtered=int(rows_filtered or 0),
+            filter_test_rows_exempt=bool(filter_test_rows_exempt),
+            records_every_option=True,
         )
 
     def record_training(
@@ -966,6 +1020,9 @@ class WorkflowProvenance:
                 per_model=per_model,
                 models_configured=pp.get("models_configured", []),
                 timestamp=pp.get("timestamp", ""),
+                rows_filtered=int(pp.get("rows_filtered", 0) or 0),
+                filter_test_rows_exempt=bool(pp.get("filter_test_rows_exempt", False)),
+                records_every_option=bool(pp.get("records_every_option", False)),
             )
         if data.get("training"):
             prov.training = TrainingProvenance(**{

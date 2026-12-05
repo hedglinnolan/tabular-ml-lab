@@ -1047,6 +1047,8 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                 _get(mk, "plausibility_mode", "clip") == "filter" and _get(mk, "plausibility_gating", False)
                 for mk in model_keys
             )
+            # Training rows the filter removes, for the record (TRIPOD+AI 11, 16).
+            _n_filtered, _filter_exempt = 0, False
             if any_filter:
                 uf_list = unit_config["conversion_factors"] if unit_config else None
                 filtered_df = apply_plausibility_filter(
@@ -1089,6 +1091,8 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                 _invalidate_on_row_filter_change(filtered_df.index)
                 st.session_state["filtered_data"] = filtered_df
                 sample_source = filtered_df
+                _n_filtered = int(len(df_base) - len(filtered_df))
+                _filter_exempt = bool(_lb_now and not _is_exp())
             else:
                 _invalidate_on_row_filter_change(None)
                 st.session_state.pop("filtered_data", None)
@@ -1555,6 +1559,8 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
             get_provenance().record_preprocessing(
                 configs_by_model=configs_by_model,
                 imputation_method=_imp_method,
+                rows_filtered=_n_filtered,
+                filter_test_rows_exempt=_filter_exempt,
             )
         except Exception:
             pass  # Provenance recording should never break the workflow

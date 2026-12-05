@@ -64,8 +64,8 @@ OFFICIAL_MAIN = [
 #: Items the app cannot know. Each stays the researcher's whatever the session.
 RESEARCHER_ONLY = {
     "1", "3a", "3b", "3c", "4", "5b", "6a", "6c", "8b", "8c", "9c", "12d", "12f",
-    "12g", "14", "17", "18a", "18b", "18c", "18d", "18e", "18f", "19", "20c",
-    "23b", "24", "25", "27a", "27b", "27c",
+    "14", "17", "18a", "18b", "18c", "18d", "18e", "18f", "19", "20c",
+    "23b", "24", "25", "27b", "27c",
 }
 
 
@@ -104,8 +104,9 @@ def test_the_items_the_app_cannot_know_are_the_researchers():
         assert T.ITEMS_BY_KEY[key].owner == T.RESEARCHER
 
 
-def test_only_the_three_fully_recorded_items_are_the_apps_alone():
-    assert {i.id for i in T.ITEMS if i.owner == T.APP} == {"11", "12a", "12b"}
+def test_only_the_two_items_the_app_can_record_in_full_are_the_apps():
+    """12a joined the shared items: its sample-size consideration is the researcher's."""
+    assert {i.id for i in T.ITEMS if i.owner == T.APP} == {"11", "12b"}
 
 
 def test_every_item_the_app_helps_with_has_a_mapping_and_no_other_does():
@@ -191,18 +192,26 @@ def test_every_mapping_says_what_the_researcher_adds_unless_the_app_has_it_all()
 TARGET_CLS, TARGET_REG = "target_class", "glucose"
 
 
-def _frame(task: str, missing: bool) -> pd.DataFrame:
+EVENT = "high glucose"
+
+
+def _frame(task: str, missing: bool, named_classes: bool = False) -> pd.DataFrame:
     from tests.conftest import build_classification_df, build_regression_df
     df = build_classification_df(n=240) if task == "classification" else build_regression_df(n=240)
     if not missing:
         df = df.fillna(df.median(numeric_only=True))
+    if named_classes and task == "classification":
+        df[TARGET_CLS] = np.where(df[TARGET_CLS] == 1, EVENT, "normal glucose")
     return df
 
 
 def _build(task: str = "classification", *, missing: bool = True, imputation: str = "median",
            train: bool = True, open_test: bool = True, proba: bool = True,
            class_weight: bool = False, lossy_step: bool = False,
-           warning_insight: bool = False) -> dict:
+           warning_insight: bool = False, named_classes: bool = False,
+           trim: bool = False, rows_filtered: int = 0, prep_options: dict = None,
+           engineered: bool = False, hyperopt: bool = False, external: bool = False,
+           strategy_label: str = None) -> dict:
     """One session, written by the code the pages call, returned as a snapshot."""
     import streamlit as st
     from tests.conftest import inject_uploaded_state
@@ -213,7 +222,7 @@ def _build(task: str = "classification", *, missing: bool = True, imputation: st
     st.session_state.clear()
     ss = st.session_state
     target = TARGET_CLS if task == "classification" else TARGET_REG
-    df = _frame(task, missing)
+    df = _frame(task, missing, named_classes)
 
     # Upload & Audit: the working table's account, the configuration, the record.
     table_ledger.record(action="Started from study.csv", kind=table_ledger.ADD,
@@ -246,21 +255,39 @@ def _build(task: str = "classification", *, missing: bool = True, imputation: st
     assert lockbox and lockbox.get("labels"), "the seal was not drawn"
     ensure_dataset_profile(quiet=True)
 
-    # The split, as page 06 records it: the sealed rows are the test set.
-    sealed = set(lockbox["labels"])
-    te = np.array([i for i in df.index if i in sealed and pd.notna(df.at[i, target])])
-    rest = np.array([i for i in df.index if i not in sealed and pd.notna(df.at[i, target])])
-    rng = np.random.default_rng(42)
-    rng.shuffle(rest)
-    n_va = int(len(rest) * 0.15)
-    va, tr = rest[:n_va], rest[n_va:]
-    X, y = df[features], df[target]
-    ss.update({"X_train": X.loc[tr], "X_val": X.loc[va], "X_test": X.loc[te],
-               "y_train": y.loc[tr], "y_val": y.loc[va], "y_test": y.loc[te],
-               "train_row_labels": list(tr), "val_row_labels": list(va),
-               "test_row_labels": list(te), "feature_names": features})
-    get_provenance().record_split(strategy="stratified random", train_n=len(tr),
-                                  val_n=len(va), test_n=len(te), random_seed=42)
+    # Feature Engineering, as page 03 records it.
+    if engineered:
+        get_provenance().record_feature_engineering(
+            transforms=["Mathematical transforms: +1 features", "Ratio features: +1 features"],
+            n_created=2, n_before=len(features), n_after=len(features) + 2,
+            features_created=(["log1p_bmi", "bmi_div_age"] if engineered != "old" else None))
+        ss["engineered_feature_names"] = ["log1p_bmi", "bmi_div_age"]
+
+    # The split, by the engine page 06 calls, and recorded as page 06 records it.
+    from ml.splits import SplitSpec, make_split
+    spec = SplitSpec(stratify=task == "classification", random_state=42,
+                     target_trim_enabled=trim, target_trim_lower=0.05 if trim else 0.0,
+                     target_trim_upper=0.95 if trim else 1.0,
+                     event_class=EVENT if named_classes else None)
+    sp = make_split(df, features, target, task, spec, list(lockbox["labels"]))
+    ss.update({"X_train": sp.X_train, "X_val": sp.X_val, "X_test": sp.X_test,
+               "y_train": sp.y_train, "y_val": sp.y_val, "y_test": sp.y_test,
+               "train_row_labels": list(sp.train_labels), "val_row_labels": list(sp.val_labels),
+               "test_row_labels": list(sp.test_labels), "feature_names": features,
+               "split_trim_record": sp.trim_record})
+    if sp.class_encoding:
+        ss["target_class_encoding"] = sp.class_encoding
+    label = strategy_label or {"stratified": "stratified random", "random": "random",
+                               "lockbox": "stratified random" if task == "classification"
+                               else "random"}.get(sp.strategy, sp.strategy)
+    if sp.lockbox_applied and not strategy_label:
+        label += " (test set locked at upload, before feature engineering/selection)"
+    get_provenance().record_split(
+        strategy=label, train_n=len(sp.X_train), val_n=len(sp.X_val), test_n=len(sp.X_test),
+        random_seed=42, target_trim_enabled=trim,
+        target_trim_lower=spec.target_trim_lower, target_trim_upper=spec.target_trim_upper,
+        n_trimmed=sp.n_trimmed_rows,
+        trim_test_rows_exempt=bool((sp.trim_record or {}).get("test_rows_exempt")))
 
     # Preprocess: the per-model configuration and the record of it.
     numeric = [c for c in features if pd.api.types.is_numeric_dtype(df[c])]
@@ -273,10 +300,13 @@ def _build(task: str = "classification", *, missing: bool = True, imputation: st
            "numeric_outlier_params": {},
            "categorical_imputation": "most_frequent" if imputation != "none" else "none",
            "categorical_encoding": "onehot", "use_pca": False}
+    cfg.update(prep_options or {})
     ss["preprocessing_config_by_model"] = {model: cfg}
     ss["preprocessing_config"] = {"numeric_features": numeric, "categorical_features": categorical}
     get_provenance().record_preprocessing(configs_by_model={model: cfg},
-                                          imputation_method=imputation)
+                                          imputation_method=imputation,
+                                          rows_filtered=rows_filtered,
+                                          filter_test_rows_exempt=bool(rows_filtered))
     log_methodology("Preprocessing", "Configured preprocessing pipeline",
                     {"imputation": imputation, "scaling": "standard"})
     if not train:
@@ -309,6 +339,8 @@ def _build(task: str = "classification", *, missing: bool = True, imputation: st
     ss["model_results"] = {model: {"metrics": {}}}
     get_provenance().record_training(models_trained=[model], use_cv=False,
                                      class_weight_balanced=class_weight,
+                                     use_hyperopt=hyperopt,
+                                     hyperopt_trials=20 if hyperopt else None,
                                      hyperparameters={model: {}})
     log_methodology("Model Training", f"Trained {model}", {"models": [model]})
 
@@ -323,6 +355,10 @@ def _build(task: str = "classification", *, missing: bool = True, imputation: st
         assert out["opened"] == [model], out
         _after_opening(ss["model_results"], task, basis)
         pm.record_opening_in_provenance(ss["model_results"], basis.label, task, basis)
+    if external:
+        get_provenance().record_external_validation(
+            dataset_name="second_site.csv", n_rows=90, n_features=len(features),
+            models_validated=[model], metrics={model: {"AUC": 0.7}}, n_bootstrap=500)
     return dict(ss)
 
 
@@ -361,7 +397,7 @@ class TestAFullClassificationSession:
     """Trained, test set opened for the marked model, intervals and calibration."""
 
     def test_the_fully_recorded_items_are_covered(self, full):
-        for key in ("missing_data", "data_partitioning", "predictor_handling"):
+        for key in ("missing_data", "predictor_handling"):
             assert _status(full, key) == T.COVERED, (key, _row(full, key).from_app)
         assert "numeric median imputation" in _row(full, "missing_data").from_app
         assert "test n=" in _row(full, "data_partitioning").from_app
@@ -371,12 +407,13 @@ class TestAFullClassificationSession:
         for key in ("study_design", "data_preparation", "outcome_defined",
                     "initial_predictors", "predictors_defined", "sample_size",
                     "model_building", "performance_measures", "model_output",
-                    "training_vs_evaluation", "full_model", "performance_ci"):
+                    "training_vs_evaluation", "full_model", "performance_ci",
+                    "data_partitioning"):
             row = _row(full, key)
             assert row.status == T.PARTLY, (key, row.status, row.from_app)
             assert row.you_add, key
         assert "study.csv" in _row(full, "study_design").from_app
-        assert "threshold of 0.5" in _row(full, "model_output").from_app
+        assert "at least 0.5" in _row(full, "model_output").from_app
         assert "Bootstrap 95% confidence intervals" in _row(full, "performance_ci").from_app
         assert "subgroups" in _row(full, "performance_ci").you_add
         assert "reason" in _row(full, "model_building").you_add
@@ -412,18 +449,18 @@ class TestAFullClassificationSession:
 
     def test_the_score_counts_only_the_items_the_app_can_help_with(self, full):
         done, total = full.get_progress()
-        tally = full.summary()
+        tally = full.summary(T.MAIN)
         assert total == tally[T.COVERED] + tally[T.PARTLY] + tally[T.NOT_YET]
-        assert done == tally[T.COVERED] + tally[T.PARTLY]
+        assert done == tally[T.COVERED], "a partly item is not done"
         assert tally[T.YOURS] >= len(RESEARCHER_ONLY)
-        assert total + tally[T.YOURS] == 65
+        assert total + tally[T.YOURS] == 52, "the abstract items are counted apart"
 
 
 def test_the_profile_counts_name_the_rows_they_describe(full):
     """With a sealed test set the profile is computed on training rows only."""
     note = _row(full, "sample_size").from_app
-    assert "training rows; the sealed test rows are not profiled" in note, note
-    assert "training rows" in _row(full, "missing_data").from_app
+    assert "non-test rows, training and validation together" in note, note
+    assert "non-test rows" in _row(full, "missing_data").from_app
 
 
 class TestTheTestSetNotOpened:
@@ -437,7 +474,7 @@ class TestTheTestSetNotOpened:
 
     def test_the_items_that_do_not_need_the_test_set_are_unchanged(self, sealed):
         assert _status(sealed, "model_building") == T.PARTLY
-        assert _status(sealed, "data_partitioning") == T.COVERED
+        assert _status(sealed, "data_partitioning") == T.PARTLY
 
 
 def test_without_calibration_the_measures_item_does_not_claim_it():
@@ -455,11 +492,13 @@ def test_missing_values_left_unhandled_do_not_cover_the_missing_data_item():
     assert _status(tracker, "missing_data") == T.NOT_YET
 
 
-def test_no_missing_values_at_all_is_a_complete_missing_data_answer():
+def test_no_missing_values_in_the_profiled_rows_says_which_rows():
+    """The profile covers the non-test rows, so the test rows are not vouched for."""
     tracker = _tracker(_build(missing=False, imputation="none", train=False))
     row = _row(tracker, "missing_data")
-    assert row.status == T.COVERED, row.from_app
-    assert "No predictor or outcome values were missing" in row.from_app
+    assert row.status == T.PARTLY, row.from_app
+    assert "No predictor or outcome values were missing (counted on the" in row.from_app
+    assert "rows the profile does not cover" in row.you_add
 
 
 def test_untrained_sessions_leave_the_model_items_not_recorded():
@@ -622,8 +661,10 @@ class TestPageTen:
 
     def test_the_count_is_honest_and_the_source_is_cited(self, page_10_full):
         text = " ".join(m.value for m in page_10_full.markdown)
-        assert "The app has recorded its part of" in text
-        assert "items are yours to complete" in text
+        assert "Main checklist, 52 sub-items." in text
+        assert "Abstract, 13 items." in text
+        assert "are yours alone" in text
+        assert "recorded its part of" not in text
         assert "BMJ 2024;385:e078378" in text
         assert "items addressed" not in text
 
