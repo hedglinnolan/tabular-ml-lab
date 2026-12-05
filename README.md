@@ -138,8 +138,9 @@ never leaves your machine.**
 
 **1. Get the app (once).** On the release page, under **Assets**, click the
 file named `TabularMLLab-v` followed by the version number, ending in `.zip`.
-Unzip it anywhere you like — on Windows, right-click the zip → **Extract All**;
-a Mac unzips it for you. A plain local folder is best — Desktop and Documents
+Unzip it anywhere you like — on Windows, right-click the zip → **Extract All**
+(the Windows starter refuses to run from inside the zip); a Mac unzips it for
+you. A plain local folder is best — Desktop and Documents
 are often synced to OneDrive or iCloud, which slows setup down and syncs tens of
 thousands of library files. The unzipped folder **is** the app — don't delete it
 after setup.
@@ -171,10 +172,13 @@ Lab** icon is now on your Desktop and Start Menu; on Mac, a **Tabular ML Lab**
 app appeared inside the folder (drag it to your Dock if you like). Double-click
 it and the app opens in your browser in seconds, with **no internet needed after
 the first launch.** The browser tab is just the app's window: the icon starts
-the app and the tab shows it.
+the app and the tab shows it. If the app is already running, clicking the icon
+again opens the running app.
 
-**5. Quit when you're done.** Closing the browser tab doesn't stop the app. On
-Windows, close the app's console window — the one the starter opened, or, when
+**5. Quit when you're done.** Click **Quit Tabular ML Lab** in the app's sidebar
+(it appears only when the app runs on your own computer). Closing the browser
+tab doesn't stop the app. You can also quit from outside it: on Windows, close
+the app's console window — the one the starter opened, or, when
 you start from the icon, the small one minimized to your taskbar. On a Mac, if
 you started from `Start Tabular ML Lab.command`, close its Terminal window; the
 app icon runs it in the background instead, so open Activity Monitor and quit
@@ -238,7 +242,7 @@ the address to open instead of opening your browser for you.
 
 The starter uses <a href="https://github.com/astral-sh/uv">uv</a> (a widely
 used open-source tool from Astral) to install a private Python 3.12 and the
-libraries from <code>requirements.txt</code>, then tries the optional extras in
+exact library versions pinned for your platform, then tries the optional extras in
 <code>requirements-optional.txt</code>. The libraries go into
 <code>.venv/</code> beside the app (with uv itself in <code>.tools/</code>); the
 private Python and uv's download cache go into your own user folder — on
