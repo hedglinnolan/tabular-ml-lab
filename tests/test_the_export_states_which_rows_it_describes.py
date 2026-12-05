@@ -68,7 +68,11 @@ def test_a_training_scoped_profile_is_labeled_with_its_n():
     fields = scope_fields()()
     assert fields["row_scope"] == "training"
     assert fields["row_scope_n"] == 168
-    assert "training rows only, n=168" in fields["row_scope_note"]
+    # Every non-test row: training and validation together, not the
+    # training partition alone.
+    assert ("non-test rows only (training and validation together), n=168"
+            in fields["row_scope_note"])
+    assert "training rows only" not in fields["row_scope_note"]
     assert "200" in fields["row_scope_note"], (
         "the note does not say what the training rows are a subset of")
 
@@ -139,7 +143,7 @@ def test_the_missing_data_sentence_names_the_training_population():
         "rates_row_scope": "all", "rates_n_rows": 200,
     })
     assert "2 of 7 features had missing values" in text
-    assert "counted on the 168 training rows" in text, (
+    assert "counted on the 168 non-test rows (training and validation together)" in text, (
         "the feature count is a training-set number presented as a study number")
     assert "over all 200 records" in text, (
         "the rates are whole-frame numbers presented beside a training-set count "

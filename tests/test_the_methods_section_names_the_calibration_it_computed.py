@@ -168,7 +168,10 @@ def test_the_classification_methods_section_keeps_the_claim_that_is_true_there()
     branch, so the original sentence is correct for a classification run and
     stays."""
     text = _methods("classification", ["calibration"])
-    assert FALSE_CLAUSE in text, text[-900:]
+    # The sentence now also names the calibration slope and calibration-in-the-
+    # large, which the headline reports; the probability-scale three stay.
+    assert "reliability diagrams" in text, text[-900:]
+    assert "calibration slope and calibration-in-the-large" in text, text[-900:]
     assert "Brier score" in text and "expected calibration error" in text, text[-900:]
 
 

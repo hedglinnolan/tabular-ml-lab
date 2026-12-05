@@ -214,7 +214,8 @@ def events_per_parameter(minority_class_size: Optional[int],
 
 def epv_sentence(epv: Optional[float],
                  minority_class_size: Optional[int],
-                 n_parameters: Optional[int]) -> str:
+                 n_parameters: Optional[int],
+                 parameters_basis: str = "") -> str:
     """What the app says about an EPV, with the counts and without a verdict.
 
     The bands are the app's own and are labeled as the app's own. **No band says
@@ -227,8 +228,9 @@ def epv_sentence(epv: Optional[float],
     """
     if epv is None or minority_class_size is None or not n_parameters:
         return ""
+    basis = f", {parameters_basis.strip()}" if parameters_basis and parameters_basis.strip() else ""
     counts = (f"{minority_class_size:,} minority-class events for "
-              f"{n_parameters:,} candidate parameters (EPV = {epv:.1f})")
+              f"{n_parameters:,} candidate parameters{basis} (EPV = {epv:.1f})")
     if epv < 5:
         band = ("Very little information per parameter. Overfitting risk is "
                 "high for any model.")

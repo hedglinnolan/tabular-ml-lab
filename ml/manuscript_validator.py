@@ -431,9 +431,15 @@ def validate_manuscript_bundle(
     )
 
     expected_feature_names = context.get("feature_names_for_manuscript") or []
+    # Identifier and join-key columns are kept out of Table 1 on purpose
+    # (`utils.table1_settings.export_table1_features`), and so is the column
+    # Table 1 is stratified by, which becomes its columns rather than a row.
+    from utils.table1_settings import is_identifier_column
+    _strata = context.get("table1_group")
     missing_table1_features = [
         feature_name for feature_name in expected_feature_names
-        if not _table1_contains_feature(table1_df, feature_name)
+        if not is_identifier_column(feature_name) and feature_name != _strata
+        and not _table1_contains_feature(table1_df, feature_name)
     ]
     checks.append(
         ManuscriptValidationCheck(
@@ -545,8 +551,16 @@ def validate_manuscript_bundle(
 
     original_count = feature_counts.get("original")
     selected_count = feature_counts.get("selected")
+    # Selection reduces the set it SCREENED, which is the candidate set when
+    # engineering added columns. Comparing against the original count alone
+    # failed a correct abstract whenever engineering added k columns and
+    # selection removed k (10 -> 11 -> 10): the set did shrink, from 11. A
+    # reduction is denied only when neither count is larger than the result.
+    candidate_count = feature_counts.get("candidate")
     reduction_language = bool(re.search(r"feature selection|retained .* predictors|reduced", abstract_section or "", re.IGNORECASE))
-    should_not_reduce = original_count is not None and selected_count is not None and original_count == selected_count
+    should_not_reduce = (original_count is not None and selected_count is not None
+                         and original_count == selected_count
+                         and (candidate_count is None or candidate_count == selected_count))
     checks.append(
         ManuscriptValidationCheck(
             name="Abstract feature-selection language matches actual reduction",
@@ -555,7 +569,8 @@ def validate_manuscript_bundle(
             detail=(
                 "No reduction language detected."
                 if not (should_not_reduce and reduction_language)
-                else f"Abstract still describes feature reduction even though original={original_count} and selected={selected_count}."
+                else (f"Abstract still describes feature reduction even though original={original_count}, "
+                      f"candidate={candidate_count} and selected={selected_count}.")
             ),
             # `MISC-029`. `should_not_reduce` needs BOTH counts; with either
             # absent it is False and the verdict is PASS whatever the abstract

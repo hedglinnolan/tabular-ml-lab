@@ -58,7 +58,8 @@ def test_the_abstract_states_the_discrimination():
         bootstrap_results=None,
     )
     joined = " ".join(sections.values())
-    assert "AUC of 0.8800" in joined, joined
+    # The headline leads with the AUC (`ml.headline_metrics`).
+    assert "had AUC = 0.880" in joined, joined
 
 
 def test_the_results_prose_names_the_auc():

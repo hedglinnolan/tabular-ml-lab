@@ -290,13 +290,15 @@ def test_the_methods_sentence_names_only_the_models_each_analysis_reached(monkey
         explainability_methods=["permutation_importance", "shap"],
     )
 
+    # Models are named by their display names (`_publication_model_label`).
+    from ml.publication import _publication_model_label as _label
     shap_sentence = [s for s in text.split(". ") if "SHapley" in s]
     assert shap_sentence, text
-    assert "svr" not in shap_sentence[0], shap_sentence[0]
-    assert "ridge" in shap_sentence[0], shap_sentence[0]
+    assert _label("svr") not in shap_sentence[0], shap_sentence[0]
+    assert _label("ridge") in shap_sentence[0], shap_sentence[0]
     # Permutation importance reached both, and still says so.
     perm_sentence = [s for s in text.split(". ") if "Permutation importance" in s]
-    assert perm_sentence and "svr" in perm_sentence[0], perm_sentence
+    assert perm_sentence and _label("svr") in perm_sentence[0], perm_sentence
     # SHAP quotes the rows it explained, not the whole held-out set.
     assert "using 200 test observations" in text, text
     assert "using 150 test observations" not in text.split("SHapley")[-1]

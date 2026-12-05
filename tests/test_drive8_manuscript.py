@@ -147,7 +147,9 @@ def test_drive8_21_the_shared_predicate_reads_engineered_columns_only():
     # candidate set SMALLER than the original one is not evidence of a stage.
     assert feature_engineering_ran({"original": 27, "candidate": 19,
                                     "selected": 27}) is False
-    assert feature_engineering_ran({"original": 26, "candidate": 27}) is True
+    # Nor is a LARGER candidate set: with no engineered count recorded nothing
+    # is inferred (`original` is often the post-selection list).
+    assert feature_engineering_ran({"original": 26, "candidate": 27}) is False
     assert feature_engineering_ran(None) is False
     assert feature_engineering_ran({"engineered": 9}) is True
 

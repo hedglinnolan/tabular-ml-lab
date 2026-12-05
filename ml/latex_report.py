@@ -21,34 +21,75 @@ from datetime import datetime
 logger = logging.getLogger(__name__)
 
 
-def compile_latex_to_pdf(latex_source: str, timeout: int = 30) -> Optional[bytes]:
+#: Lines of the pdflatex log shown when a compile fails.
+_PDF_LOG_TAIL_LINES = 25
+
+
+def compile_latex_to_pdf(latex_source: str, timeout: int = 30,
+                         diagnostics: Optional[Dict[str, Any]] = None) -> Optional[bytes]:
     """Compile a LaTeX source string to PDF bytes using pdflatex.
 
     Returns the PDF bytes, or None if pdflatex is unavailable or compilation
     failed. Runs pdflatex twice so cross-references resolve.
 
+    `diagnostics`, when given, is filled with `pdflatex_found` and, on a
+    failure, `log_tail` (the end of pdflatex's log) and `error`. A missing
+    pdflatex and a compile that failed are different problems, and the page
+    used to describe both as the first.
+
     Used by Page 10 to render the in-app PDF preview, and by integration
     tests to verify the compile pipeline end-to-end.
     """
-    if not shutil.which("pdflatex"):
+    diag = diagnostics if diagnostics is not None else {}
+    diag['pdflatex_found'] = bool(shutil.which("pdflatex"))
+    if not diag['pdflatex_found']:
         return None
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
             tex_path = os.path.join(tmpdir, "manuscript.tex")
             with open(tex_path, "w", encoding="utf-8") as f:
                 f.write(latex_source)
+            run = None
             for _ in range(2):
-                subprocess.run(
-                    ["pdflatex", "-interaction=nonstopmode", "-output-directory", tmpdir, tex_path],
-                    capture_output=True, text=True, timeout=timeout,
+                # Run inside the folder on the bare file name. A Windows temp
+                # path is often written in its short form ("RESEAR~1"),
+                # and TeX reads "~" as a command, so an absolute path made
+                # pdflatex stop on "I can't find file" before reading a line.
+                run = subprocess.run(
+                    ["pdflatex", "-interaction=nonstopmode", "manuscript.tex"],
+                    capture_output=True, text=True, timeout=timeout, cwd=tmpdir,
                 )
             pdf_path = os.path.join(tmpdir, "manuscript.pdf")
             if os.path.exists(pdf_path):
                 with open(pdf_path, "rb") as f:
                     return f.read()
+            log_path = os.path.join(tmpdir, "manuscript.log")
+            log_text = ""
+            if os.path.exists(log_path):
+                with open(log_path, encoding="utf-8", errors="replace") as f:
+                    log_text = f.read()
+            elif run is not None:
+                log_text = (run.stdout or "") + (run.stderr or "")
+            diag['log_tail'] = "\n".join(log_text.splitlines()[-_PDF_LOG_TAIL_LINES:])
     except Exception as exc:
         logger.debug("PDF compilation failed: %s", exc)
+        diag['error'] = f"{type(exc).__name__}: {exc}"
     return None
+
+
+def pdf_failure_message(diagnostics: Optional[Dict[str, Any]]) -> str:
+    """What the PDF tab says when no PDF came back, from `compile_latex_to_pdf`'s
+    diagnostics. A failed compile is not a missing pdflatex."""
+    diag = diagnostics or {}
+    fallback = ("Download the `.tex` file and compile locally, or paste into "
+                "[Overleaf](https://overleaf.com).")
+    if diag.get('pdflatex_found') is False:
+        return f"PDF compilation requires `pdflatex` installed on the server. {fallback}"
+    if diag.get('pdflatex_found'):
+        detail = (" The end of its log is below." if diag.get('log_tail')
+                  else f" ({diag['error']})" if diag.get('error') else "")
+        return f"`pdflatex` is installed, but the PDF compile failed.{detail} {fallback}"
+    return f"The PDF could not be compiled. {fallback}"
 
 
 def _normalize_generated_latex_text(text: str) -> str:
@@ -235,12 +276,68 @@ def _format_abstract_predictor_sentence(feature_counts: Dict[str, Any], feature_
     return f"The final modeling set contained {selected_count} predictors."
 
 
+def _format_abstract_models_sentence(context: Dict[str, Any],
+                                     resolved_results: Dict[str, Any]) -> str:
+    """How many models were trained, and which were marked for the paper.
+
+    The scores are the marked models' only, because only they were scored on
+    the test set; the count of models compared is every model trained. This
+    said "{len(scores)} models were compared", so a run that trained four and
+    marked two said two, and a run that marked none said zero.
+    """
+    trained = list(context.get('models_trained') or [])
+    n_trained = len(trained) or len(resolved_results or {})
+    if not n_trained:
+        return ""
+    lead = ("1 model was trained" if n_trained == 1
+            else f"{n_trained} models were trained and compared")
+    if 'models_marked' not in context:
+        return lead + "."
+    marked = list(context.get('models_marked') or [])
+    if not marked:
+        return (lead + "; none was marked for the paper, so none was scored on "
+                "the test set.")
+    names = _human_join([_model_display_name(m) for m in marked])
+    if n_trained > 1 and set(marked) == set(trained):
+        return lead + "; all were marked for the paper and scored on the test set."
+    verb = "was" if len(marked) == 1 else "were"
+    return (lead + f"; {names} {verb} marked for the paper and scored on the "
+            "test set.")
+
+
+def _abstract_results_per_model(task_type: str, resolved_results: Dict[str, Any],
+                                resolved_bootstrap: Dict[str, Any]) -> List[str]:
+    """The abstract's Results when no primary model was named.
+
+    One clause per model the export reports, in the order reported, so no
+    model reads as the result. Regression gives the RMSE, classification the
+    AUC, each with its bootstrap interval when one exists.
+    """
+    metric, key = (('RMSE', 'RMSE') if task_type == 'regression' else ('AUC', 'ROC-AUC'))
+    clauses = []
+    for model_key, result in resolved_results.items():
+        metrics = (result or {}).get('metrics', {}) or {}
+        value = metrics.get(key, metrics.get(metric))
+        if value is None:
+            continue
+        text = f"{_model_display_name(model_key)} had an {metric} of {value:.4f}"
+        ci = (resolved_bootstrap or {}).get(model_key, {}).get(metric)
+        if ci and hasattr(ci, 'ci_lower') and hasattr(ci, 'ci_upper'):
+            text += f" (95% CI: [{ci.ci_lower:.4f}, {ci.ci_upper:.4f}])"
+        clauses.append(text)
+    if not clauses:
+        return []
+    return [f"No primary model was named. On the test set, {_human_join(clauses)}."]
+
+
 _CALIBRATION_METRIC_LABELS = (
     ('brier_score', 'Brier score', 4),
     ('ece', 'expected calibration error', 4),
     ('mce', 'maximum calibration error', 4),
     ('c_statistic', 'c-statistic', 3),
-    ('weak_slope', 'weak calibration slope', 3),
+    # Named as Train & Compare names it. "Weak calibration slope" was the
+    # hierarchy's rung, not the quantity's name.
+    ('weak_slope', 'calibration slope', 3),
     ('weak_intercept', 'calibration-in-the-large', 3),
     ('calibration_slope', 'calibration slope', 3),
     ('calibration_intercept', 'calibration-in-the-large', 3),
@@ -359,10 +456,13 @@ def _build_structured_abstract_sections(
     target_stats = context.get('target_stats') or {}
     top_features = context.get('top_features') or []
 
+    # The primary model as named, or the only model reported. With several
+    # reported and none named there is no "the" result: the first key of the
+    # results dict used to be reported as if it were the primary model's.
     best_model_key = (
         manuscript_facts.get('manuscript_primary_model')
         or manuscript_facts.get('best_model_by_metric')
-        or next(iter(resolved_results.keys()), None)
+        or (next(iter(resolved_results.keys())) if len(resolved_results) == 1 else None)
     )
     best_result = resolved_results.get(best_model_key, {}) if best_model_key else {}
     metrics_dict = best_result.get('metrics', {})
@@ -383,7 +483,7 @@ def _build_structured_abstract_sections(
     methods_sentence = (
         f"{_format_abstract_population_sentence(upload_n, analysis_n, n_train, n_val, n_test)} "
         f"{_format_abstract_predictor_sentence(feature_counts, resolved_feature_names)} "
-        f"{_split_sentence}{len(resolved_results)} models were compared."
+        f"{_split_sentence}{_format_abstract_models_sentence(context, resolved_results)}"
     )
 
     results_bits = []
@@ -411,18 +511,24 @@ def _build_structured_abstract_sections(
                     f"{int(round((1 - r2) * 100))}% unexplained."
                 )
         else:
-            primary_metric = 'F1' if metrics_dict.get('F1') is not None else 'Accuracy'
-            primary_val = metrics_dict.get(primary_metric)
-            if primary_val is not None:
-                results_bits.append(
-                    f"On the test set, {model_label} had {primary_metric} {primary_val:.4f}."
-                )
-            # ml/eval.py stores the metric as 'ROC-AUC'; 'AUC' is the key the
-            # bootstrap and the baselines use. Reading only 'AUC' here kept this
-            # sentence silent for every classification manuscript.
-            auc = metrics_dict.get('ROC-AUC', metrics_dict.get('AUC'))
-            if auc is not None:
-                results_bits.append(f"Discrimination was supported by an AUC of {auc:.4f}.")
+            # Discrimination and calibration first — the AUC with its interval,
+            # the calibration slope and calibration-in-the-large — then F1 and
+            # accuracy at the 0.5 threshold, as Train & Compare reports them.
+            # This led with an unlabeled F1 and added the AUC after it.
+            from ml.headline_metrics import classification_parts, prose
+            parts = (context.get('test_headline_by_model') or {}).get(best_model_key)
+            if not parts:
+                from ml.eval import f1_display_name
+                parts = classification_parts(
+                    metrics_dict, resolved_bootstrap.get(best_model_key), None,
+                    multiclass="macro" in f1_display_name().lower())
+            said = prose([tuple(p) for p in parts])
+            if said:
+                results_bits.append(f"On the test set, {model_label} had {said}.")
+    elif resolved_results:
+        # No primary model: one clause per model reported, none singled out.
+        results_bits.extend(_abstract_results_per_model(
+            task_type, resolved_results, resolved_bootstrap))
 
     if top_features:
         results_bits.append(
@@ -431,13 +537,11 @@ def _build_structured_abstract_sections(
     if not results_bits:
         results_bits.append("[INVESTIGATOR: summarize the key results and any leading predictors].")
 
+    # The conclusion is the author's. A fixed sentence calling the results
+    # "measurable predictive signal" was printed here whatever they were.
     conclusions_bits = [
         "[INVESTIGATOR: interpret the practical importance of these findings and note key limitations]."
     ]
-    if task_type == 'regression':
-        conclusions_bits.insert(0, "These results indicate measurable predictive signal but still leave substantial unexplained variation.")
-    else:
-        conclusions_bits.insert(0, "These results indicate measurable predictive signal that requires domain interpretation before use.")
 
     return {
         'background_objective': " ".join(background_bits),
@@ -454,6 +558,7 @@ _DRAFT_SECTION_ALIASES = {
     'methods': 'methods',
     'results': 'results',
     'discussion': 'discussion',
+    'declarations': 'declarations',
 }
 
 
@@ -484,6 +589,13 @@ def _split_draft_markdown(markdown_text: str) -> List[Tuple[str, str]]:
     return sections
 
 
+#: The draft's "How to read this draft" blockquote (`ManuscriptDraft.
+#: OWNERSHIP_PREAMBLE`), up to the blank line that ends it.
+_OWNERSHIP_PREAMBLE_RE = re.compile(
+    r"^[ \t]*>[ \t]*\*\*How to read this draft\.\*\*.*?(?:\n[ \t]*\n|\Z)",
+    re.DOTALL | re.MULTILINE)
+
+
 def _convert_markdown_to_latex(markdown_text: str) -> Dict[str, Any]:
     """Convert the compiled markdown draft to LaTeX, section by section.
 
@@ -505,7 +617,7 @@ def _convert_markdown_to_latex(markdown_text: str) -> Dict[str, Any]:
            'unmapped': List[Tuple[str, str]]}`` — LaTeX, not markdown.
     """
     out: Dict[str, Any] = {'methods': "", 'results': "", 'discussion': "",
-                           'unmapped': []}
+                           'declarations': "", 'unmapped': []}
     if not markdown_text:
         return out
 
@@ -597,8 +709,12 @@ def _convert_markdown_to_latex(markdown_text: str) -> Dict[str, Any]:
         return text
     
     for heading, body in _split_draft_markdown(markdown_text):
-        # The text before the first heading is the draft's ownership preamble;
-        # it introduces the Methods, which is where it already appeared.
+        # The text before the first heading is the draft's ownership preamble,
+        # a note to the author on how to read the Markdown draft. It is not
+        # manuscript text, and it used to open the .tex/PDF Methods section.
+        # Anything else written before the first heading still goes there.
+        if heading == "":
+            body = _OWNERSHIP_PREAMBLE_RE.sub("", body)
         key = 'methods' if heading == "" else _draft_section_key(heading)
         latex = convert_section(body)
         if not latex.strip():
@@ -619,22 +735,78 @@ def _convert_markdown_to_latex(markdown_text: str) -> Dict[str, Any]:
 _BOOTSTRAP_METRIC_ALIAS = {"ROC-AUC": "AUC"}
 
 
+def _headline_latex_table(model_results: Dict[str, Dict],
+                          headlines: Dict[str, Any]) -> Tuple[List[str], List[List[str]]]:
+    """Header and rows for the classification table from the composed headlines.
+
+    Discrimination and calibration first (AUC with its interval, calibration
+    slope, calibration-in-the-large), then F1 and accuracy at the 0.5
+    threshold — Train & Compare's columns (`ml.headline_metrics`).
+    """
+    from ml.headline_metrics import cell
+    labels: List[str] = []
+    for name in model_results:
+        for label, _value, _ci in (headlines.get(name) or []):
+            if label not in labels:
+                labels.append(label)
+    rows = []
+    for name in model_results:
+        by_label = {p[0]: p for p in (headlines.get(name) or [])}
+        row = [_escape_latex(_model_display_name(name))]
+        for label in labels:
+            p = by_label.get(label)
+            row.append(_escape_latex(cell(p[1], p[2])) if p else "---")
+        rows.append(row)
+
+    def _has_interval(label: str) -> bool:
+        return any(p[2] for n in model_results for p in (headlines.get(n) or [])
+                   if p[0] == label)
+    header = [_escape_latex(l) + (r" [95\% CI]" if _has_interval(l) else "")
+              for l in labels]
+    return header, rows
+
+
 def _metrics_to_latex_table(
     model_results: Dict[str, Dict],
     task_type: str = "regression",
     bootstrap_results: Optional[Dict] = None,
+    headlines: Optional[Dict[str, Any]] = None,
+    sealed: bool = True,
 ) -> str:
-    """Generate a LaTeX metrics comparison table with width containment."""
+    """Generate a LaTeX metrics comparison table with width containment.
+
+    `sealed` False (no test set sealed at upload) drops "held-out" from the
+    caption: any target-aware step run before training saw the test rows.
+    """
+    held = "held-out " if sealed else ""
+    if task_type != "regression" and headlines and any(headlines.get(n) for n in model_results):
+        header, rows = _headline_latex_table(model_results, headlines)
+        if header:
+            col_spec = "p{3.5cm}" + "c" * len(header)
+            # Two classes: F1 and accuracy are read at the 0.5 threshold. Three
+            # or more: each row gets its most probable class, so no cut-off.
+            note = (" F1 and accuracy are read at the 0.5 probability threshold."
+                    if any("threshold" in h for h in header) else "")
+            lines = [r"\begin{table}[htbp]", r"\begin{spacing}{1.0}", r"\centering",
+                     r"\caption{Model performance on the " + held + "test set." + note + "}",
+                     r"\label{tab:model_performance}",
+                     r"\begin{adjustbox}{max width=\textwidth}", r"\footnotesize",
+                     r"\begin{tabular}{" + col_spec + "}", r"\toprule",
+                     "Model & " + " & ".join(header) + r" \\", r"\midrule"]
+            lines += [" & ".join(r) + r" \\" for r in rows]
+            lines += [r"\bottomrule", r"\end{tabular}", r"\end{adjustbox}",
+                      r"\end{spacing}", r"\end{table}"]
+            return "\n".join(lines)
     if task_type == "regression":
         metric_names = ["RMSE", "MAE", "R2", "MedianAE"]
-        caption = "Model performance on the held-out test set (regression metrics)."
+        caption = f"Model performance on the {held}test set (regression metrics)."
     else:
         # 'ROC-AUC' is the key ml/eval.py writes. This list said 'AUC', which
         # no classification result ever contained, so the filter below dropped
         # the discipline's headline metric from every manuscript table while
         # the app and the markdown report showed it.
         metric_names = ["Accuracy", "F1", "ROC-AUC"]
-        caption = "Model performance on the held-out test set (classification metrics)."
+        caption = f"Model performance on the {held}test set (classification metrics)."
 
     # Determine which metrics are actually present
     all_metrics = set()
@@ -949,6 +1121,8 @@ def generate_latex_report(
     sections.append(r"\section{Introduction}")
     sections.append("")
     sections.append(_styled_placeholder("[PLACEHOLDER: Provide background on the clinical/research context and rationale for developing this prediction model. Cite relevant prior work.]"))
+    sections.append("")
+    sections.append(_styled_placeholder("[INVESTIGATOR: describe any known health inequalities between sociodemographic groups relevant to this outcome or its care (TRIPOD+AI 3c).]"))
     sections.append(r"""
 \subsection{Objectives}""")
     sections.append(_styled_placeholder("[PLACEHOLDER: State the specific objectives of this study, including whether you are developing, validating, or both.]"))
@@ -959,6 +1133,7 @@ def generate_latex_report(
     sections.append("")
 
     draft_discussion = ""
+    draft_declarations = ""
     draft_unmapped: List[Tuple[str, str]] = []
     if methods_section:
         # Convert markdown to LaTeX properly
@@ -971,6 +1146,7 @@ def generate_latex_report(
         draft_results = _demote_results_subsections(draft_latex['results'])
         draft_discussion = _normalize_generated_latex_text(draft_latex['discussion']).strip()
         draft_unmapped = draft_latex['unmapped']
+        draft_declarations = _normalize_generated_latex_text(draft_latex.get('declarations') or "").strip()
     else:
         draft_results = ""
         sections.append(r"""
@@ -1059,23 +1235,35 @@ def generate_latex_report(
                 f"The primary model was \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}}, "
                 f"chosen on {_escape_latex(why)}."
             )
-        sections.append("Table \\ref{tab:model_performance} summarizes held-out performance across the evaluated models.")
-        sections.append(_metrics_to_latex_table(model_results, task_type, bootstrap_results))
+        _held = "held-out " if (manuscript_context or {}).get('test_set_sealed', True) else ""
+        sections.append(f"Table \\ref{{tab:model_performance}} summarizes {_held or 'test-set '}"
+                        f"performance across the evaluated models.")
+        sections.append(_metrics_to_latex_table(
+            model_results, task_type, bootstrap_results,
+            headlines=(manuscript_context or {}).get('test_headline_by_model'),
+            sealed=bool((manuscript_context or {}).get('test_set_sealed', True))))
 
         baselines = manuscript_facts.get('baseline_results') or {}
         if baselines:
+            # The baselines' plain names, as Train & Compare shows them ("Plain
+            # logistic regression", not "Baseline: Logistic Regression", which
+            # read as the researcher's model), and F1 named for its class.
+            from ml.baseline_models import baseline_display_name, baseline_metric_label
+            from ml.eval import f1_display_name as _f1_name
             b_parts = []
             b_recipes = []
             for bname, bdata in baselines.items():
                 metrics = (bdata or {}).get('metrics', {})
-                m_txt = ", ".join(f"{_escape_latex(str(k))} = {v:.4f}" for k, v in metrics.items())
-                b_parts.append(f"{_escape_latex(str(bname))} ({m_txt})")
+                m_txt = ", ".join(
+                    f"{_escape_latex(baseline_metric_label(k, _f1_name()))} = {v:.4f}"
+                    for k, v in metrics.items())
+                b_parts.append(f"{_escape_latex(baseline_display_name(bname))} ({m_txt})")
                 recipe = (bdata or {}).get('preprocessing')
                 if recipe and recipe not in b_recipes:
                     b_recipes.append(recipe)
             sections.append(
                 "For reference, null and simple baseline models evaluated on the same "
-                "held-out test set achieved: " + "; ".join(b_parts) + "."
+                + _held + "test set achieved: " + "; ".join(b_parts) + "."
             )
             # `MODELS-009`: "the same held-out test set" is true and "the same
             # preprocessing" is not — the baselines have their own fixed recipe.
@@ -1381,6 +1569,13 @@ def generate_latex_report(
         sections.append("")
         sections.append("")
 
+    # ── Declarations ── the TRIPOD+AI items only the authors can supply.
+    if draft_declarations:
+        sections.append(r"""
+\section*{Declarations}""")
+        sections.append(draft_declarations)
+        sections.append("")
+
     # ── References ──
     sections.append(r"""
 \section*{References}
@@ -1406,11 +1601,18 @@ def generate_latex_report(
 
 \subsection{TRIPOD+AI Checklist}""")
     sections.append(_styled_placeholder("[See the exported TRIPOD+AI checklist CSV]"))
+    from ml.publication import software_versions_sentence as _sw_sentence
+    _sw = _sw_sentence((manuscript_context or {}).get('software_versions'),
+                       (manuscript_context or {}).get('app_version'),
+                       (manuscript_context or {}).get('code_commit'))
     sections.append(r"""
-\subsection{Reproducibility}
-This analysis was conducted using Tabular ML Lab (Python). Full reproducibility manifest including software versions, random seeds, and data hashes is available in the exported analysis package.
-
-""")
+\subsection{Reproducibility}""")
+    sections.append(
+        "This analysis was conducted using Tabular ML Lab"
+        + (f" ({_escape_latex(_sw)})" if _sw else " (Python)")
+        + ". Full reproducibility manifest including software versions, random seeds, and "
+        "data hashes is available in the exported analysis package.")
+    sections.append("")
 
     # FIX 7: Decision Audit Trail in LaTeX supplementary
     from ml.publication import generate_decision_audit_trail

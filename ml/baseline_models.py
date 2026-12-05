@@ -42,6 +42,27 @@ BASELINE_PREPROCESSING_DESCRIPTION = (
 )
 
 
+#: The baselines' plain names, as Train & Compare shows them: "Logistic
+#: Regression" here is the baseline's own model, not the researcher's, and must
+#: not read as the same thing.
+PLAIN_BASELINE_NAMES = {"Mean": "Predict the mean",
+                        "Majority Class": "Predict the majority class",
+                        "Linear Regression": "Plain linear regression",
+                        "Logistic Regression": "Plain logistic regression"}
+
+
+def baseline_display_name(name: str) -> str:
+    """'Baseline: Logistic Regression' -> 'Plain logistic regression'."""
+    short = str(name).replace("Baseline: ", "")
+    return PLAIN_BASELINE_NAMES.get(short, short)
+
+
+def baseline_metric_label(key: str, f1_name: str = "F1") -> str:
+    """A baseline metric's name in prose: F1 named for its class, R² and AUC as
+    the page writes them."""
+    return {"F1": f1_name, "R2": "R²", "ROC-AUC": "AUC"}.get(str(key), str(key))
+
+
 def build_baseline_preprocessor(X_train):
     """The baselines' own preprocessor — independent of any user model."""
     from sklearn.compose import ColumnTransformer

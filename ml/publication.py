@@ -270,13 +270,20 @@ def _resolve_workflow_feature_counts(
     # fallback for a session that never wrote a provenance record.
     _prov_fs = None
     _prov_upload = None
+    _prov_fe = None
     try:
         from utils.workflow_provenance import get_provenance
         _provenance = get_provenance()
         _prov_fs = getattr(_provenance, 'feature_selection', None)
         _prov_upload = getattr(_provenance, 'upload', None)
+        _prov_fe = getattr(_provenance, 'feature_engineering', None)
     except Exception:
         pass
+    # The engineered count is RECORDED or it is unknown. The feature-engineering
+    # record is the authority; the session's list of engineered names is the
+    # fallback for a session that never wrote one.
+    if _prov_fe is not None and getattr(_prov_fe, 'n_features_created', None) is not None:
+        engineered_count = int(_prov_fe.n_features_created)
     if _prov_fs is not None:
         if getattr(_prov_fs, 'n_features_before', None) is not None:
             candidate_count = _prov_fs.n_features_before
@@ -294,7 +301,8 @@ def _resolve_workflow_feature_counts(
         selected_features = st.session_state.get('selected_features') or []
         if pre_fe:
             original_count = len(pre_fe)
-        engineered_count = len(engineered_names) if engineered_names else engineered_count
+        if engineered_count is None and 'engineered_feature_names' in st.session_state:
+            engineered_count = len(engineered_names)
         engineered_candidate_count = len(pre_fe) + len(engineered_names) if pre_fe else None
         if engineered_candidate_count is not None:
             if candidate_count is None or candidate_count < engineered_candidate_count:
@@ -312,8 +320,12 @@ def _resolve_workflow_feature_counts(
     if candidate_count is None:
         candidate_count = selected_count
 
-    if engineered_count is None and original_count is not None and candidate_count is not None:
-        engineered_count = max(candidate_count - original_count, 0)
+    # NO ENGINEERED COUNT IS INFERRED. This used to set it to `candidate -
+    # original`, and `original` is routinely the post-selection list (a
+    # selection overwrites `feature_cols`) while `candidate` is what selection
+    # screened — so a session that never opened Feature Engineering drafted
+    # "feature engineering yielded 3 candidates". Unrecorded stays None, and
+    # every surface then says nothing about engineering.
 
     # The SCREENING step's own two numbers, kept separate from the applied set
     # they are routinely confused with (`DRIVE-072`): the methods ranked
@@ -352,21 +364,17 @@ def feature_engineering_ran(feature_counts: Optional[Dict[str, Any]]) -> bool:
     none recorded the FE clause is not written — the funnel sentence states the
     counts the record supports and claims no stage.
 
-    Where no engineered count was resolved at all, the direction of the two
-    counts still settles it: engineering only ADDS columns, so `candidate >
-    original` is evidence of a stage and `candidate < original` — the drive's
-    19 against 27 — never is.
+    Where no engineered count was recorded, nothing is inferred from the other
+    counts: `original` is often the post-selection list and `candidate` what
+    selection screened, so `candidate > original` drafted a stage on sessions
+    that never opened Feature Engineering.
     """
     counts = feature_counts or {}
     engineered = counts.get('engineered')
-    if engineered is not None:
-        try:
-            return int(engineered) > 0
-        except (TypeError, ValueError):
-            return False
-    original, candidate = counts.get('original'), counts.get('candidate')
+    if engineered is None:
+        return False
     try:
-        return bool(original and candidate and int(candidate) > int(original))
+        return int(engineered) > 0
     except (TypeError, ValueError):
         return False
 
@@ -398,6 +406,36 @@ def _feature_selection_method_label(method: str) -> str:
     }
     key = str(method or '').strip().lower()
     return labels.get(key, str(method or '').strip())
+
+
+#: Package names as a Methods section writes them (manifest key -> name).
+_SOFTWARE_NAMES = (("python", "Python"), ("sklearn", "scikit-learn"), ("numpy", "NumPy"),
+                   ("pandas", "pandas"), ("scipy", "SciPy"), ("statsmodels", "statsmodels"),
+                   ("streamlit", "Streamlit"), ("shap", "SHAP"), ("optuna", "Optuna"),
+                   ("xgboost", "XGBoost"), ("lightgbm", "LightGBM"), ("torch", "PyTorch"))
+
+
+def software_versions_sentence(versions: Optional[Dict[str, Any]],
+                               app_version: Optional[str] = None,
+                               commit: Optional[str] = None) -> str:
+    """'version 1.0.0, commit 9cbdc85; Python 3.12.13, scikit-learn 1.8.0, ...'.
+
+    From the reproducibility manifest the export writes, so the Methods and the
+    manifest name the same versions. The commit is named only when it is one (a
+    stamp such as "not a git checkout" is left out). Empty with nothing recorded.
+    """
+    bits = []
+    if app_version:
+        bits.append(f"version {app_version}")
+    c = str(commit or "").strip()
+    if c and " " not in c:
+        bits.append(f"commit {c}")
+    pkgs = [f"{name} {versions[key]}" for key, name in _SOFTWARE_NAMES
+            if (versions or {}).get(key) and str(versions[key]) != "unknown"]
+    lead = ", ".join(bits)
+    if pkgs:
+        return f"{lead}; {', '.join(pkgs)}" if lead else ", ".join(pkgs)
+    return lead
 
 
 def stability_methods_sentence(params: Optional[Dict[str, Any]] = None) -> str:
@@ -649,6 +687,310 @@ def external_validation_sentence(record: Optional[Dict[str, Any]]) -> str:
             f"at import: {'; '.join(str(r) for r in repairs)}.")
     parts.append(" ")
     return "".join(parts)
+
+
+def interpretability_methods_text(logged_steps: Dict[str, List[Dict[str, Any]]],
+                                  explainability_methods: Optional[List[str]],
+                                  task_type: str, n_test: int) -> str:
+    """The Methods text for the explainability analyses: each method, what it
+    measures, the models and the rows it was computed on (the development rows
+    for every model; the test rows too for models whose test set was opened).
+    Empty when none ran. Shared by `generate_methods_section` and the narrative
+    engine, so the two drafts describe the same analyses the same way.
+    """
+    sections: List[str] = []
+    # Explainability - check both parameter and session state
+    explainability_to_mention = set(explainability_methods or [])
+    
+    # Check session state for SHAP and Bland-Altman
+    try:
+        import streamlit as st
+        if st.session_state.get('shap_results'):
+            explainability_to_mention.add('shap')
+        if st.session_state.get('bland_altman_results'):
+            explainability_to_mention.add('bland_altman')
+    except ImportError:
+        pass
+    
+    if explainability_to_mention:
+        
+        # FIX 3: Extract model list and sample size from explainability log
+        explainability_models = []
+        # ...and the per-method breakdown, when the producer supplied one.
+        # `details['models']` is a single flat list ORed across every analysis,
+        # so a model whose SHAP was declined at its feature count but whose
+        # permutation importance succeeded still appears in it — and the
+        # sentence below would then claim SHAP for a model that never got it.
+        # `details['models_by_analysis']` is per-method and wins where present;
+        # entries written before it existed fall back to the flat list.
+        explainability_models_by_method: Dict[str, List[str]] = {}
+        # How many held-out observations SHAP actually explained. The row count
+        # below used to be the full test-set size, which is not what was
+        # explained: the evaluation sample is capped at the page's slider, and
+        # at 50 rows on the model-agnostic kernel path.
+        shap_eval_rows: List[int] = []
+        # Which rows the analyses read (decision D14): the development rows for
+        # every model, recorded as {'part', 'n'}, and the test rows in addition
+        # for opened models marked for the paper. An entry written before the
+        # page recorded its rows was computed on the test set, and is described
+        # that way.
+        explain_rows: Optional[Dict[str, Any]] = None
+        explain_test_models: Dict[str, List[str]] = {}
+        explain_n_test = 0
+        shap_eval_rows_test: List[int] = []
+        explainability_entries = logged_steps.get('Explainability', [])
+        if explainability_entries:
+            for entry in explainability_entries:
+                details = entry.get('details', {})
+                models = details.get('models', [])
+                if models:
+                    explainability_models.extend(models)
+                for _method, _ms in (details.get('models_by_analysis') or {}).items():
+                    if _ms:
+                        explainability_models_by_method.setdefault(_method, [])
+                        explainability_models_by_method[_method].extend(_ms)
+                shap_eval_rows.extend(
+                    int(r) for r in (details.get('shap_n_eval_rows') or []) if r)
+                if isinstance(details.get('rows'), dict):
+                    explain_rows = details['rows']
+                for _method, _ms in (details.get('test_rows_models_by_analysis') or {}).items():
+                    explain_test_models.setdefault(_method, []).extend(_ms or [])
+                explain_n_test = int(details.get('n_test_rows') or explain_n_test or 0)
+                shap_eval_rows_test.extend(
+                    int(r) for r in (details.get('shap_n_eval_rows_test') or []) if r)
+        explain_test_models = {k: list(dict.fromkeys(v)) for k, v in explain_test_models.items()}
+        shap_eval_rows_test = sorted(set(shap_eval_rows_test))
+        # Deduplicate models, preserving first-seen order so the sentence reads
+        # the same way twice.
+        explainability_models = list(dict.fromkeys(explainability_models))
+        explainability_models_by_method = {
+            k: list(dict.fromkeys(v))
+            for k, v in explainability_models_by_method.items()
+        }
+        shap_eval_rows = sorted(set(shap_eval_rows))
+
+        method_descriptions = {
+            "permutation_importance": (
+                "Permutation importance was computed to assess feature contributions by "
+                "measuring the decrease in "
+                + ("accuracy" if str(task_type).lower().startswith("classif") else "R²")
+                + " when each feature was randomly shuffled."),
+            "shap": "SHapley Additive exPlanations (SHAP) values were computed to quantify the contribution of each feature to individual predictions.",
+            "partial_dependence": (
+                "Partial dependence plots were generated to visualize the marginal effect of "
+                "individual features on the predicted outcome, over a grid spanning each "
+                "feature's 5th to 95th percentile."),
+            "calibration": (
+                "Model calibration was assessed with the calibration slope and "
+                "calibration-in-the-large (a logistic recalibration of the outcome on "
+                "the logit of the predicted risk), reliability diagrams, "
+                "Brier score, and expected calibration error (ECE)."
+                if str(task_type).lower().startswith("classif") else
+                "Model calibration was assessed by regressing the observed "
+                "outcome on the predicted value; the calibration slope (1.0 "
+                "indicates perfect calibration), calibration-in-the-large "
+                "(the calibration intercept with the slope fixed at 1, which "
+                "is the mean of observed minus predicted; 0.0 indicates no "
+                "systematic bias) and R² are reported. "
+                "Reliability diagrams, the Brier score and the expected "
+                "calibration error are defined for predicted probabilities "
+                "and were not computed for this continuous outcome."
+            ),
+            "subgroup": "Subgroup analysis was performed to evaluate model performance across clinically relevant subgroups.",
+            "decision_curve": "Decision curve analysis was performed to assess the clinical utility of the model at various probability thresholds.",
+            "bland_altman": "Bland-Altman analysis was performed to assess agreement between model predictions.",
+        }
+        
+        # The rows the sentences name: the recorded development rows, or the
+        # test set for an entry written before the rows were recorded.
+        _part_noun = {"val": "validation", "train": "training", "test": "test"}
+        if explain_rows:
+            _rows_noun = _part_noun.get(str(explain_rows.get('part')), "validation")
+            _rows_n = int(explain_rows.get('n') or 0)
+        else:
+            _rows_noun, _rows_n = "test", n_test
+
+        def _rows_used(eval_rows: List[int], n_rows: int, noun: str, the: bool) -> str:
+            # Fewer rows than the set are a seeded random sample of it
+            # (`ml.regime.shap_row_sample`), and the sentence says so.
+            _of = (f" of the {n_rows:,}" if n_rows > 0 and eval_rows
+                   and eval_rows[-1] < n_rows else "")
+            _sample = "a random sample of " if _of else ""
+            if eval_rows:
+                return (f" using {_sample}{eval_rows[0]:,}{_of} {noun} observations"
+                        if len(eval_rows) == 1 else
+                        f" using {_sample}between {eval_rows[0]:,} and {eval_rows[-1]:,}"
+                        f"{_of} {noun} observations, depending on the model")
+            if n_rows > 0:
+                return f" using {'the ' if the else ''}{n_rows:,} {noun} observations"
+            return ""
+
+        for method in sorted(explainability_to_mention):
+            desc = method_descriptions.get(method, f"{method} analysis was performed.")
+            # FIX 3: Add model scope and sample size
+            _method_models = explainability_models_by_method.get(
+                method, explainability_models)
+            if method in ['permutation_importance', 'shap'] and _method_models:
+                # Display names, not session keys ("glm, logreg"): this text is
+                # the Methods of both drafts.
+                model_list = _oxford_join([_publication_model_label(m) for m in _method_models])
+                desc = desc.rstrip('.') + f" for {model_list}"
+                # SHAP names the rows it actually explained; the others run on
+                # every row of the set they name.
+                _rows = shap_eval_rows if method == 'shap' else []
+                desc += _rows_used(_rows, _rows_n, _rows_noun, bool(explain_rows)) + "."
+                if explain_rows and _rows_noun == "training":
+                    desc += (" There was no validation set, so these are the rows the "
+                             "models were fitted on and the result is optimistic.")
+                _also = explain_test_models.get(method) or []
+                if explain_rows and _also:
+                    _rows_t = shap_eval_rows_test if method == 'shap' else []
+                    desc += (f" For {_oxford_join([_publication_model_label(m) for m in _also])}, "
+                             f"marked for the paper, it was also "
+                             f"computed after the test set was opened for "
+                             f"{'that model' if len(_also) == 1 else 'those models'},"
+                             + _rows_used(_rows_t, explain_n_test, "test", True) + ".")
+            elif method == 'partial_dependence' and explain_rows and _rows_n:
+                desc = desc.rstrip('.') + (
+                    f", averaged over a random 2,000 of the {_rows_n:,} {_rows_noun} observations."
+                    if _rows_n > 2000 else
+                    f", averaged over the {_rows_n:,} {_rows_noun} observations.")
+            sections.append(f"{desc} ")
+
+    return "".join(sections).strip()
+
+
+def sensitivity_methods_text(logged_steps: Dict[str, List[Dict[str, Any]]]) -> str:
+    """The Methods text for the sensitivity analyses, with the rows each one
+    re-split or scored. Empty when none ran. Shared by `generate_methods_section`
+    and the narrative engine.
+    """
+    sections: List[str] = []
+    # Sensitivity Analysis — check methodology log and session state
+    _has_seed_sensitivity = False
+    _has_feature_dropout = False
+    try:
+        import streamlit as st
+        _has_seed_sensitivity = st.session_state.get('sensitivity_seed_results') is not None
+        _has_feature_dropout = st.session_state.get('sensitivity_dropout_results') is not None
+    except ImportError:
+        pass
+    
+    # Also check methodology log
+    if 'Sensitivity Analysis' in logged_steps:
+        for entry in logged_steps['Sensitivity Analysis']:
+            action = entry.get('action', '')
+            if 'seed' in action.lower():
+                _has_seed_sensitivity = True
+            if 'dropout' in action.lower():
+                _has_feature_dropout = True
+    
+    if _has_seed_sensitivity or _has_feature_dropout:
+        
+        # Collect ALL seed sensitivity entries (may have multiple models)
+        seed_entries = []
+        dropout_entries = []
+        if 'Sensitivity Analysis' in logged_steps:
+            for entry in logged_steps['Sensitivity Analysis']:
+                action = entry.get('action', '').lower()
+                if 'seed' in action:
+                    seed_entries.append(entry.get('details', {}))
+                if 'dropout' in action:
+                    dropout_entries.append(entry.get('details', {}))
+        
+        if seed_entries:
+            seed_entries = _dedupe_latest_by(seed_entries, ('model', 'metric'))
+            if len(seed_entries) == 1:
+                d = seed_entries[0]
+                sections.append(
+                    f"Seed stability analysis was performed on {_publication_model_label(d.get('model', '?'))} "
+                    f"using {d.get('n_seeds', 'multiple')} random seeds to assess sensitivity of "
+                    f"{d.get('metric', 'the primary metric')} to random initialization. "
+                )
+            else:
+                models_str = ", ".join(
+                    f"{_publication_model_label(d.get('model', '?'))} ({d.get('metric', '?')}, {d.get('n_seeds', '?')} seeds)"
+                    for d in seed_entries
+                )
+                sections.append(
+                    f"Seed stability analysis was performed on {models_str} "
+                    f"to assess sensitivity to random initialization. "
+                )
+            # What each seed re-split (decision D14): the development rows only.
+            _seed_rows = seed_entries[-1]
+            if _seed_rows.get('rows') == 'development':
+                _n_dev = int(_seed_rows.get('n_development_rows') or 0)
+                _n_held = int(_seed_rows.get('n_held_out_per_seed') or 0)
+                _which = ("training and validation"
+                          if int(_seed_rows.get('n_validation_rows') or 0) else "training")
+                sections.append(
+                    f"Each seed drew a fresh split of the {_n_dev:,} development observations "
+                    f"({_which}) into training and held-out parts, retrained the model, and "
+                    f"scored the held-out part (about {_n_held:,} observations); the test set "
+                    f"was not used. "
+                )
+
+            # Include actual results from session state for the most recent run
+            try:
+                seed_df = st.session_state.get('sensitivity_seed_results')
+                if seed_df is not None:
+                    # Report results for the last seed entry's metric
+                    last_metric = seed_entries[-1].get('metric', '')
+                    last_model = _publication_model_label(seed_entries[-1].get('model', '?'))
+                    if last_metric and last_metric in seed_df.columns:
+                        valid = seed_df[last_metric].dropna()
+                        if len(valid) > 1:
+                            cv = valid.std() / abs(valid.mean()) * 100 if valid.mean() != 0 else 0
+                            sections.append(
+                                f"For {last_model}, the coefficient of variation across seeds was {cv:.1f}%, "
+                                f"with {last_metric} ranging from {valid.min():.4f} to {valid.max():.4f} "
+                                f"(mean: {valid.mean():.4f}, SD: {valid.std():.4f}). "
+                            )
+            except Exception:
+                pass
+        
+        if dropout_entries:
+            dropout_entries = _dedupe_latest_by(dropout_entries, ('model', 'metric'))
+            if len(dropout_entries) == 1:
+                d = dropout_entries[0]
+                sections.append(
+                    f"Feature dropout analysis was performed on {_publication_model_label(d.get('model', '?'))}, "
+                    f"neutralizing each of {d.get('n_features_tested', '')} features in turn (holding it at "
+                    f"its training median, or mode for a categorical feature, so the column stays but its "
+                    f"variation is gone) and retraining to measure the impact on "
+                    f"{d.get('metric', 'the primary metric')}. "
+                )
+            else:
+                parts = []
+                for d in dropout_entries:
+                    parts.append(
+                        f"{_publication_model_label(d.get('model', '?'))} "
+                        f"({d.get('n_features_tested', '?')} features, {d.get('metric', '?')})"
+                    )
+                sections.append(
+                    f"Feature dropout analysis was performed on {' and '.join(parts)}, "
+                    f"neutralizing each feature in turn (holding it at its training median, or mode for a "
+                    f"categorical feature) and retraining to measure the impact. "
+                )
+            # The rows the refits were scored on (decision D14).
+            _drop_rows = dropout_entries[-1].get('rows')
+            if isinstance(_drop_rows, dict) and _drop_rows.get('n'):
+                _noun = {"val": "validation", "train": "training"}.get(
+                    str(_drop_rows.get('part')), "validation")
+                _test_rows = dropout_entries[-1].get('test_rows')
+                sections.append(
+                    f"Each retrained model was scored on the {int(_drop_rows['n']):,} {_noun} "
+                    f"observations"
+                    + (", the rows the models were fitted on, so the impacts are optimistic"
+                       if _noun == "training" else "")
+                    + (f", and, for this model marked for the paper, also on the "
+                       f"{int(_test_rows.get('n') or 0):,} test observations after the test "
+                       f"set was opened"
+                       if isinstance(_test_rows, dict) and _test_rows.get('n') else "")
+                    + ". "
+                )
+
+    return "".join(sections).strip()
 
 
 def generate_methods_section(
@@ -1110,7 +1452,9 @@ def generate_methods_section(
         _scope_n = missing_data_summary.get('row_scope_n')
         _counted_in = ""
         if _scope == 'training' and _scope_n:
-            _counted_in = f", counted on the {_scope_n:,} training rows"
+            # The non-test rows: training and validation together.
+            _counted_in = (f", counted on the {_scope_n:,} non-test rows "
+                           f"(training and validation together)")
         _rates_over = ""
         if (missing_data_summary.get('rates_row_scope') == 'all'
                 and missing_data_summary.get('rates_n_rows')):
@@ -1665,284 +2009,16 @@ def generate_methods_section(
     if external_validation:
         sections.append(external_validation_sentence(ext_record))
 
-    # Explainability - check both parameter and session state
-    explainability_to_mention = set(explainability_methods or [])
-    
-    # Check session state for SHAP and Bland-Altman
-    try:
-        import streamlit as st
-        if st.session_state.get('shap_results'):
-            explainability_to_mention.add('shap')
-        if st.session_state.get('bland_altman_results'):
-            explainability_to_mention.add('bland_altman')
-    except ImportError:
-        pass
-    
-    if explainability_to_mention:
+    _interp = interpretability_methods_text(logged_steps, explainability_methods,
+                                            task_type, n_test)
+    if _interp:
         sections.append("\n\n### Model Interpretability\n")
-        
-        # FIX 3: Extract model list and sample size from explainability log
-        explainability_models = []
-        # ...and the per-method breakdown, when the producer supplied one.
-        # `details['models']` is a single flat list ORed across every analysis,
-        # so a model whose SHAP was declined at its feature count but whose
-        # permutation importance succeeded still appears in it — and the
-        # sentence below would then claim SHAP for a model that never got it.
-        # `details['models_by_analysis']` is per-method and wins where present;
-        # entries written before it existed fall back to the flat list.
-        explainability_models_by_method: Dict[str, List[str]] = {}
-        # How many held-out observations SHAP actually explained. The row count
-        # below used to be the full test-set size, which is not what was
-        # explained: the evaluation sample is capped at the page's slider, and
-        # at 50 rows on the model-agnostic kernel path.
-        shap_eval_rows: List[int] = []
-        # Which rows the analyses read (decision D14): the development rows for
-        # every model, recorded as {'part', 'n'}, and the test rows in addition
-        # for opened models marked for the paper. An entry written before the
-        # page recorded its rows was computed on the test set, and is described
-        # that way.
-        explain_rows: Optional[Dict[str, Any]] = None
-        explain_test_models: Dict[str, List[str]] = {}
-        explain_n_test = 0
-        shap_eval_rows_test: List[int] = []
-        explainability_entries = logged_steps.get('Explainability', [])
-        if explainability_entries:
-            for entry in explainability_entries:
-                details = entry.get('details', {})
-                models = details.get('models', [])
-                if models:
-                    explainability_models.extend(models)
-                for _method, _ms in (details.get('models_by_analysis') or {}).items():
-                    if _ms:
-                        explainability_models_by_method.setdefault(_method, [])
-                        explainability_models_by_method[_method].extend(_ms)
-                shap_eval_rows.extend(
-                    int(r) for r in (details.get('shap_n_eval_rows') or []) if r)
-                if isinstance(details.get('rows'), dict):
-                    explain_rows = details['rows']
-                for _method, _ms in (details.get('test_rows_models_by_analysis') or {}).items():
-                    explain_test_models.setdefault(_method, []).extend(_ms or [])
-                explain_n_test = int(details.get('n_test_rows') or explain_n_test or 0)
-                shap_eval_rows_test.extend(
-                    int(r) for r in (details.get('shap_n_eval_rows_test') or []) if r)
-        explain_test_models = {k: list(dict.fromkeys(v)) for k, v in explain_test_models.items()}
-        shap_eval_rows_test = sorted(set(shap_eval_rows_test))
-        # Deduplicate models, preserving first-seen order so the sentence reads
-        # the same way twice.
-        explainability_models = list(dict.fromkeys(explainability_models))
-        explainability_models_by_method = {
-            k: list(dict.fromkeys(v))
-            for k, v in explainability_models_by_method.items()
-        }
-        shap_eval_rows = sorted(set(shap_eval_rows))
+        sections.append(_interp + " ")
 
-        method_descriptions = {
-            "permutation_importance": (
-                "Permutation importance was computed to assess feature contributions by "
-                "measuring the decrease in "
-                + ("accuracy" if str(task_type).lower().startswith("classif") else "R²")
-                + " when each feature was randomly shuffled."),
-            "shap": "SHapley Additive exPlanations (SHAP) values were computed to quantify the contribution of each feature to individual predictions.",
-            "partial_dependence": (
-                "Partial dependence plots were generated to visualize the marginal effect of "
-                "individual features on the predicted outcome, over a grid spanning each "
-                "feature's 5th to 95th percentile."),
-            "calibration": (
-                "Model calibration was assessed using reliability diagrams, "
-                "Brier score, and expected calibration error (ECE)."
-                if str(task_type).lower().startswith("classif") else
-                "Model calibration was assessed by regressing the observed "
-                "outcome on the predicted value; the calibration slope (1.0 "
-                "indicates perfect calibration), calibration-in-the-large "
-                "(the calibration intercept with the slope fixed at 1, which "
-                "is the mean of observed minus predicted; 0.0 indicates no "
-                "systematic bias) and R² are reported. "
-                "Reliability diagrams, the Brier score and the expected "
-                "calibration error are defined for predicted probabilities "
-                "and were not computed for this continuous outcome."
-            ),
-            "subgroup": "Subgroup analysis was performed to evaluate model performance across clinically relevant subgroups.",
-            "decision_curve": "Decision curve analysis was performed to assess the clinical utility of the model at various probability thresholds.",
-            "bland_altman": "Bland-Altman analysis was performed to assess agreement between model predictions.",
-        }
-        
-        # The rows the sentences name: the recorded development rows, or the
-        # test set for an entry written before the rows were recorded.
-        _part_noun = {"val": "validation", "train": "training", "test": "test"}
-        if explain_rows:
-            _rows_noun = _part_noun.get(str(explain_rows.get('part')), "validation")
-            _rows_n = int(explain_rows.get('n') or 0)
-        else:
-            _rows_noun, _rows_n = "test", n_test
-
-        def _rows_used(eval_rows: List[int], n_rows: int, noun: str, the: bool) -> str:
-            # Fewer rows than the set are a seeded random sample of it
-            # (`ml.regime.shap_row_sample`), and the sentence says so.
-            _of = (f" of the {n_rows:,}" if n_rows > 0 and eval_rows
-                   and eval_rows[-1] < n_rows else "")
-            _sample = "a random sample of " if _of else ""
-            if eval_rows:
-                return (f" using {_sample}{eval_rows[0]:,}{_of} {noun} observations"
-                        if len(eval_rows) == 1 else
-                        f" using {_sample}between {eval_rows[0]:,} and {eval_rows[-1]:,}"
-                        f"{_of} {noun} observations, depending on the model")
-            if n_rows > 0:
-                return f" using {'the ' if the else ''}{n_rows:,} {noun} observations"
-            return ""
-
-        for method in sorted(explainability_to_mention):
-            desc = method_descriptions.get(method, f"{method} analysis was performed.")
-            # FIX 3: Add model scope and sample size
-            _method_models = explainability_models_by_method.get(
-                method, explainability_models)
-            if method in ['permutation_importance', 'shap'] and _method_models:
-                model_list = ', '.join(_method_models)
-                desc = desc.rstrip('.') + f" for {model_list}"
-                # SHAP names the rows it actually explained; the others run on
-                # every row of the set they name.
-                _rows = shap_eval_rows if method == 'shap' else []
-                desc += _rows_used(_rows, _rows_n, _rows_noun, bool(explain_rows)) + "."
-                if explain_rows and _rows_noun == "training":
-                    desc += (" There was no validation set, so these are the rows the "
-                             "models were fitted on and the result is optimistic.")
-                _also = explain_test_models.get(method) or []
-                if explain_rows and _also:
-                    _rows_t = shap_eval_rows_test if method == 'shap' else []
-                    desc += (f" For {', '.join(_also)}, marked for the paper, it was also "
-                             f"computed after the test set was opened for "
-                             f"{'that model' if len(_also) == 1 else 'those models'},"
-                             + _rows_used(_rows_t, explain_n_test, "test", True) + ".")
-            elif method == 'partial_dependence' and explain_rows and _rows_n:
-                desc = desc.rstrip('.') + (
-                    f", averaged over a random 2,000 of the {_rows_n:,} {_rows_noun} observations."
-                    if _rows_n > 2000 else
-                    f", averaged over the {_rows_n:,} {_rows_noun} observations.")
-            sections.append(f"{desc} ")
-
-    # Sensitivity Analysis — check methodology log and session state
-    _has_seed_sensitivity = False
-    _has_feature_dropout = False
-    try:
-        import streamlit as st
-        _has_seed_sensitivity = st.session_state.get('sensitivity_seed_results') is not None
-        _has_feature_dropout = st.session_state.get('sensitivity_dropout_results') is not None
-    except ImportError:
-        pass
-    
-    # Also check methodology log
-    if 'Sensitivity Analysis' in logged_steps:
-        for entry in logged_steps['Sensitivity Analysis']:
-            action = entry.get('action', '')
-            if 'seed' in action.lower():
-                _has_seed_sensitivity = True
-            if 'dropout' in action.lower():
-                _has_feature_dropout = True
-    
-    if _has_seed_sensitivity or _has_feature_dropout:
+    _sens = sensitivity_methods_text(logged_steps)
+    if _sens:
         sections.append("\n\n### Sensitivity Analysis\n")
-        
-        # Collect ALL seed sensitivity entries (may have multiple models)
-        seed_entries = []
-        dropout_entries = []
-        if 'Sensitivity Analysis' in logged_steps:
-            for entry in logged_steps['Sensitivity Analysis']:
-                action = entry.get('action', '').lower()
-                if 'seed' in action:
-                    seed_entries.append(entry.get('details', {}))
-                if 'dropout' in action:
-                    dropout_entries.append(entry.get('details', {}))
-        
-        if seed_entries:
-            seed_entries = _dedupe_latest_by(seed_entries, ('model', 'metric'))
-            if len(seed_entries) == 1:
-                d = seed_entries[0]
-                sections.append(
-                    f"Seed stability analysis was performed on {_publication_model_label(d.get('model', '?'))} "
-                    f"using {d.get('n_seeds', 'multiple')} random seeds to assess sensitivity of "
-                    f"{d.get('metric', 'the primary metric')} to random initialization. "
-                )
-            else:
-                models_str = ", ".join(
-                    f"{_publication_model_label(d.get('model', '?'))} ({d.get('metric', '?')}, {d.get('n_seeds', '?')} seeds)"
-                    for d in seed_entries
-                )
-                sections.append(
-                    f"Seed stability analysis was performed on {models_str} "
-                    f"to assess sensitivity to random initialization. "
-                )
-            # What each seed re-split (decision D14): the development rows only.
-            _seed_rows = seed_entries[-1]
-            if _seed_rows.get('rows') == 'development':
-                _n_dev = int(_seed_rows.get('n_development_rows') or 0)
-                _n_held = int(_seed_rows.get('n_held_out_per_seed') or 0)
-                _which = ("training and validation"
-                          if int(_seed_rows.get('n_validation_rows') or 0) else "training")
-                sections.append(
-                    f"Each seed drew a fresh split of the {_n_dev:,} development observations "
-                    f"({_which}) into training and held-out parts, retrained the model, and "
-                    f"scored the held-out part (about {_n_held:,} observations); the test set "
-                    f"was not used. "
-                )
-
-            # Include actual results from session state for the most recent run
-            try:
-                seed_df = st.session_state.get('sensitivity_seed_results')
-                if seed_df is not None:
-                    # Report results for the last seed entry's metric
-                    last_metric = seed_entries[-1].get('metric', '')
-                    last_model = _publication_model_label(seed_entries[-1].get('model', '?'))
-                    if last_metric and last_metric in seed_df.columns:
-                        valid = seed_df[last_metric].dropna()
-                        if len(valid) > 1:
-                            cv = valid.std() / abs(valid.mean()) * 100 if valid.mean() != 0 else 0
-                            sections.append(
-                                f"For {last_model}, the coefficient of variation across seeds was {cv:.1f}%, "
-                                f"with {last_metric} ranging from {valid.min():.4f} to {valid.max():.4f} "
-                                f"(mean: {valid.mean():.4f}, SD: {valid.std():.4f}). "
-                            )
-            except Exception:
-                pass
-        
-        if dropout_entries:
-            dropout_entries = _dedupe_latest_by(dropout_entries, ('model', 'metric'))
-            if len(dropout_entries) == 1:
-                d = dropout_entries[0]
-                sections.append(
-                    f"Feature dropout analysis was performed on {_publication_model_label(d.get('model', '?'))}, "
-                    f"neutralizing each of {d.get('n_features_tested', '')} features in turn (holding it at "
-                    f"its training median, or mode for a categorical feature, so the column stays but its "
-                    f"variation is gone) and retraining to measure the impact on "
-                    f"{d.get('metric', 'the primary metric')}. "
-                )
-            else:
-                parts = []
-                for d in dropout_entries:
-                    parts.append(
-                        f"{_publication_model_label(d.get('model', '?'))} "
-                        f"({d.get('n_features_tested', '?')} features, {d.get('metric', '?')})"
-                    )
-                sections.append(
-                    f"Feature dropout analysis was performed on {' and '.join(parts)}, "
-                    f"neutralizing each feature in turn (holding it at its training median, or mode for a "
-                    f"categorical feature) and retraining to measure the impact. "
-                )
-            # The rows the refits were scored on (decision D14).
-            _drop_rows = dropout_entries[-1].get('rows')
-            if isinstance(_drop_rows, dict) and _drop_rows.get('n'):
-                _noun = {"val": "validation", "train": "training"}.get(
-                    str(_drop_rows.get('part')), "validation")
-                _test_rows = dropout_entries[-1].get('test_rows')
-                sections.append(
-                    f"Each retrained model was scored on the {int(_drop_rows['n']):,} {_noun} "
-                    f"observations"
-                    + (", the rows the models were fitted on, so the impacts are optimistic"
-                       if _noun == "training" else "")
-                    + (f", and, for this model marked for the paper, also on the "
-                       f"{int(_test_rows.get('n') or 0):,} test observations after the test "
-                       f"set was opened"
-                       if isinstance(_test_rows, dict) and _test_rows.get('n') else "")
-                    + ". "
-                )
+        sections.append(_sens + " ")
 
     # Software - get actual versions
     try:

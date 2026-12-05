@@ -301,15 +301,16 @@ def test_the_report_does_not_list_the_scan_under_addressed(builder, target, task
     assert findings, f"no finding text on {leak_ids} — nothing to look for"
 
     narrative = ledger.narrative_for_report()
-    head, sep, tail = narrative.partition("Accepted/unresolved observations:")
+    # The open entries' heading (it read "Accepted/unresolved observations:").
+    head, sep, tail = narrative.partition("Recorded and accepted:")
     assert sep, (
         "the report narrative has no unresolved section at all after a "
         f"read-only scan, so the blocker is reported nowhere. narrative:\n{narrative}"
     )
     for f in findings:
         assert f not in head, (
-            "the leakage blocker is reported under 'Addressed observations' / in "
-            "the 'N were addressed during the modeling workflow' count after a "
+            "the leakage blocker is reported under 'Acted on during the workflow' / "
+            "in the 'N were acted on during the workflow' count after a "
             f"diagnostic that removed nothing. narrative:\n{narrative}"
         )
         assert f in tail, (
