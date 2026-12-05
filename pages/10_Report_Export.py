@@ -2414,8 +2414,8 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     # until now all four existed only as an `st.warning` on page 06, which the
     # reader of this file never saw.
     try:
-        from utils.cohort_export import (branch_dir, cohort_report_section,
-                                         same_partition)
+        from utils.cohort_export import (branch_dir, branch_has_models,
+                                         cohort_report_section, same_partition)
         from utils.cohorts import (BRANCH_ARCHIVE_KEY as _ARCHIVE_KEY,
                                    active_cohort, branch_key,
                                    comparison_caveats, completed_runs)
@@ -2432,8 +2432,9 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         if len(_banked) >= 2:
             _active = branch_key(_run)
             _bundled = [
-                ("Everyone" if k == ("", "") else f"{k[0]} = {k[1]}", branch_dir(k))
-                for k in (st.session_state.get(_ARCHIVE_KEY) or {})
+                ("Everyone" if k == ("", "") else f"{k[0]} = {k[1]}", branch_dir(k),
+                 branch_has_models(_snap))
+                for k, _snap in (st.session_state.get(_ARCHIVE_KEY) or {}).items()
                 if k != _active and same_partition(k, _active)
             ]
             report_lines.extend(cohort_report_section(
