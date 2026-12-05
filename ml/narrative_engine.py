@@ -701,8 +701,13 @@ class NarrativeEngine:
                 elif isinstance(payload, dict):
                     frozen_metrics[model_key] = dict(payload)
             if frozen_metrics:
+                # Scores only for the models the test set was opened for
+                # (`MINE-027` below); the list of models TRAINED is not this
+                # dict's keys. Overwriting it here made "the following model
+                # candidates were trained" name one of four.
                 self.ctx["metrics_by_model"] = frozen_metrics
-                self.ctx["models_trained"] = list(frozen_metrics.keys())
+                if not self.ctx.get("models_trained"):
+                    self.ctx["models_trained"] = list(frozen_metrics.keys())
             # `MINE-027`: kept OUT of metrics_by_model on purpose — that dict is
             # iterated as scores. The N the metrics were computed on travels in
             # its own slot and is stated in prose.
@@ -741,6 +746,12 @@ class NarrativeEngine:
                     key for key in _spoke_about_cv
                     if selected_results[key].get("cv_results")
                 ]
+
+        # Every model trained, as the export recorded it. Preferred to the
+        # provenance list only because it is the same session's later word.
+        _trained = self.manuscript_context.get("models_trained")
+        if _trained:
+            self.ctx["models_trained"] = list(_trained)
 
         manuscript_primary = (
             self.manuscript_context.get("manuscript_primary_model")
@@ -1311,6 +1322,9 @@ class NarrativeEngine:
         parts.append(
             f"The following model candidates were trained and compared: {models_str}."
         )
+        _marked_sentence = self._marked_models_sentence()
+        if _marked_sentence:
+            parts.append(_marked_sentence)
 
         # Model-selection rationale (a TRIPOD reporting item) — compiled from
         # the coach's recorded reasoning rather than reconstructed from memory.
@@ -1918,12 +1932,16 @@ class NarrativeEngine:
                 else:
                     parts.append(f"{model_label} was selected as the primary model. ")
         
-        # Note if multiple models were compared
+        # Note if multiple models were compared: every model trained, then the
+        # ones marked for the paper, which are the only ones with test results.
         if len(models) > 1:
             parts.append(
                 f"Performance was compared across {len(models)} candidate models "
                 f"({', '.join(self._model_name(m) for m in models)}). "
             )
+            _marked_sentence = self._marked_models_sentence()
+            if _marked_sentence:
+                parts.append(_marked_sentence + " ")
 
         # No sentence reads a pattern off the models' scores here: the family
         # comparison ranked TEST metrics within a 5% tolerance, and the
@@ -2221,6 +2239,31 @@ class NarrativeEngine:
         if len(metrics) == 1:
             return next(iter(metrics.keys()))
         return ""
+
+    def _marked_models_sentence(self) -> str:
+        """Which of the trained models were marked for the paper, if recorded.
+
+        The marked models are the only ones the test set was opened for, so the
+        sentence says that too. Nothing is said when the caller recorded nothing
+        about marks, or when no model was marked (the primary-model sentence
+        states that case).
+        """
+        marked = self.ctx.get("models_marked") or []
+        if not marked:
+            return ""
+        trained = self.ctx.get("models_trained") or []
+        names = _oxford_join([self._model_name(m) for m in marked])
+        if len(marked) == len(trained) and set(marked) == set(trained):
+            if len(marked) == 1:
+                return (f"{names} was marked for the paper and scored on the "
+                        f"test set.")
+            return (f"All {len(marked)} were marked for the paper and scored on "
+                    f"the test set.")
+        if len(marked) == 1:
+            return (f"{names} was marked for the paper; only it was scored on "
+                    f"the test set.")
+        return (f"{names} were marked for the paper; only they were scored on "
+                f"the test set.")
 
     def _no_primary_sentence(self) -> str:
         """Why no primary model was named, from what the export recorded.

@@ -235,6 +235,35 @@ def _format_abstract_predictor_sentence(feature_counts: Dict[str, Any], feature_
     return f"The final modeling set contained {selected_count} predictors."
 
 
+def _format_abstract_models_sentence(context: Dict[str, Any],
+                                     resolved_results: Dict[str, Any]) -> str:
+    """How many models were trained, and which were marked for the paper.
+
+    The scores are the marked models' only, because only they were scored on
+    the test set; the count of models compared is every model trained. This
+    said "{len(scores)} models were compared", so a run that trained four and
+    marked two said two, and a run that marked none said zero.
+    """
+    trained = list(context.get('models_trained') or [])
+    n_trained = len(trained) or len(resolved_results or {})
+    if not n_trained:
+        return ""
+    lead = ("1 model was trained" if n_trained == 1
+            else f"{n_trained} models were trained and compared")
+    if 'models_marked' not in context:
+        return lead + "."
+    marked = list(context.get('models_marked') or [])
+    if not marked:
+        return (lead + "; none was marked for the paper, so none was scored on "
+                "the test set.")
+    names = _human_join([_model_display_name(m) for m in marked])
+    if n_trained > 1 and set(marked) == set(trained):
+        return lead + "; all were marked for the paper and scored on the test set."
+    verb = "was" if len(marked) == 1 else "were"
+    return (lead + f"; {names} {verb} marked for the paper and scored on the "
+            "test set.")
+
+
 _CALIBRATION_METRIC_LABELS = (
     ('brier_score', 'Brier score', 4),
     ('ece', 'expected calibration error', 4),
@@ -383,7 +412,7 @@ def _build_structured_abstract_sections(
     methods_sentence = (
         f"{_format_abstract_population_sentence(upload_n, analysis_n, n_train, n_val, n_test)} "
         f"{_format_abstract_predictor_sentence(feature_counts, resolved_feature_names)} "
-        f"{_split_sentence}{len(resolved_results)} models were compared."
+        f"{_split_sentence}{_format_abstract_models_sentence(context, resolved_results)}"
     )
 
     results_bits = []

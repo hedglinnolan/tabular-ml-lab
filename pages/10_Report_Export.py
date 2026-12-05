@@ -675,6 +675,9 @@ def _build_manuscript_context(
         'primary_selection_criteria': primary_selection_criteria,
         # Nothing in this export was chosen on the test set (D14).
         'selected_on_holdout': False,
+        # Every model trained. The prose lists these and then names the marked
+        # ones; the scores above stay restricted to the marked ones.
+        'models_trained': list(trained_models.keys()),
         # The models marked for the paper (the only ones the test set was
         # opened for). Left out when a restored session holds marks whose test results were
         # not restored: "none was marked" would then be false.
