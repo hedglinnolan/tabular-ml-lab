@@ -171,8 +171,13 @@ st.markdown("""
 _WORKING_TREE_SUFFIX = '+wt'
 
 
-def _git_commit() -> Optional[str]:
+def _git_commit(why: Optional[list] = None) -> Optional[str]:
     """The commit this export was produced at, or None outside a repository.
+
+    `why`, when given, receives the reason for a None: 'not a checkout' when
+    git says this is not a repository, 'unreadable' when git did not answer (a
+    timeout, a missing binary, an ownership refusal). The two read differently
+    in the report: a timeout is not evidence that there is no checkout.
 
     `DRIVE8-31`. The reproducibility manifest reported `'commit': 'n/a'` — a
     record whose one job is to say which code produced these numbers, declining
@@ -187,9 +192,15 @@ def _git_commit() -> Optional[str]:
             cwd=root, capture_output=True, text=True, timeout=5,
         )
         if head.returncode != 0:
+            _err = str(getattr(head, 'stderr', '') or '').lower()
+            if why is not None:
+                why.append('not a checkout' if (not _err or 'not a git repository' in _err)
+                           else 'unreadable')
             return None
         commit = head.stdout.strip()
         if not commit:
+            if why is not None:
+                why.append('unreadable')
             return None
         dirty = subprocess.run(
             ['git', 'status', '--porcelain'],
@@ -201,14 +212,22 @@ def _git_commit() -> Optional[str]:
             commit += _WORKING_TREE_SUFFIX
         return commit
     except (OSError, subprocess.SubprocessError):
+        if why is not None:
+            why.append('unreadable')
         return None
 
 
 def get_git_info() -> Dict[str, str]:
     """Get app version info for export metadata. Excludes branch name to avoid leaking deployment details."""
-    commit = _git_commit()
-    return {'app_version': '1.0.0',
-            'commit': commit if commit else 'not a git checkout'}
+    why: list = []
+    commit = _git_commit(why)
+    if commit:
+        stamp = commit
+    elif why and why[0] == 'unreadable':
+        stamp = 'the commit could not be read (git did not answer)'
+    else:
+        stamp = 'not a git checkout'
+    return {'app_version': '1.0.0', 'commit': stamp}
 
 
 def _profile_scope_fields() -> Dict[str, Any]:
