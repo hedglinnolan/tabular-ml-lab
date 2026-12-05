@@ -191,7 +191,10 @@ the `python3.12` process running Streamlit.
 stores your data inside its own folder, so nothing of yours is lost. The new
 folder reinstalls its libraries on first launch: a few minutes and about 1.4 GB
 written again, though uv serves most of it from what it already downloaded
-rather than fetching it a second time.
+rather than fetching it a second time. Start the new copy once from its folder;
+on Windows the Desktop and Start Menu icons then open it, and on a Mac the new
+folder has its own **Tabular ML Lab** app (drag it to your Dock in place of the
+old one).
 
 **Uninstalling:** delete the folder, plus the two **Tabular ML Lab** shortcuts on
 Windows (Desktop and Start Menu). Setup also left a private Python and a download

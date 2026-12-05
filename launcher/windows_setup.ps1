@@ -176,18 +176,37 @@ try {
         (Join-Path ([Environment]::GetFolderPath("Desktop")) "Tabular ML Lab.lnk"),
         (Join-Path ([Environment]::GetFolderPath("StartMenu")) "Programs\Tabular ML Lab.lnk")
     )
+    # An icon left by an earlier copy of the app (an update unzipped into a new
+    # folder, or a folder since deleted) is pointed at this copy, so the icon
+    # always opens the copy started most recently. It used to be written only
+    # when absent, so after an update the icon kept opening the old version,
+    # or nothing at all once the old folder was gone.
+    # An icon this computer will not let us write is reported, not fatal: the
+    # app itself does not need it.
+    $iconsOk = $true
+    # Windows stores a shortcut's target in long form, while this script's own
+    # path can arrive in short (8.3) form, so compare the long forms.
+    try { $batLong = (Get-Item -LiteralPath $batPath).FullName } catch { $batLong = $batPath }
     foreach ($lnkPath in $targets) {
-        if (-not (Test-Path $lnkPath)) {
+        try {
             $lnk = $shell.CreateShortcut($lnkPath)
-            $lnk.TargetPath = $batPath
-            $lnk.WorkingDirectory = $Root
-            $lnk.IconLocation = $iconPath
-            $lnk.WindowStyle = 7   # minimized console
-            $lnk.Description = "Tabular ML Lab - local ML research workbench"
-            $lnk.Save()
+            if (-not (Test-Path $lnkPath) -or $lnk.TargetPath -ne $batLong) {
+                $lnk.TargetPath = $batPath
+                $lnk.WorkingDirectory = $Root
+                $lnk.IconLocation = $iconPath
+                $lnk.WindowStyle = 7   # minimized console
+                $lnk.Description = "Tabular ML Lab - local ML research workbench"
+                $lnk.Save()
+            }
+        } catch {
+            $iconsOk = $false
         }
     }
-    Note "A 'Tabular ML Lab' shortcut is on your Desktop and Start Menu."
+    if ($iconsOk) {
+        Note "A 'Tabular ML Lab' shortcut is on your Desktop and Start Menu."
+    } else {
+        Note "Could not create the Desktop or Start Menu shortcut on this computer. Start the app with 'Start Tabular ML Lab' in this folder instead."
+    }
 
     # -- 4. Launch --------------------------------------------------------
     Say "Starting Tabular ML Lab - your browser will open automatically."
