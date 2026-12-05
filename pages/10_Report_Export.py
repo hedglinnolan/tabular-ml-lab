@@ -91,6 +91,8 @@ trained_models = st.session_state.get('trained_models', {})
 # Every table, figure and sentence below reports test-set numbers, so it reads
 # those models and no others; an unmarked model has nothing to report here.
 from utils.paper_marks import opened_results as _opened_results
+from utils.paper_marks import opened_models as _opened_models
+from utils.paper_marks import restored_openings as _restored_openings
 _all_model_results = st.session_state.get('model_results', {}) or {}
 model_results = _opened_results(_all_model_results)
 if _all_model_results and not model_results:
@@ -673,6 +675,16 @@ def _build_manuscript_context(
         'primary_selection_criteria': primary_selection_criteria,
         # Nothing in this export was chosen on the test set (D14).
         'selected_on_holdout': False,
+        # The models marked for the paper (the only ones the test set was
+        # opened for). Left out when a restored session holds marks whose test results were
+        # not restored: "none was marked" would then be false.
+        **({'models_marked': _opened_models(_all_model_results)}
+           if (_opened_models(_all_model_results)
+               or not _restored_openings(_all_model_results)) else {}),
+        # Why no primary model was named, when none was: a tie among the marked
+        # models on the metric that ranks them.
+        'primary_tied': list(scoped_pick.get('tied') or []),
+        'primary_tie_criterion': scoped_pick.get('criterion_name') or '',
         'explainability_methods': list(selected_explain),
         # MISC-028. THE THIRD PRODUCER, AND IT SAYS SO NOW. `analysis_total` is
         # the literal sum on the line below the three terms the validator's

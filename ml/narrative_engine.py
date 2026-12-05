@@ -754,6 +754,18 @@ class NarrativeEngine:
         if best_model_by_metric:
             self.ctx["best_model_by_metric"] = best_model_by_metric
 
+        # Why no primary model was named, when none was: the export knows which
+        # models were marked for the paper and whether the marked ones tied on
+        # the metric that ranks them. Absent keys stay absent, so a caller that
+        # says nothing about marks gets no claim about them.
+        if "models_marked" in self.manuscript_context:
+            self.ctx["models_marked"] = list(
+                self.manuscript_context.get("models_marked") or [])
+        if self.manuscript_context.get("primary_tied"):
+            self.ctx["primary_tied"] = list(self.manuscript_context["primary_tied"])
+            self.ctx["primary_tie_criterion"] = str(
+                self.manuscript_context.get("primary_tie_criterion") or "")
+
         best_metric_name = self.manuscript_context.get("best_metric_name")
         if best_metric_name:
             from ml.holdout_selection import criterion_phrase
@@ -1514,10 +1526,10 @@ class NarrativeEngine:
                 "but no manuscript-primary model was explicitly selected."
             )
         elif models:
-            parts.append(
-                "The model demonstrating the best performance on the primary evaluation "
-                "metric was selected for reporting."
-            )
+            # No model was named primary, and the draft says so and why. It used
+            # to say the best model on the primary metric "was selected for
+            # reporting", which no step of the run did.
+            parts.append(self._no_primary_sentence())
 
         # WHAT THE COMPARISON COSTS. Fired off a RECORDED fact rather than off a
         # substring of the criterion prose — `selected_on_holdout` defaults to
@@ -2209,6 +2221,29 @@ class NarrativeEngine:
         if len(metrics) == 1:
             return next(iter(metrics.keys()))
         return ""
+
+    def _no_primary_sentence(self) -> str:
+        """Why no primary model was named, from what the export recorded.
+
+        A tie names the tied models and the metric they tied on; no marks says
+        that no model was marked; several marks with neither says how many. A
+        caller that recorded nothing about marks gets the bare fact.
+        """
+        tied = self.ctx.get("primary_tied") or []
+        if len(tied) >= 2:
+            criterion = self.ctx.get("primary_tie_criterion") or "the metric that ranks them"
+            return (f"No primary model was named: "
+                    f"{_oxford_join([self._model_name(m) for m in tied])}, among "
+                    f"the models marked for the paper, tied on {criterion}.")
+        if "models_marked" in self.ctx:
+            marked = self.ctx.get("models_marked") or []
+            if not marked:
+                return ("No primary model was named: no model was marked for "
+                        "the paper.")
+            if len(marked) >= 2:
+                return (f"No primary model was named among the {len(marked)} "
+                        f"models marked for the paper.")
+        return "No primary model was named."
 
     def _human_join(self, values: List[str]) -> str:
         """Join short phrase lists into publication-style prose."""
