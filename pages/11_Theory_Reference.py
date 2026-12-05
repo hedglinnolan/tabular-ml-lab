@@ -194,9 +194,9 @@ st.markdown("---")
 st.markdown(
     """
 <div class="guidance-card">
-<strong>How every number is computed:</strong> the <a href="#technical-faq">Technical FAQ</a>
-at the end of every chapter documents each number the app reports, with a worked example you
-can check step by step and in R.
+<strong>How the numbers are computed:</strong> the <a href="#technical-faq">Technical FAQ</a>
+after the last chapter documents the numbers the app reports, each with a worked example you
+can check step by step and in R, and names the few it does not cover yet.
 </div>
 """,
     unsafe_allow_html=True,

@@ -15,6 +15,12 @@
    "p01": 70.0,
    "p99": 90.0
   },
+  "data-sufficiency": {
+   "EPV 1": 1.6666666666666667,
+   "level 1": 2.0,
+   "level 2": 3.0,
+   "p/n 1": 0.125
+  },
   "missingness-screen": {
    "gap A": 0.75,
    "gap B": 0.0,
@@ -67,12 +73,32 @@
    "q x2": 0.33745865113108686,
    "|r| x1": 0.855235974119758
   },
+  "lasso-path": {
+   "alpha": 0.11513831431507439,
+   "b1": 1.6348616856849256,
+   "b2": 0.5098616856849257,
+   "b3": -0.0,
+   "kept": 2.0
+  },
+  "rfe-cv": {
+   "b3": -0.06666666666666693,
+   "kept": 2.0,
+   "mse 1": 2.113044678464321,
+   "mse 2": 1.5613833378852093,
+   "mse 3": 1.9720073474089468,
+   "rank x3": 2.0
+  },
   "stability-selection": {
    "bound": 0.9,
    "bound, q = 3 and cutoff 0.8": 0.7499999999999999,
    "kept": 2.0,
    "q": 3.0,
    "selected on this half": 2.0
+  },
+  "consensus-features": {
+   "kept": 3.0,
+   "kept, LASSO alone": 0.0,
+   "threshold": 2.0
   },
   "regression-metrics": {
    "MAE": 0.625,
@@ -211,6 +237,12 @@
    "tree phi x1, row 1": -4.0,
    "tree phi x1, row 5": 2.666666666666666,
    "tree phi x2, row 5": 0.0
+  },
+  "subgroup-analysis": {
+   "F": 1.2909944487358056,
+   "M": 1.61245154965971,
+   "groups shown": 2.0,
+   "overall": 1.3228756555322954
   },
   "seed-sensitivity": {
    "cv_percent": 73.57328385899815,

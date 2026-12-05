@@ -58,6 +58,14 @@ R_SCRIPT_PATH = Path("tests") / "r" / "technical_faq_examples.R"
 #: Public source links for scripts and tests named in the entries.
 REPOSITORY_URL = "https://github.com/hedglinnolan/tabular-ml-lab/blob/main/"
 
+#: Numbers shown on a page that no entry documents yet; the FAQ's opening
+#: paragraph names them, so it does not claim to cover every number.
+NOT_YET_COVERED: Tuple[str, ...] = (
+    "the outlier counts and the Calinski–Harabasz and Davies–Bouldin indices on Explore (EDA)",
+    "the feature-dropout check on Sensitivity Analysis",
+    "the sample-size statement on Explore (EDA) and Report Export",
+)
+
 
 def entry(anchor: str) -> Entry:
     """The entry with this anchor (KeyError if none)."""

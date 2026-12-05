@@ -283,4 +283,80 @@ SHAP_VALUES = Entry(
     ),
 )
 
-ENTRIES = (PERMUTATION_IMPORTANCE, PARTIAL_DEPENDENCE, SHAP_VALUES)
+SUBGROUP_ANALYSIS = Entry(
+    anchor="subgroup-analysis",
+    title="Subgroup analysis: the test-set metric within each group, with BCa intervals",
+    group="explain",
+    summary="The test-set RMSE (numeric outcome) or accuracy (class outcome) within each level of a chosen categorical variable, each with a 95% BCa bootstrap interval from 200 resamples; levels with fewer than 5 test rows are left out.",
+    surfaces=("Explainability: Subgroup Analysis",),
+    kind="custom",
+    formula=(
+        F(r"\mathrm{RMSE}_g = \sqrt{\frac{1}{n_g}\sum_{i \in g}(y_i - \hat y_i)^2} \qquad \mathrm{Accuracy}_g = \frac{1}{n_g}\sum_{i \in g}\mathbf{1}[\hat y_i = y_i]",
+          r"for each level $g$ with $n_g \ge 5$ test rows, and for all test rows together ('Overall')"),
+        F(r"\text{95\% interval}_g = \text{BCa over 200 resamples of the rows in } g",
+          "as in *Bootstrap BCa confidence intervals*, with the seed restarted at 42 for every group"),
+    ),
+    implementation=(
+        "`ml/publication.py` `subgroup_analysis(y_test, y_test_pred, labels, task_type, "
+        "n_bootstrap=200)`, called from `pages/07_Explainability.py` for each model marked for the "
+        "paper. The predictions are the stored test-set ones (for a classifier, labels read at a "
+        "probability of 0.5). Each group's interval is `ml/bootstrap.py` `bootstrap_metric` on that "
+        "group's rows alone, with `RandomState(42)` restarted for every group; a level with fewer "
+        "than 5 test rows is skipped. The page offers any categorical column with at most 20 "
+        "levels other than the outcome, and the forest plot (`plot_forest_subgroups`) draws the "
+        "same numbers."),
+    meaning=(
+        "A subgroup's number shows how well the model does for those people on the held-out rows. "
+        "Small groups give wide intervals, and with many groups one will look worse by chance. "
+        "Whether two groups' intervals overlap is not a test of a difference between them. Nothing "
+        "is refitted, so the analysis cannot show whether a separate model would do better for a "
+        "group."),
+    verification=(
+        "R 4.6.0 reproduces each group's metric, the overall one and the 5-row rule in the worked "
+        "example; the intervals use the bootstrap checked under *Bootstrap BCa confidence "
+        "intervals*. `tests/test_publication.py` exercises the function."),
+    rows=(TableRow("subgroup_analysis (ml/publication.py) with bootstrap_metric (ml/bootstrap.py)", "custom (application code)",
+                   "R 4.6.0 sqrt(tapply(...)) and the n >= 5 rule (worked example agrees with R 4.6.0); intervals as in bootstrap-bca-intervals"),),
+    pytests=("tests/test_publication.py",),
+    conventions=(
+        Convention("200 resamples here, 1,000 on Train & Compare",
+                   "With 200 resamples an interval's ends move noticeably with the seed, more than "
+                   "with the 1,000 used for the test-set intervals on Train & Compare. Treat the "
+                   "third decimal of a subgroup interval as noise."),
+    ),
+    example=Example(
+        data=(T(("Group", "Test rows $n_g$", r"Misses $y - \hat y$"), ("F", 6, "1, −1, 2, −2, 0, 0"),
+                ("M", 5, "3, −1, 1, −1, 1"), ("X", 3, "0.5, −0.5, 1"), align="lrl"),),
+        code=(
+            "import numpy as np\n"
+            "from ml.publication import subgroup_analysis\n"
+            "miss = np.array([1, -1, 2, -2, 0, 0,  3, -1, 1, -1, 1,  0.5, -0.5, 1])\n"
+            "y = np.linspace(80, 120, 14)                # any outcome values\n"
+            "pred = y - miss\n"
+            "group = np.array(['F'] * 6 + ['M'] * 5 + ['X'] * 3)\n"
+            "table = subgroup_analysis(y, pred, group, task_type='regression', n_bootstrap=200)\n"
+            "est = dict(zip(table['Subgroup'], table['_estimate']))\n"
+            "ci = dict(zip(table['Subgroup'], table['95% CI']))\n"
+            "result = {'overall': est['Overall'], 'F': est['F'], 'M': est['M'], 'groups shown': len(table) - 1,\n"
+            "          'interval F': ci['F'], 'interval M': ci['M']}"),
+        steps=(
+            S("Overall, all 14 test rows", r"\sqrt{(10 + 13 + 1.5)/14} = \sqrt{1.75} = 1.322876"),
+            S("F, 6 rows", r"\sqrt{(1 + 1 + 4 + 4 + 0 + 0)/6} = \sqrt{10/6} = 1.290994"),
+            S("M, 5 rows", r"\sqrt{(9 + 1 + 1 + 1 + 1)/5} = \sqrt{13/5} = 1.612452"),
+            S("X has 3 rows, fewer than 5, so it is left out", r"2 \text{ groups shown}"),
+        ),
+        r_code=(
+            "miss <- c(1, -1, 2, -2, 0, 0, 3, -1, 1, -1, 1, 0.5, -0.5, 1); g <- rep(c(\"F\", \"M\", \"X\"), c(6, 5, 3))\n"
+            "rmse <- tapply(miss, g, function(e) sqrt(mean(e^2)))\n"
+            "c(overall = sqrt(mean(miss^2)), F = rmse[[\"F\"]], M = rmse[[\"M\"]], `groups shown` = sum(table(g) >= 5))"),
+        values=(Value("overall", "Overall RMSE", math.sqrt(24.5 / 14)),
+                Value("F", "RMSE in F", math.sqrt(10 / 6)),
+                Value("M", "RMSE in M", math.sqrt(13 / 5)),
+                Value("groups shown", "Groups shown", 2)),
+        note=("The intervals come from 200 random resamples of each group's rows. R cannot redraw "
+              "NumPy's resamples, so they are shown live, not compared; their arithmetic is the "
+              "BCa entry's."),
+    ),
+)
+
+ENTRIES = (PERMUTATION_IMPORTANCE, PARTIAL_DEPENDENCE, SHAP_VALUES, SUBGROUP_ANALYSIS)
