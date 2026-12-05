@@ -1375,6 +1375,36 @@ def cv_fold_differences(
     return results
 
 
+def cv_results_on_metric(model_results: Dict[str, Dict[str, Any]],
+                         metric: str) -> Dict[str, Dict[str, Any]]:
+    """The results with each model's CV fold scores read on `metric`.
+
+    `perform_cross_validation`'s `scores` are RMSE or ACCURACY, while the models
+    are ranked on `fold_metrics` (AUC for classification, `ml.unseen_performance.
+    PRIMARY`). A report table of mean CV accuracy beside a primary model chosen
+    on CV AUC shows a number the choice was not made on. This returns copies
+    whose `cv_results` carry `fold_metrics[metric]` as the scores (mean, SD with
+    ddof=1, metric name); a model without that fold metric is left as it was.
+    """
+    out: Dict[str, Dict[str, Any]] = {}
+    for name, res in (model_results or {}).items():
+        cv = res.get("cv_results") if isinstance(res, dict) else None
+        values = ((cv or {}).get("fold_metrics") or {}).get(metric)
+        if not cv or values is None or not len(values):
+            out[name] = res
+            continue
+        vals = np.asarray(values, dtype=float)
+        finite = vals[np.isfinite(vals)]
+        view = dict(cv)
+        view.update(
+            scores=[float(v) for v in vals], metric=metric, metric_definition=None,
+            mean=float(np.mean(vals)) if len(finite) == len(vals) else float("nan"),
+            std=(float(np.std(vals, ddof=1)) if len(finite) == len(vals) and len(vals) > 1
+                 else float("nan")))
+        out[name] = dict(res, cv_results=view)
+    return out
+
+
 #: Scores where a lower value is the better one. A fold-difference table that
 #: says "A scored higher" of these is saying A did worse.
 LOWER_IS_BETTER = frozenset({"RMSE", "MAE", "MSE", "MedianAE", "Brier score", "Log loss"})

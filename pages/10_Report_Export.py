@@ -1898,7 +1898,14 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
             report_lines.append(values)
     report_lines.append("")
     
-    # Cross-Validation Results
+    # Cross-Validation Results — on the metric the models are RANKED on
+    # (`ml.unseen_performance.PRIMARY`: AUC for classification, RMSE for
+    # regression). The table and the fold differences showed accuracy, while
+    # the primary model was chosen on cross-validated AUC.
+    from ml.eval import cv_results_on_metric as _cv_on_metric
+    from ml.unseen_performance import PRIMARY as _PRIMARY
+    _ranked_metric = _PRIMARY.get(data_config.task_type or 'regression', _PRIMARY['regression'])[0]
+    model_results = _cv_on_metric(model_results, _ranked_metric)
     cv_results_exist = any(r.get('cv_results') for r in model_results.values())
     if cv_results_exist:
         report_lines.append("### Cross-Validation Results")
@@ -1919,6 +1926,12 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                 break
         if _cv_definition:
             report_lines.append(f"Mean CV {_cv_metric} is {_cv_definition}.")
+            report_lines.append("")
+        elif _cv_metric == _ranked_metric:
+            report_lines.append(
+                f"Mean CV {_cv_metric} is the mean over folds of each fold's {_cv_metric} "
+                f"on its out-of-fold rows, the metric the models marked for the paper are "
+                f"ranked on.")
             report_lines.append("")
         report_lines.append(f"| Model | Mean CV {_cv_metric} | SD across folds | Folds Scored |")
         report_lines.append("|-------|------------|---------|--------------|")
