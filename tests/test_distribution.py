@@ -63,6 +63,19 @@ class TestLauncherFiles:
         assert "icon.ico" in ps1
         assert "aarch64" in ps1  # ARM64 Windows covered
 
+    def test_the_windows_icons_follow_the_copy_last_started(self):
+        """After an update in a new folder the icons opened the old copy, or
+        nothing once it was deleted, because they were written only when absent.
+        They are now pointed at the copy being started, compared in long-path
+        form, and a refusal to write them does not stop the app (the starter
+        runs with $ErrorActionPreference = "Stop")."""
+        ps1 = _read("launcher/windows_setup.ps1")
+        block = ps1[ps1.index("$iconsOk = $true"):ps1.index("# -- 4. Launch")]
+        assert "$lnk.TargetPath -ne $batLong" in block
+        assert "(Get-Item -LiteralPath $batPath).FullName" in block
+        assert "try {" in block and "catch {" in block
+        assert "if (-not (Test-Path $lnkPath)) {" not in block
+
     def test_both_starters_fetch_the_uv_release_they_were_tested_with(self):
         """A uv released after the app cannot change how the app installs.
 
