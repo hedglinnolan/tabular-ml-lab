@@ -273,7 +273,10 @@ def test_generate_latex_report_abstract_uses_feature_funnel_and_final_predictor_
         n_val=150,
         n_test=150,
         manuscript_context={
-            'feature_counts': {'original': 26, 'candidate': 27, 'selected': 18},
+            # The engineering step is stated only where its count is recorded
+            # (no count is inferred from candidate - original).
+            'feature_counts': {'original': 26, 'candidate': 27, 'selected': 18,
+                               'engineered': 1},
             'selected_model_results': {"ridge": {"metrics": {"RMSE": 0.1234}}},
         },
     )

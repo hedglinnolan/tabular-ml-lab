@@ -658,10 +658,20 @@ def _build_manuscript_context(
 
     from ml.publication import _resolve_workflow_feature_counts, generate_methods_from_log
 
+    # `original` is the predictor list as offered, before any engineering or
+    # selection. The selected list used to be passed here, so the "original"
+    # count was the post-selection one and an engineering stage was read off
+    # the gap between it and what selection screened.
+    try:
+        from utils.workflow_provenance import get_provenance as _gp_fc
+        _upload_features = list(getattr(getattr(_gp_fc(), 'upload', None), 'feature_cols', None) or [])
+    except Exception:
+        _upload_features = []
     feature_counts = _resolve_workflow_feature_counts(
         workflow_feature_names,
         logged_steps=generate_methods_from_log(),
-        data_config={'feature_cols': list(st.session_state.get('selected_features') or data_config.feature_cols)},
+        data_config={'feature_cols': list(st.session_state.get('pre_fe_feature_cols')
+                                          or _upload_features)},
     )
 
     return {

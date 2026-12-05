@@ -270,13 +270,20 @@ def _resolve_workflow_feature_counts(
     # fallback for a session that never wrote a provenance record.
     _prov_fs = None
     _prov_upload = None
+    _prov_fe = None
     try:
         from utils.workflow_provenance import get_provenance
         _provenance = get_provenance()
         _prov_fs = getattr(_provenance, 'feature_selection', None)
         _prov_upload = getattr(_provenance, 'upload', None)
+        _prov_fe = getattr(_provenance, 'feature_engineering', None)
     except Exception:
         pass
+    # The engineered count is RECORDED or it is unknown. The feature-engineering
+    # record is the authority; the session's list of engineered names is the
+    # fallback for a session that never wrote one.
+    if _prov_fe is not None and getattr(_prov_fe, 'n_features_created', None) is not None:
+        engineered_count = int(_prov_fe.n_features_created)
     if _prov_fs is not None:
         if getattr(_prov_fs, 'n_features_before', None) is not None:
             candidate_count = _prov_fs.n_features_before
@@ -294,7 +301,8 @@ def _resolve_workflow_feature_counts(
         selected_features = st.session_state.get('selected_features') or []
         if pre_fe:
             original_count = len(pre_fe)
-        engineered_count = len(engineered_names) if engineered_names else engineered_count
+        if engineered_count is None and 'engineered_feature_names' in st.session_state:
+            engineered_count = len(engineered_names)
         engineered_candidate_count = len(pre_fe) + len(engineered_names) if pre_fe else None
         if engineered_candidate_count is not None:
             if candidate_count is None or candidate_count < engineered_candidate_count:
@@ -312,8 +320,12 @@ def _resolve_workflow_feature_counts(
     if candidate_count is None:
         candidate_count = selected_count
 
-    if engineered_count is None and original_count is not None and candidate_count is not None:
-        engineered_count = max(candidate_count - original_count, 0)
+    # NO ENGINEERED COUNT IS INFERRED. This used to set it to `candidate -
+    # original`, and `original` is routinely the post-selection list (a
+    # selection overwrites `feature_cols`) while `candidate` is what selection
+    # screened — so a session that never opened Feature Engineering drafted
+    # "feature engineering yielded 3 candidates". Unrecorded stays None, and
+    # every surface then says nothing about engineering.
 
     # The SCREENING step's own two numbers, kept separate from the applied set
     # they are routinely confused with (`DRIVE-072`): the methods ranked
@@ -352,21 +364,17 @@ def feature_engineering_ran(feature_counts: Optional[Dict[str, Any]]) -> bool:
     none recorded the FE clause is not written — the funnel sentence states the
     counts the record supports and claims no stage.
 
-    Where no engineered count was resolved at all, the direction of the two
-    counts still settles it: engineering only ADDS columns, so `candidate >
-    original` is evidence of a stage and `candidate < original` — the drive's
-    19 against 27 — never is.
+    Where no engineered count was recorded, nothing is inferred from the other
+    counts: `original` is often the post-selection list and `candidate` what
+    selection screened, so `candidate > original` drafted a stage on sessions
+    that never opened Feature Engineering.
     """
     counts = feature_counts or {}
     engineered = counts.get('engineered')
-    if engineered is not None:
-        try:
-            return int(engineered) > 0
-        except (TypeError, ValueError):
-            return False
-    original, candidate = counts.get('original'), counts.get('candidate')
+    if engineered is None:
+        return False
     try:
-        return bool(original and candidate and int(candidate) > int(original))
+        return int(engineered) > 0
     except (TypeError, ValueError):
         return False
 
