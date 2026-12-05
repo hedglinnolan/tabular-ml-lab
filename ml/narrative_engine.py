@@ -48,6 +48,9 @@ class ManuscriptDraft:
 
     # Methods subsections (keyed by IMRAD convention)
     study_design: str = ""
+    data_source_setting: str = ""
+    fairness: str = ""
+    ethical_approval: str = ""
     predictor_variables: str = ""
     missing_data: str = ""
     data_preprocessing: str = ""
@@ -63,6 +66,9 @@ class ManuscriptDraft:
     # Discussion section (IMRAD)
     discussion: str = ""
 
+    # Declarations: TRIPOD+AI items only the authors can supply.
+    declarations: str = ""
+
     # Cross-cutting
     data_observations: str = ""  # from InsightLedger (resolved + acknowledged + strengths)
     software_environment: str = ""
@@ -77,14 +83,17 @@ class ManuscriptDraft:
         ordered = [
             # Methods subsections
             ("Study Design", self.study_design),
+            ("Data Source and Setting", self.data_source_setting),
             ("Predictor Variables", self.predictor_variables),
             ("Missing Data", self.missing_data),
             ("Data Preprocessing", self.data_preprocessing),
             ("Model Development", self.model_development),
             ("Model Evaluation", self.model_evaluation),
             ("Explainability", self.explainability),
+            ("Fairness", self.fairness),
             ("Sensitivity Analysis", self.sensitivity_analysis),
             ("Statistical Validation", self.statistical_validation),
+            ("Ethical Approval", self.ethical_approval),
             ("Data Observations", self.data_observations),
             ("Software Environment", self.software_environment),
         ]
@@ -96,19 +105,23 @@ class ManuscriptDraft:
         ordered = [
             # Methods subsections
             ("Study Design", self.study_design),
+            ("Data Source and Setting", self.data_source_setting),
             ("Predictor Variables", self.predictor_variables),
             ("Missing Data", self.missing_data),
             ("Data Preprocessing", self.data_preprocessing),
             ("Model Development", self.model_development),
             ("Model Evaluation", self.model_evaluation),
             ("Explainability", self.explainability),
+            ("Fairness", self.fairness),
             ("Sensitivity Analysis", self.sensitivity_analysis),
             ("Statistical Validation", self.statistical_validation),
+            ("Ethical Approval", self.ethical_approval),
             ("Data Observations", self.data_observations),
             ("Software Environment", self.software_environment),
             # Results and Discussion
             ("Results", self.results),
             ("Discussion", self.discussion),
+            ("Declarations", self.declarations),
         ]
         return {k: v for k, v in ordered if v.strip()}
 
@@ -155,7 +168,13 @@ class ManuscriptDraft:
             lines.append("## Discussion\n")
             lines.append(self.discussion)
             lines.append("")
-        
+
+        # Declarations (top-level): the items only the authors can supply.
+        if self.declarations.strip():
+            lines.append("## Declarations\n")
+            lines.append(self.declarations)
+            lines.append("")
+
         return "\n".join(lines)
 
     @staticmethod
@@ -294,6 +313,42 @@ _TRANSFORM_LABELS = {
     "box-cox": "Box-Cox power transform",
     "log1p": "log(1+x) transform",
     "none": None,
+}
+
+
+#: TRIPOD+AI items only the authors can supply, as clearly marked gaps. The
+#: draft held no place for them, so a reader could take their absence for an
+#: item the study had nothing to report on. Numbers follow the official
+#: checklist (`ml.tripod_ai`).
+AUTHOR_ONLY_ITEMS = {
+    "data_source_setting": (
+        "[INVESTIGATOR: for the Introduction, describe any known health inequalities "
+        "between sociodemographic groups relevant to this outcome or its care (TRIPOD+AI "
+        "3c).] [INVESTIGATOR: give the dates of the data: the start and end of participant "
+        "accrual and, where relevant, of follow-up (TRIPOD+AI 5b).] [INVESTIGATOR: "
+        "describe the setting: the type of care, the location and the number of centres "
+        "(TRIPOD+AI 6a).] [INVESTIGATOR: describe any treatments the participants "
+        "received and how they were handled in the analysis (TRIPOD+AI 6c).]"),
+    "fairness": (
+        "[INVESTIGATOR: describe any methods used to assess model fairness across "
+        "sociodemographic groups, and why (TRIPOD+AI 14).]"),
+    "ethical_approval": (
+        "[INVESTIGATOR: name the ethics committee or review board, the approval number, "
+        "and how informed consent was obtained or waived (TRIPOD+AI 17).]"),
+    "declarations": (
+        "**Funding.** [INVESTIGATOR: sources of funding and the funders' role (TRIPOD+AI "
+        "18a).]\n\n"
+        "**Conflicts of interest.** [INVESTIGATOR: declare any conflicts of interest and "
+        "financial disclosures for all authors (TRIPOD+AI 18b).]\n\n"
+        "**Protocol.** [INVESTIGATOR: where the study protocol can be accessed, or that "
+        "none was prepared (TRIPOD+AI 18c).]\n\n"
+        "**Registration.** [INVESTIGATOR: the study's registry and registration number, "
+        "or that it was not registered (TRIPOD+AI 18d).]\n\n"
+        "**Data sharing.** [INVESTIGATOR: the availability of the study data and how to "
+        "request them (TRIPOD+AI 18e).]\n\n"
+        "**Patient and public involvement.** [INVESTIGATOR: describe any involvement of "
+        "patients or the public in the design, conduct, reporting, interpretation or "
+        "dissemination of the study, or state that there was none (TRIPOD+AI 19).]"),
 }
 
 
@@ -566,6 +621,12 @@ class NarrativeEngine:
         draft.statistical_validation = self._gen_statistical_validation()
         draft.data_observations = self._gen_data_observations()
         draft.software_environment = self._gen_software_environment()
+
+        # TRIPOD+AI items only the authors know, as marked gaps
+        draft.data_source_setting = AUTHOR_ONLY_ITEMS["data_source_setting"]
+        draft.fairness = AUTHOR_ONLY_ITEMS["fairness"]
+        draft.ethical_approval = AUTHOR_ONLY_ITEMS["ethical_approval"]
+        draft.declarations = AUTHOR_ONLY_ITEMS["declarations"]
 
         # Generate Results and Discussion sections
         draft.results = self._gen_results()

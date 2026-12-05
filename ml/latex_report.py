@@ -554,6 +554,7 @@ _DRAFT_SECTION_ALIASES = {
     'methods': 'methods',
     'results': 'results',
     'discussion': 'discussion',
+    'declarations': 'declarations',
 }
 
 
@@ -612,7 +613,7 @@ def _convert_markdown_to_latex(markdown_text: str) -> Dict[str, Any]:
            'unmapped': List[Tuple[str, str]]}`` — LaTeX, not markdown.
     """
     out: Dict[str, Any] = {'methods': "", 'results': "", 'discussion': "",
-                           'unmapped': []}
+                           'declarations': "", 'unmapped': []}
     if not markdown_text:
         return out
 
@@ -1116,6 +1117,8 @@ def generate_latex_report(
     sections.append(r"\section{Introduction}")
     sections.append("")
     sections.append(_styled_placeholder("[PLACEHOLDER: Provide background on the clinical/research context and rationale for developing this prediction model. Cite relevant prior work.]"))
+    sections.append("")
+    sections.append(_styled_placeholder("[INVESTIGATOR: describe any known health inequalities between sociodemographic groups relevant to this outcome or its care (TRIPOD+AI 3c).]"))
     sections.append(r"""
 \subsection{Objectives}""")
     sections.append(_styled_placeholder("[PLACEHOLDER: State the specific objectives of this study, including whether you are developing, validating, or both.]"))
@@ -1126,6 +1129,7 @@ def generate_latex_report(
     sections.append("")
 
     draft_discussion = ""
+    draft_declarations = ""
     draft_unmapped: List[Tuple[str, str]] = []
     if methods_section:
         # Convert markdown to LaTeX properly
@@ -1138,6 +1142,7 @@ def generate_latex_report(
         draft_results = _demote_results_subsections(draft_latex['results'])
         draft_discussion = _normalize_generated_latex_text(draft_latex['discussion']).strip()
         draft_unmapped = draft_latex['unmapped']
+        draft_declarations = _normalize_generated_latex_text(draft_latex.get('declarations') or "").strip()
     else:
         draft_results = ""
         sections.append(r"""
@@ -1551,6 +1556,13 @@ def generate_latex_report(
 \subsection{Conclusion}""")
         sections.append(_styled_placeholder("[PLACEHOLDER: State the main conclusion and its implications.]"))
         sections.append("")
+        sections.append("")
+
+    # ── Declarations ── the TRIPOD+AI items only the authors can supply.
+    if draft_declarations:
+        sections.append(r"""
+\section*{Declarations}""")
+        sections.append(draft_declarations)
         sections.append("")
 
     # ── References ──
