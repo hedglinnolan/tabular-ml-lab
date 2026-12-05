@@ -28,7 +28,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('locks/requirements-linux-x86_64.txt') }}
           restore-keys: ${{ runner.os }}-pip-
 
       - name: Install pdflatex (for PDF round-trip integration test)
@@ -40,9 +40,12 @@ jobs:
           sudo apt-get install -y -qq texlive-latex-base texlive-latex-recommended texlive-fonts-recommended texlive-latex-extra
 
       - name: Install dependencies
+        # The Linux lock, not requirements.txt: CI tests exactly the versions a
+        # Linux install gets, and a new upstream release cannot change what CI
+        # runs until someone regenerates the locks (scripts/lock_requirements.py).
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r locks/requirements-linux-x86_64.txt
           pip install 'pytest>=7,<9' 'pytest-timeout>=2'
 
       - name: Tier 1 — Unit + Workflow tests

@@ -1,9 +1,13 @@
 # Quick Start Guide
 
+This guide is the terminal install. If you'd rather not use a terminal at all,
+the [download in the README](README.md#download) is a double-click install of
+the same app.
+
 ## Prerequisites
 
-- **Python 3.10+** (tested on 3.12)
-- **uv** (recommended): [Install uv](https://docs.astral.sh/uv/getting-started/installation/)
+- **uv** (recommended): [Install uv](https://docs.astral.sh/uv/getting-started/installation/) — it downloads its own Python 3.12, so you need no Python of your own
+- **Python 3.12**, only without uv — the version CI, the Dockerfile and the setup scripts pin (3.13 works locally but isn't covered by CI)
 - Git (for cloning)
 - 4GB RAM minimum
 - **Optional:** Install and run [Ollama](https://ollama.ai) if you want LLM-powered interpretations.
@@ -141,9 +145,9 @@ uv pip install --upgrade "numpy>=1.24.0"
 ```
 
 ### Error: "shap not found" (when using SHAP features)
-**Fix:** Install SHAP (optional)
+**Fix:** SHAP is part of `requirements.txt`, so reinstall dependencies
 ```bash
-uv pip install shap
+uv pip install -r requirements.txt
 ```
 
 ### LLM / Ollama interpretations not working
@@ -157,11 +161,11 @@ uv pip install shap
    - 32 GB+ / GPU: `ollama pull qwen3.5:32b`
 4. Change the model in the sidebar under LLM Settings if needed.
 
-The app works fully without Ollama; this only affects the optional LLM interpretation feature. See [README](README.md#-ai-powered-interpretation-optional) for more detail on model selection.
+The app works fully without Ollama; this only affects the optional LLM interpretation feature. See [README](README.md#-optional-ai-interpretation) for more detail on model selection.
 
 ### Error: `uv pip install` fails — "llvmlite" build error
 **Cause:** Older versions of `llvmlite` (used by numba/SHAP) required Python &lt;3.10. This is resolved in current versions.  
-**Fix:** Ensure you have Python 3.10+ and upgrade pip/uv, then recreate the environment:
+**Fix:** Ensure you have Python 3.12 (or let uv supply it) and upgrade pip/uv, then recreate the environment:
 ```bash
 rm -rf .venv && ./setup.sh   # macOS/Linux
 # Windows: Remove-Item -Recurse -Force .venv; .\setup.ps1
@@ -188,8 +192,8 @@ ls ml/ models/ utils/
 ### Test 1: Linear Regression with Outliers
 
 1. **Upload & Audit Page**
-   - Select "Linear Regression with Outliers" from dataset dropdown
-   - Click "Generate Dataset"
+   - Open "Need a practice dataset instead?", choose "Linear Regression with Outliers"
+   - Click "Add Built-in Dataset"
    - **Expected:** Dataset preview shows 500 rows, 3 columns (feature_1, feature_2, target)
    - Select "target" as target variable
    - Select "feature_1" and "feature_2" as features
@@ -200,7 +204,7 @@ ls ml/ models/ utils/
    - **Expected:** Scatter plots showing target vs features
 
 3. **Preprocess Page**
-   - Click "Build Preprocessing Pipeline"
+   - Click "Build Pipelines"
    - **Expected:** Pipeline recipe displayed, transformation preview shows numeric features
 
 4. **Train & Compare Page**
@@ -208,19 +212,20 @@ ls ml/ models/ utils/
    - Select: Neural Network, Random Forest, GLM (OLS), GLM (Huber)
    - Click "Train Models"
    - **Expected:** All models train successfully
-   - **Expected:** Metrics table shows all models
+   - **Expected:** The performance table ranks the models on cross-validated RMSE (the Neural Network is listed as not cross-validated)
    - **Expected:** Huber GLM should have competitive/better RMSE than OLS (due to outliers)
+   - Under "Models to report in the paper", pick one or more models and click "Record the marks and open the test set"
+   - **Expected:** Test-set metrics with 95% intervals for the marked models only
 
 5. **Explainability Page**
-   - Click "Calculate Permutation Importance"
+   - Tick "Permutation Importance" and "Partial Dependence", then click "Run Selected Analyses"
    - **Expected:** Feature importance bars for each model
-   - Click "Calculate Partial Dependence"
-   - **Expected:** Partial dependence plots for top 3 features
+   - **Expected:** Partial dependence plots
 
 6. **Report Export Page**
    - **Expected:** Markdown report displayed
    - Click "Download Complete Package (ZIP)"
-   - **Expected:** ZIP downloads with report.md, metrics.csv, predictions_*.csv, plot_*.png files
+   - **Expected:** ZIP downloads with report.md, metrics.csv, manifest.json and a plots/ folder, plus predictions/ and models/ folders when those export options are ticked, and manuscript.tex once you have clicked "Compile Draft from Workflow"
 
 ### Test 2: Nonlinear Regression
 
@@ -238,18 +243,16 @@ ls ml/ models/ utils/
 1. **Upload & Audit Page**
    - Select "Imbalanced Classification" dataset
    - Generate and configure
-   - **Expected:** Task type auto-detects as "Classification" (10 unique values warning)
-   - Override to "Classification" if needed
+   - **Expected:** Task type auto-detects as "Classification"
 
 2. **EDA Page**
    - **Expected:** Class balance chart shows ~80% class 0, ~20% class 1
 
 3. **Train & Compare Page**
-   - **Expected:** Neural Network and Huber GLM are disabled (classification not supported)
+   - **Expected:** Huber GLM is not offered (regression only)
    - Train: Random Forest, GLM (Logistic)
-   - **Expected:** Metrics include Accuracy, F1, ROC-AUC, LogLoss
-   - **Expected:** Confusion matrix displayed
-   - **Expected:** F1 and ROC-AUC more informative than accuracy (due to imbalance)
+   - **Expected:** Models are ranked on cross-validated AUC, with calibration slope, calibration-in-the-large, F1 and accuracy beside it
+   - **Expected:** AUC more informative than accuracy (due to imbalance)
 
 4. **Explainability Page**
    - Calculate importance and partial dependence
@@ -278,32 +281,31 @@ ls ml/ models/ utils/
 - Transformation preview (before/after)
 
 ### Train & Compare Page
-- Split configuration sliders (train/val/test %)
-- Cross-validation toggle
+- Split configuration sliders (train/val %; the test % is fixed by the test set sealed on Upload & Audit)
+- Cross-validation toggle (on by default)
 - Model selection checkboxes
 - Hyperparameter expanders
 - Training progress bars
-- Metrics comparison table
+- Performance table on cross-validation (or the validation set), a validity matrix, and the coach summary
+- "Models to report in the paper" and the button that opens the test set for those models only
 - Learning curves (for NN)
 - Predictions vs Actual plots
 - Residual plots (regression) or Confusion matrix (classification)
 
 ### Explainability Page
-- Permutation importance button
+- Analysis checkboxes (Permutation Importance, SHAP Values, Partial Dependence) and a "Run Selected Analyses" button
 - Feature importance bar charts
-- Partial dependence button
-- Partial dependence plots (top 3 features)
-- SHAP toggle (optional, requires shap package)
+- Partial dependence plots
 
 ### Report Export Page
 - Generated markdown report preview
-- Download buttons (Markdown, ZIP)
-- ZIP includes: report.md, metrics.csv, predictions_*.csv, plot_*.png
+- Download buttons (Complete Package ZIP, Report, Metrics, Manuscript, PDF)
+- ZIP includes: report.md, metrics.csv, manifest.json, plots/, and predictions/ and models/ when ticked
 
 ## Time Estimate
 
 - **Setup:** 2-3 minutes (venv + dependencies)
-- **Preflight:** 10 seconds
+- **Smoke check:** 10 seconds
 - **Smoke test:** 5 minutes (3 scenarios × ~1.5 min each)
 
 **Total:** ~8 minutes from clone to verified working app

@@ -35,18 +35,18 @@ An interactive research workbench for scientists who work with tabular data and 
 
 | Step | Page | What it does |
 |------|------|-------------|
-| 1 | **Upload & Audit** | Load CSV, Excel, Parquet, TSV or JSON; join or stack several files into one table; transpose wide assay exports; full data-quality audit |
-| 2 | **EDA** | Distributions, correlations, Table 1, missing-data analysis, and a findings panel that counts blockers, warnings and opportunities, with classical diagnostics (VIF, residual normality, influence) one click away |
+| 1 | **Upload & Audit** | Load CSV, Excel, Parquet, TSV or JSON; join or stack several files into one table; transpose wide assay exports; full data-quality audit, with clinical values checked against cited hard limits |
+| 2 | **EDA** | Distributions, correlations, Table 1, missing-data analysis, plausibility flags at a strictness you pick (Sensitive, Standard or Lenient), and a findings panel that counts blockers, warnings and opportunities, with classical diagnostics (VIF, residual normality, influence) one click away |
 | 3 | **Feature Engineering** *(optional)* | PCA, polynomial features, log transforms, ratios, binning, UMAP\*, missingness indicators |
 | 4 | **Feature Selection** | LASSO path, RFE-CV, univariate, stability selection, consensus ranking |
 | 5 | **Preprocess** | Per-model pipelines: imputation, scaling, encoding, outlier handling, power transforms |
-| 6 | **Train & Compare** | Up to 13 models for a regression target or 12 for classification (22 in the library), with bootstrap CIs, automatic baseline comparison, calibration analysis, optional Optuna tuning, and a time estimate measured on your own machine before you click Train |
+| 6 | **Train & Compare** | Up to 13 models for a regression target or 12 for classification (22 in the library), compared on cross-validation, with optional Optuna tuning and a time estimate measured on your own machine before you click Train. You mark the models the paper will report, and only those are scored on the test set, with bootstrap CIs, baseline comparison and calibration analysis |
 | 7 | **Explain & Validate** | SHAP, permutation importance, PDP, Bland–Altman agreement, external validation against a second file, subgroup checks, and cohort runs — the same study fitted separately on each group and exported side by side |
 | 8 | **Sensitivity Analysis** *(optional)* | Seed robustness, feature dropout — prove your results aren't fragile |
-| 9 | **Statistical Validation** *(optional)* | Traditional stats for Table 1: t-test / Mann–Whitney, ANOVA / Kruskal–Wallis, chi-square / Fisher, correlation, normality and paired tests — with FDR correction, and results that flow straight into Table 1 |
+| 9 | **Statistical Validation** *(optional)* | Traditional stats for Table 1: Welch's t-test / Mann–Whitney, Welch's ANOVA / Kruskal–Wallis, chi-square / Fisher, correlation, normality and paired tests — with FDR correction, and results that flow straight into Table 1 |
 | 10 | **Report Export** | LaTeX manuscript (compiled to PDF too, if pdflatex is installed), markdown report with a decision audit trail, TRIPOD+AI checklist, and one ZIP holding your models, predictions, figures and a reproducibility manifest |
 
-*\* UMAP, and the persistence diagram on Exploratory Data Analysis, come from two extra packages. Every install path adds them on a best-effort basis (Python 3.12 on Windows, Mac and Linux x86-64) and the page that uses one tells you if it is missing.*
+*\* UMAP, and the persistence diagram on Exploratory Data Analysis, come from two extra packages. The double-click starters, the Docker image and the setup scripts (when uv is installed) add them on a best-effort basis — the persistence diagram's package installs only on Python 3.12 or earlier, on Windows, Mac and Linux x86-64 — and the page that uses one tells you if it is missing.*
 
 The shortest defensible path is the 7 core steps. The three optional branches
 are folded into an "Advanced workflow" group in the sidebar's default "Quick
@@ -55,7 +55,10 @@ workflow" mode, and open whenever you want them.
 **📖 Theory Reference.** An eleventh page that is not a workflow step: eight cited
 chapters with interactive demos, from data quality to TRIPOD+AI. The app's inline
 advice links straight to the relevant chapter and names the section, so "why does
-skew matter?" is one click from the number that raised the question.
+skew matter?" is one click from the number that raised the question. A Technical
+FAQ after the last chapter documents the numbers the app reports, each with a
+worked example you can check step by step and in R, and names the few it does
+not cover yet.
 
 **How much data?** A typical clinical table — a few thousand rows and up to a
 few hundred columns — is comfortable. Wider tables work, with every cap named as
@@ -65,9 +68,9 @@ it fires. Details under [How much data can it handle?](#how-much-data-can-it-han
 
 **What you write:** Clinical context, study design rationale, interpretation of findings, comparison with prior work.
 
-**What the app writes:** Sample sizes, split ratios, preprocessing parameters, model hyperparameters, metrics with bootstrap confidence intervals, feature importance rankings, sensitivity results, and a reproducibility manifest of exact software versions and seeds — a compilable LaTeX manuscript with methods, results, and a structured discussion skeleton populated from your actual analysis.
+**What the app writes:** Sample sizes, split ratios, preprocessing parameters, model hyperparameters, metrics with bootstrap confidence intervals, feature importance rankings, sensitivity results, the software versions the analysis ran on, and a reproducibility manifest of exact versions and seeds — a compilable LaTeX manuscript with methods, results, and a structured discussion skeleton populated from your actual analysis.
 
-Also generates: Table 1 with stratified descriptives and statistical tests, the TRIPOD+AI checklist (27 items and their 52 sub-items, plus the 13 abstract items) with each item marked covered by the app, partly covered, or yours to write, beside what the app recorded for it, and a markdown report for quick review.
+Also generates: Table 1 with stratified descriptives and statistical tests, the TRIPOD+AI checklist (27 items and their 52 sub-items, plus the 13 abstract items) with each item marked covered by the app, partly covered, not recorded yet, or yours to write, beside what the app recorded for it, and a markdown report for quick review. The items only you can supply — ethics approval, funding, data sharing and the like — appear in the draft as marked gaps rather than going missing.
 
 <a name="for-researchers"></a>
 ### 🔬 For Researchers
@@ -75,7 +78,8 @@ Also generates: Table 1 with stratified descriptives and statistical tests, the 
 This tool enforces methodological rigor so reviewers don't have to:
 
 - ✅ Test set locked away on the upload page the moment you pick a target (15% by default, decided once) — feature engineering and selection fit on training rows only (no leakage into held-out evaluation), with an explicit, watermarked exploratory mode if you want full-data screening
-- ✅ BCa bootstrap confidence intervals (1,000 resamples) on the headline metrics — one click on Step 6, and the intervals print beside the point estimates in the manuscript's results table
+- ✅ Nothing is chosen on the test set — models are compared on cross-validation, fold by fold (or on a validation set, if you turn cross-validation off). You mark the models the paper will report, the decision log records the marks, and only then is the test set opened, for those models only
+- ✅ BCa bootstrap confidence intervals (1,000 resamples) on the test-set metrics of every model marked for the paper, printed beside the point estimates in the manuscript's results table; a classification model's headline is its AUC with that interval, plus calibration
 - ✅ Automatic comparison against null and simple baselines
 - ✅ Calibration analysis for clinical prediction models
 - ✅ Sensitivity analysis to demonstrate robustness
@@ -84,7 +88,8 @@ This tool enforces methodological rigor so reviewers don't have to:
 - ✅ Methods section generated from your actual analysis choices with specific parameters
 - ✅ LaTeX manuscript template populated with your results
 - ✅ Pre-export validation — downloads stay disabled until the draft's numbers agree with the analysis they describe, unless you explicitly override
-- ✅ ~2,600 automated tests run on every change, including a real LaTeX round-trip
+- ✅ Statistics the app computes with its own code are recomputed independently in base R (`tests/r/`), and the test suite pins the app's numbers to R's
+- ✅ ~4,700 automated tests run on every change, including a real LaTeX round-trip
 
 ### 🚫 What this is not
 
@@ -103,7 +108,7 @@ This tool enforces methodological rigor so reviewers don't have to:
 | **Distance** | KNN (regression & classification) |
 | **Margin** | SVM (SVR / SVC) |
 | **Probabilistic** | Gaussian Naive Bayes, LDA |
-| **Neural** | PyTorch MLP (architecture and loss recommended from your data, or set your own) |
+| **Neural** | PyTorch MLP (architecture and loss recommended from your data, or set your own). Not cross-validated yet: it trains with its own validation loop, so the cross-validation comparison lists it without a score |
 | **Baselines** | Auto-generated mean/majority + simple linear/logistic |
 
 Six of these ship as separate regression and classification variants, which is why 16 algorithms make 22 registry entries; the picker only ever offers you the ones that fit your target.
@@ -113,7 +118,7 @@ Each model can get its own preprocessing pipeline — different imputation, scal
 <a name="privacy"></a>
 ## 🔒 Privacy and data handling
 
-**On your own computer.** All processing happens on your machine and nothing of yours is saved to disk — projects, datasets, and analysis state live in memory for the duration of your browser session, and saved sessions are files you download yourself. The only place your content ever touches the filesystem is a scratch folder the app uses to compile your manuscript to PDF, and it deletes that again immediately. Nothing leaves your machine unless you opt into a cloud AI backend (below).
+**On your own computer.** All processing happens on your machine and nothing of yours is saved to disk — projects, datasets, and analysis state live in memory for the duration of your browser session, and saved sessions are files you download yourself (a saved session holds your data, settings and decisions, not the trained models, which you retrain after restoring it). The only place your content ever touches the filesystem is a scratch folder the app uses to compile your manuscript to PDF, and it deletes that again immediately. Nothing leaves your machine unless you opt into a cloud AI backend (below).
 
 **On a shared server.** The same rules apply with the server in place of your laptop: uploads are processed there, held in the server's memory for the life of your session, and gone when the session ends or the container restarts. Each person's session is their own; nothing is written to the server's disk between sessions. [Running it on a university server](#server) has the deployment-side picture.
 
@@ -131,39 +136,56 @@ never leaves your machine.**
 
 *(alternate link, if the one above is blocked: [download the current code as a zip](https://github.com/hedglinnolan/tabular-ml-lab/archive/refs/heads/main.zip))*
 
-**1.** Download the zip and unzip it anywhere you like. A plain local folder is
-best — Desktop and Documents are often synced to OneDrive or iCloud, which slows
-setup down and syncs tens of thousands of library files. The unzipped folder
-**is** the app — don't delete it after setup.
+**1. Get the app (once).** On the release page, under **Assets**, click the
+file named `TabularMLLab-v` followed by the version number, ending in `.zip`.
+Unzip it anywhere you like — on Windows, right-click the zip → **Extract All**
+(the Windows starter refuses to run from inside the zip); a Mac unzips it for
+you. A plain local folder is best — Desktop and Documents
+are often synced to OneDrive or iCloud, which slows setup down and syncs tens of
+thousands of library files. The unzipped folder **is** the app — don't delete it
+after setup.
 
-**2.** Open the folder and double-click the starter for your system:
+**2. Start it.** Open the folder and double-click the starter for your system:
 
-| System | Double-click | First-time security prompt (once per computer) |
-|--------|--------------|------------------------------------------------|
-| **Windows** | `Start Tabular ML Lab.bat` | SmartScreen may appear → click **More info** → **Run anyway** |
-| **Mac** | `Start Tabular ML Lab.command` | **Right-click → Open → Open** (plain double-click is blocked for downloaded files) |
+| System | Double-click |
+|--------|--------------|
+| **Windows** | `Start Tabular ML Lab.bat` |
+| **Mac** | `Start Tabular ML Lab.command` |
 
-**3.** The first launch sets everything up **once** — no admin rights needed, and
-nothing is installed system-wide: it downloads a private copy of Python and the
-analysis libraries — about 400 MB on Windows, 350 MB on a Mac, a few minutes on a
-normal connection — and unpacks them to roughly **1.5 GB on disk**. The window
-tells you what's happening. Then the app opens in your browser automatically.
+**The first time, your computer warns you — that's expected.** The starter is a
+small script that isn't signed with a paid developer certificate, so Windows and
+macOS can't vouch for who wrote it (every line of it is readable in this
+repository). You approve it once; later launches don't ask:
 
-**Coming back later:** setup never repeats. On Windows, a **Tabular ML Lab**
-icon is now on your Desktop and Start Menu; on Mac, a **Tabular ML Lab** app
-appeared inside the folder (drag it to your Dock if you like). One click starts
-the app in seconds, with **no internet needed after the first launch.**
-The browser tab is just the app's window: the icon starts the app and the tab
-shows it. On Windows, the app runs in a small console window minimized to your
-taskbar — closing that window quits it.
+- **Windows:** a blue *Windows protected your PC* box (SmartScreen) may appear → click **More info** → **Run anyway**.
+- **Mac, macOS 15 Sequoia or later:** macOS refuses to open the file — click **Done**, not Move to Trash. Open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** beside the message about `Start Tabular ML Lab.command`, and confirm with your password.
+- **Mac, macOS 14 or earlier:** right-click the file → **Open** → **Open**.
+
+**3. Let it set up (first launch only).** No admin rights needed, and nothing is
+installed system-wide: it downloads a private copy of Python and the analysis
+libraries — about 400 MB on Windows, 350 MB on a Mac, a few minutes on a normal
+connection — and unpacks them to roughly **1.5 GB on disk**. The window tells
+you what's happening. Then the app opens in your browser automatically.
+
+**4. Come back to it later.** Setup never repeats. On Windows, a **Tabular ML
+Lab** icon is now on your Desktop and Start Menu; on Mac, a **Tabular ML Lab**
+app appeared inside the folder (drag it to your Dock if you like). Double-click
+it and the app opens in your browser in seconds, with **no internet needed after
+the first launch.** The browser tab is just the app's window: the icon starts
+the app and the tab shows it. If the app is already running, clicking the icon
+again opens the running app.
+
+**5. Quit when you're done.** Click **Quit Tabular ML Lab** in the app's sidebar
+(it appears only when the app runs on your own computer). Closing the browser
+tab doesn't stop the app. You can also quit from outside it: on Windows, close
+the app's console window — the one the starter opened, or, when
+you start from the icon, the small one minimized to your taskbar. On a Mac, if
+you started from `Start Tabular ML Lab.command`, close its Terminal window; the
+app icon runs it in the background instead, so open Activity Monitor and quit
+the `python3.12` process running Streamlit.
 
 <details>
-<summary><b>Quitting on a Mac, updating, and uninstalling</b></summary>
-
-**Quitting on a Mac:** the app icon runs it in the background — to quit it, open
-Activity Monitor and stop the `python3.12` process running Streamlit, or start the
-app from `Start Tabular ML Lab.command` instead if you want a window you can
-close.
+<summary><b>Updating and uninstalling</b></summary>
 
 **Updating:** download the new zip and delete the old folder — the app never
 stores your data inside its own folder, so nothing of yours is lost. The new
@@ -220,7 +242,7 @@ the address to open instead of opening your browser for you.
 
 The starter uses <a href="https://github.com/astral-sh/uv">uv</a> (a widely
 used open-source tool from Astral) to install a private Python 3.12 and the
-libraries from <code>requirements.txt</code>, then tries the optional extras in
+exact library versions pinned for your platform, then tries the optional extras in
 <code>requirements-optional.txt</code>. The libraries go into
 <code>.venv/</code> beside the app (with uv itself in <code>.tools/</code>); the
 private Python and uv's download cache go into your own user folder — on
@@ -481,12 +503,13 @@ tabular-ml-lab/
 │   ├── table_one.py          # Table 1 generator
 │   └── ...
 ├── models/                   # Model implementations
-├── utils/                    # 35 modules: cohort branches, upload admission, the sealed
-│                             #   test set, provenance, sessions, theme, LLM UI
+├── utils/                    # 43 modules: cohort branches, upload admission, the sealed
+│                             #   test set, paper marks, provenance, sessions, theme, LLM UI
 ├── turbotab/                 # The second front door (see the roadmap above)
 ├── launcher/                 # What the double-click starters run
 ├── scripts/                  # Smoke check, TurboTab launcher
-├── tests/                    # ~2,600 tests (unit, Streamlit integration, LaTeX round-trip)
+├── tests/                    # ~4,700 tests (unit, Streamlit integration, LaTeX round-trip);
+│                             #   tests/r/ holds the base-R reference scripts
 ├── docs/                     # Design notes, audits, TurboTab specs
 ├── Dockerfile / docker-compose.yml   # University-server deployment
 ├── setup.sh / setup.ps1      # Cross-platform setup

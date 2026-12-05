@@ -1,0 +1,10 @@
+# Extra constraints for the Intel-Mac lock (scripts/lock_requirements.py).
+#
+# PyTorch stopped publishing Intel-Mac wheels after 2.2.2, so that is the
+# newest torch this platform can install. It was compiled against numpy 1.x:
+# under numpy 2.x it imports, prints a warning, and then cannot exchange arrays
+# with numpy at all (torch.from_numpy raises "Numpy is not available"), which
+# is the neural-network model failing on its first fit. Holding numpy below 2
+# keeps the two compatible; the resolver then picks the newest scipy and shap
+# that still support numpy 1.x and leaves every other package where CI has it.
+numpy<2

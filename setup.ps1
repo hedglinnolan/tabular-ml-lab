@@ -1,4 +1,4 @@
-# Tabular ML Lab — Setup Script (Windows PowerShell)
+﻿# Tabular ML Lab — Setup Script (Windows PowerShell)
 
 Write-Host "🔬 Setting up Tabular ML Lab..." -ForegroundColor Cyan
 
@@ -26,20 +26,41 @@ if ($inCloudFolder) {
     Write-Host ""
 }
 
+# ── The exact versions CI tested, for this kind of computer (locks\) ─
+# 64-bit Intel/AMD Windows has a lock file; anything else (Windows on ARM)
+# installs the newest versions requirements.txt allows.
+$arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+$lock = "locks\requirements-windows-x86_64.txt"
+if ($arch -ne "AMD64" -or -not (Test-Path $lock)) { $lock = $null }
+$noLockNote = "Note: no list of tested versions exists for this computer ($arch); installing the newest compatible versions instead."
+
 # ── Try uv first (handles Python version automatically) ──────────
 $uv = Get-Command uv -ErrorAction SilentlyContinue
 if ($uv) {
     Write-Host "📦 Found uv — setting up with Python 3.12..." -ForegroundColor Yellow
-    uv venv --python 3.12 .venv
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "❌ Failed to create virtual environment with uv." -ForegroundColor Red
-        exit 1
+    # Reuse an existing .venv: current uv refuses to overwrite one, and the
+    # install below brings every locked package to its tested version anyway.
+    if (-Not (Test-Path ".venv\Scripts\python.exe")) {
+        uv venv --python 3.12 .venv
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "❌ Failed to create virtual environment with uv." -ForegroundColor Red
+            exit 1
+        }
     }
     & ".venv\Scripts\Activate.ps1"
 
-    # --link-mode=copy avoids hardlink errors on cloud-synced and cross-filesystem paths
-    Write-Host "📥 Installing dependencies..." -ForegroundColor Yellow
-    uv pip install --link-mode=copy -r requirements.txt
+    # --link-mode=copy avoids hardlink errors on cloud-synced and cross-filesystem paths.
+    # install, not sync: a developer's .venv may also hold test tools, and
+    # sync would remove them. Every package in the lock still ends up exact.
+    if ($lock) {
+        Write-Host "Installing the tested versions ($lock)..." -ForegroundColor Yellow
+        uv pip install --link-mode=copy -r $lock
+        $optionalConstraint = @("--constraint", $lock)
+    } else {
+        Write-Host $noLockNote -ForegroundColor Yellow
+        uv pip install --link-mode=copy -r requirements.txt
+        $optionalConstraint = @()
+    }
     if ($LASTEXITCODE -ne 0) {
         Write-Host "❌ Failed to install core dependencies." -ForegroundColor Red
         exit 1
@@ -47,9 +68,10 @@ if ($uv) {
 
     # Optional extras, resolved AROUND the installed core: giotto-tda pins
     # scikit-learn==1.3.2 and would downgrade it without the overrides (see
-    # requirements-optional.txt). Best-effort - a failure here costs two tabs.
+    # requirements-optional.txt), and the lock is a constraint, so no core
+    # package can move. Best-effort - a failure here costs two tabs.
     Write-Host "📥 Installing optional packages (TDA, UMAP)..." -ForegroundColor Yellow
-    uv pip install --link-mode=copy -r requirements-optional.txt --override overrides-optional.txt 2>$null
+    uv pip install --link-mode=copy -r requirements-optional.txt --override overrides-optional.txt @optionalConstraint 2>$null
     if ($LASTEXITCODE -ne 0) {
         Write-Host "⚠️  Optional packages (giotto-tda, umap-learn) failed — TDA/UMAP features will be unavailable." -ForegroundColor Yellow
     }
@@ -83,9 +105,21 @@ if ($uv) {
     }
     & "venv\Scripts\Activate.ps1"
 
-    Write-Host "📥 Installing dependencies..." -ForegroundColor Yellow
     pip install --upgrade pip 2>$null
-    pip install -r requirements.txt
+    # The lock is resolved for Python 3.12; another Python installs from
+    # requirements.txt.
+    $pyMinor = (python -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
+    if ($lock -and $pyMinor -eq "3.12") {
+        Write-Host "Installing the tested versions ($lock)..." -ForegroundColor Yellow
+        pip install -r $lock
+    } else {
+        if ($lock) {
+            Write-Host "Note: the tested versions need Python 3.12 (this is $pyMinor); installing the newest compatible versions instead." -ForegroundColor Yellow
+        } else {
+            Write-Host $noLockNote -ForegroundColor Yellow
+        }
+        pip install -r requirements.txt
+    }
     if ($LASTEXITCODE -ne 0) {
         Write-Host ""
         Write-Host "⚠️  Some dependencies failed to install." -ForegroundColor Yellow
