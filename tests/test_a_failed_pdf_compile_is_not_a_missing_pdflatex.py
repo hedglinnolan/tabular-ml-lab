@@ -34,16 +34,13 @@ def test_the_compiler_reports_whether_pdflatex_was_found(monkeypatch):
     assert diag == {"pdflatex_found": False}
 
 
-def test_a_failed_compile_keeps_the_log_tail(monkeypatch, tmp_path):
+def test_a_failed_compile_keeps_the_log_tail(monkeypatch):
     monkeypatch.setattr(lr.shutil, "which", lambda name: "pdflatex")
 
     def fake_run(cmd, *args, **kwargs):
-        out_dir = cmd[cmd.index("-output-directory") + 1]
-        with open(os.path.join(out_dir, "manuscript.log"), "w", encoding="utf-8") as fh:
-            fh.write("line 1\n! LaTeX Error: File `mathpazo.sty' not found.\n")
-
+        # No PDF and no log file: the tail comes from pdflatex's own output.
         class _R:
-            stdout = ""
+            stdout = "line 1\n! LaTeX Error: File `mathpazo.sty' not found.\n"
             stderr = ""
         return _R()
 

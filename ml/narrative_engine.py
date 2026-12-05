@@ -1294,9 +1294,10 @@ class NarrativeEngine:
         # Stability selection as what it is: Meinshausen-Bühlmann, with q, the
         # cutoff and the error bound the run used (`ml.publication`). The
         # paragraph named it among the consensus methods and said nothing more.
-        _raw_methods = [str(m).strip().lower() for m in
-                        (self.ctx.get("fs_consensus_methods") or [])]
-        if fs_method and any(m in ("stability", "stability_selection") for m in _raw_methods):
+        # Exact method keys, compared as a set (not a substring test).
+        _raw_methods = {str(m).strip().lower() for m in
+                        (self.ctx.get("fs_consensus_methods") or [])}
+        if fs_method and _raw_methods & {"stability", "stability_selection"}:
             from ml.publication import stability_methods_sentence
             _params = None
             for _entry in (self._logged_steps().get("Feature Selection") or []):
@@ -1306,7 +1307,7 @@ class NarrativeEngine:
         # With three or more outcome classes the LASSO has one coefficient row
         # per class, and a predictor any class uses is kept.
         if (fs_method and self.manuscript_context.get("lasso_any_class")
-                and any(m == "lasso" for m in _raw_methods)):
+                and "lasso" in _raw_methods):
             parts.append("With three or more outcome classes, LASSO kept a predictor "
                          "when any class's coefficient for it was non-zero.")
 
