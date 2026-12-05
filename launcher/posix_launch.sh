@@ -23,6 +23,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UV="$ROOT/.tools/uv"
+# The uv release this version of the app was tested with (see the uv download below).
+UV_VERSION="0.13.13"
 VENV="$ROOT/.venv"
 STAMP="$ROOT/.venv-stamp"
 FROM_APP="${1:-}"
@@ -142,8 +144,10 @@ if [[ ! -x "$UV" ]]; then
     esac
     if [[ -n "$UV_TARGET" ]]; then
         TARBALL="$ROOT/.tools/uv.tar.gz"
+        # The uv this release was tested with, not "latest": a uv released
+        # after this release cannot change how it installs.
         if curl -LsSf -o "$TARBALL" \
-            "https://github.com/astral-sh/uv/releases/latest/download/uv-$UV_TARGET.tar.gz"; then
+            "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UV_TARGET.tar.gz"; then
             tar -xzf "$TARBALL" -C "$ROOT/.tools"
             mv -f "$ROOT/.tools/uv-$UV_TARGET/uv" "$UV" 2>/dev/null || true
             rm -rf "$TARBALL" "$ROOT/.tools/uv-$UV_TARGET"
@@ -151,7 +155,7 @@ if [[ ! -x "$UV" ]]; then
     fi
     # Fallback: the official installer script.
     if [[ ! -x "$UV" ]]; then
-        curl -LsSf https://astral.sh/uv/install.sh \
+        curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
             | env UV_INSTALL_DIR="$ROOT/.tools" UV_NO_MODIFY_PATH=1 INSTALLER_NO_MODIFY_PATH=1 sh
     fi
     [[ -x "$UV" ]] || { echo "uv installation failed — check your internet connection and re-run."; exit 1; }

@@ -16,6 +16,8 @@ $ErrorActionPreference = "Stop"
 
 $Root  = Split-Path -Parent $PSScriptRoot
 $Uv    = Join-Path $Root ".tools\uv.exe"
+# The uv release this version of the app was tested with (see the uv download below).
+$UvVersion = "0.13.13"
 $Venv  = Join-Path $Root ".venv"
 $Py    = Join-Path $Venv "Scripts\python.exe"
 $Stamp = Join-Path $Root ".venv-stamp"
@@ -106,9 +108,14 @@ try {
         $tools = Join-Path $Root ".tools"
         New-Item -ItemType Directory -Force -Path $tools | Out-Null
         $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "aarch64" } else { "x86_64" }
-        $zipUrl  = "https://github.com/astral-sh/uv/releases/latest/download/uv-$arch-pc-windows-msvc.zip"
+        # The uv this release was tested with, not "latest": a uv released
+        # after this release cannot change how it installs.
+        $zipUrl  = "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-$arch-pc-windows-msvc.zip"
         $zipPath = Join-Path $tools "uv.zip"
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        # Windows PowerShell 5.1 redraws its progress bar for every chunk, which
+        # slowed this 16 MB download to minutes and made first setup look hung.
+        $ProgressPreference = 'SilentlyContinue'
         Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath -UseBasicParsing
         Expand-Archive -Path $zipPath -DestinationPath $tools -Force
         Remove-Item $zipPath -Force

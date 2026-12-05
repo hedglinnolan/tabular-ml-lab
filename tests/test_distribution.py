@@ -53,7 +53,7 @@ class TestLauncherFiles:
     def test_posix_launcher_covers_both_platforms(self):
         sh = _read("launcher/posix_launch.sh")
         assert "apple-darwin" in sh and "unknown-linux-gnu" in sh
-        assert "astral.sh/uv/install.sh" in sh  # fallback path
+        assert "astral.sh/uv/$UV_VERSION/install.sh" in sh  # fallback path, pinned
         assert "Tabular ML Lab.app" in sh       # on-machine .app generation
         assert "gatherUsageStats false" in sh
 
@@ -62,6 +62,39 @@ class TestLauncherFiles:
         assert "CreateShortcut" in ps1
         assert "icon.ico" in ps1
         assert "aarch64" in ps1  # ARM64 Windows covered
+
+    def test_both_starters_fetch_the_uv_release_they_were_tested_with(self):
+        """A uv released after the app cannot change how the app installs.
+
+        Both starters download one named uv release, never "latest", and name
+        the same one.
+        """
+        import re
+        sh = _read("launcher/posix_launch.sh")
+        ps1 = _read("launcher/windows_setup.ps1")
+        for text in (sh, ps1):
+            assert "releases/latest" not in text
+            assert "astral.sh/uv/install.sh" not in text
+        sh_version = re.search(r'^UV_VERSION="(\d+\.\d+\.\d+)"', sh, re.M)
+        ps_version = re.search(r'^\$UvVersion = "(\d+\.\d+\.\d+)"', ps1, re.M)
+        assert sh_version and ps_version
+        assert sh_version.group(1) == ps_version.group(1)
+        assert "releases/download/$UV_VERSION/" in sh
+        assert "releases/download/$UvVersion/" in ps1
+
+    def test_the_windows_starter_downloads_without_the_progress_bar(self):
+        """Windows PowerShell 5.1's progress bar slowed the uv download to minutes."""
+        ps1 = _read("launcher/windows_setup.ps1")
+        assert ps1.index("$ProgressPreference = 'SilentlyContinue'") < ps1.index("Invoke-WebRequest")
+
+    def test_the_terminal_scripts_parse_in_windows_powershell_5(self):
+        """Windows PowerShell 5.1 reads a script without a byte-order mark as
+        the system code page, so the emoji in these scripts broke parsing."""
+        for name in ("setup.ps1", "run.ps1"):
+            with open(os.path.join(PROJECT_ROOT, name), "rb") as fh:
+                raw = fh.read()
+            if any(b > 0x7F for b in raw):
+                assert raw.startswith(b"\xef\xbb\xbf"), f"{name} needs a UTF-8 byte-order mark"
 
 
 class TestIconAssets:
