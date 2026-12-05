@@ -35,18 +35,18 @@ An interactive research workbench for scientists who work with tabular data and 
 
 | Step | Page | What it does |
 |------|------|-------------|
-| 1 | **Upload & Audit** | Load CSV, Excel, Parquet, TSV or JSON; join or stack several files into one table; transpose wide assay exports; full data-quality audit |
-| 2 | **EDA** | Distributions, correlations, Table 1, missing-data analysis, and a findings panel that counts blockers, warnings and opportunities, with classical diagnostics (VIF, residual normality, influence) one click away |
+| 1 | **Upload & Audit** | Load CSV, Excel, Parquet, TSV or JSON; join or stack several files into one table; transpose wide assay exports; full data-quality audit, with clinical values checked against cited hard limits |
+| 2 | **EDA** | Distributions, correlations, Table 1, missing-data analysis, plausibility flags at a strictness you pick (Sensitive, Standard or Lenient), and a findings panel that counts blockers, warnings and opportunities, with classical diagnostics (VIF, residual normality, influence) one click away |
 | 3 | **Feature Engineering** *(optional)* | PCA, polynomial features, log transforms, ratios, binning, UMAP\*, missingness indicators |
 | 4 | **Feature Selection** | LASSO path, RFE-CV, univariate, stability selection, consensus ranking |
 | 5 | **Preprocess** | Per-model pipelines: imputation, scaling, encoding, outlier handling, power transforms |
-| 6 | **Train & Compare** | Up to 13 models for a regression target or 12 for classification (22 in the library), with bootstrap CIs, automatic baseline comparison, calibration analysis, optional Optuna tuning, and a time estimate measured on your own machine before you click Train |
+| 6 | **Train & Compare** | Up to 13 models for a regression target or 12 for classification (22 in the library), compared on cross-validation, with optional Optuna tuning and a time estimate measured on your own machine before you click Train. You mark the models the paper will report, and only those are scored on the test set, with bootstrap CIs, baseline comparison and calibration analysis |
 | 7 | **Explain & Validate** | SHAP, permutation importance, PDP, Bland–Altman agreement, external validation against a second file, subgroup checks, and cohort runs — the same study fitted separately on each group and exported side by side |
 | 8 | **Sensitivity Analysis** *(optional)* | Seed robustness, feature dropout — prove your results aren't fragile |
-| 9 | **Statistical Validation** *(optional)* | Traditional stats for Table 1: t-test / Mann–Whitney, ANOVA / Kruskal–Wallis, chi-square / Fisher, correlation, normality and paired tests — with FDR correction, and results that flow straight into Table 1 |
+| 9 | **Statistical Validation** *(optional)* | Traditional stats for Table 1: Welch's t-test / Mann–Whitney, Welch's ANOVA / Kruskal–Wallis, chi-square / Fisher, correlation, normality and paired tests — with FDR correction, and results that flow straight into Table 1 |
 | 10 | **Report Export** | LaTeX manuscript (compiled to PDF too, if pdflatex is installed), markdown report with a decision audit trail, TRIPOD+AI checklist, and one ZIP holding your models, predictions, figures and a reproducibility manifest |
 
-*\* UMAP, and the persistence diagram on Exploratory Data Analysis, come from two extra packages. Every install path adds them on a best-effort basis (Python 3.12 on Windows, Mac and Linux x86-64) and the page that uses one tells you if it is missing.*
+*\* UMAP, and the persistence diagram on Exploratory Data Analysis, come from two extra packages. The double-click starters, the Docker image and the setup scripts (when uv is installed) add them on a best-effort basis — the persistence diagram's package installs only on Python 3.12 or earlier, on Windows, Mac and Linux x86-64 — and the page that uses one tells you if it is missing.*
 
 The shortest defensible path is the 7 core steps. The three optional branches
 are folded into an "Advanced workflow" group in the sidebar's default "Quick
@@ -55,7 +55,10 @@ workflow" mode, and open whenever you want them.
 **📖 Theory Reference.** An eleventh page that is not a workflow step: eight cited
 chapters with interactive demos, from data quality to TRIPOD+AI. The app's inline
 advice links straight to the relevant chapter and names the section, so "why does
-skew matter?" is one click from the number that raised the question.
+skew matter?" is one click from the number that raised the question. A Technical
+FAQ after the last chapter documents the numbers the app reports, each with a
+worked example you can check step by step and in R, and names the few it does
+not cover yet.
 
 **How much data?** A typical clinical table — a few thousand rows and up to a
 few hundred columns — is comfortable. Wider tables work, with every cap named as
@@ -65,9 +68,9 @@ it fires. Details under [How much data can it handle?](#how-much-data-can-it-han
 
 **What you write:** Clinical context, study design rationale, interpretation of findings, comparison with prior work.
 
-**What the app writes:** Sample sizes, split ratios, preprocessing parameters, model hyperparameters, metrics with bootstrap confidence intervals, feature importance rankings, sensitivity results, and a reproducibility manifest of exact software versions and seeds — a compilable LaTeX manuscript with methods, results, and a structured discussion skeleton populated from your actual analysis.
+**What the app writes:** Sample sizes, split ratios, preprocessing parameters, model hyperparameters, metrics with bootstrap confidence intervals, feature importance rankings, sensitivity results, the software versions the analysis ran on, and a reproducibility manifest of exact versions and seeds — a compilable LaTeX manuscript with methods, results, and a structured discussion skeleton populated from your actual analysis.
 
-Also generates: Table 1 with stratified descriptives and statistical tests, the TRIPOD+AI checklist (27 items and their 52 sub-items, plus the 13 abstract items) with each item marked covered by the app, partly covered, or yours to write, beside what the app recorded for it, and a markdown report for quick review.
+Also generates: Table 1 with stratified descriptives and statistical tests, the TRIPOD+AI checklist (27 items and their 52 sub-items, plus the 13 abstract items) with each item marked covered by the app, partly covered, not recorded yet, or yours to write, beside what the app recorded for it, and a markdown report for quick review. The items only you can supply — ethics approval, funding, data sharing and the like — appear in the draft as marked gaps rather than going missing.
 
 <a name="for-researchers"></a>
 ### 🔬 For Researchers
@@ -75,7 +78,8 @@ Also generates: Table 1 with stratified descriptives and statistical tests, the 
 This tool enforces methodological rigor so reviewers don't have to:
 
 - ✅ Test set locked away on the upload page the moment you pick a target (15% by default, decided once) — feature engineering and selection fit on training rows only (no leakage into held-out evaluation), with an explicit, watermarked exploratory mode if you want full-data screening
-- ✅ BCa bootstrap confidence intervals (1,000 resamples) on the headline metrics — one click on Step 6, and the intervals print beside the point estimates in the manuscript's results table
+- ✅ Nothing is chosen on the test set — models are compared on cross-validation, fold by fold (or on a validation set, if you turn cross-validation off). You mark the models the paper will report, the decision log records the marks, and only then is the test set opened, for those models only
+- ✅ BCa bootstrap confidence intervals (1,000 resamples) on the test-set metrics of every model marked for the paper, printed beside the point estimates in the manuscript's results table; a classification model's headline is its AUC with that interval, plus calibration
 - ✅ Automatic comparison against null and simple baselines
 - ✅ Calibration analysis for clinical prediction models
 - ✅ Sensitivity analysis to demonstrate robustness
@@ -84,7 +88,8 @@ This tool enforces methodological rigor so reviewers don't have to:
 - ✅ Methods section generated from your actual analysis choices with specific parameters
 - ✅ LaTeX manuscript template populated with your results
 - ✅ Pre-export validation — downloads stay disabled until the draft's numbers agree with the analysis they describe, unless you explicitly override
-- ✅ ~2,600 automated tests run on every change, including a real LaTeX round-trip
+- ✅ Statistics the app computes with its own code are recomputed independently in base R (`tests/r/`), and the test suite pins the app's numbers to R's
+- ✅ ~4,700 automated tests run on every change, including a real LaTeX round-trip
 
 ### 🚫 What this is not
 
@@ -103,7 +108,7 @@ This tool enforces methodological rigor so reviewers don't have to:
 | **Distance** | KNN (regression & classification) |
 | **Margin** | SVM (SVR / SVC) |
 | **Probabilistic** | Gaussian Naive Bayes, LDA |
-| **Neural** | PyTorch MLP (architecture and loss recommended from your data, or set your own) |
+| **Neural** | PyTorch MLP (architecture and loss recommended from your data, or set your own). Not cross-validated yet: it trains with its own validation loop, so the cross-validation comparison lists it without a score |
 | **Baselines** | Auto-generated mean/majority + simple linear/logistic |
 
 Six of these ship as separate regression and classification variants, which is why 16 algorithms make 22 registry entries; the picker only ever offers you the ones that fit your target.
@@ -113,7 +118,7 @@ Each model can get its own preprocessing pipeline — different imputation, scal
 <a name="privacy"></a>
 ## 🔒 Privacy and data handling
 
-**On your own computer.** All processing happens on your machine and nothing of yours is saved to disk — projects, datasets, and analysis state live in memory for the duration of your browser session, and saved sessions are files you download yourself. The only place your content ever touches the filesystem is a scratch folder the app uses to compile your manuscript to PDF, and it deletes that again immediately. Nothing leaves your machine unless you opt into a cloud AI backend (below).
+**On your own computer.** All processing happens on your machine and nothing of yours is saved to disk — projects, datasets, and analysis state live in memory for the duration of your browser session, and saved sessions are files you download yourself (a saved session holds your data, settings and decisions, not the trained models, which you retrain after restoring it). The only place your content ever touches the filesystem is a scratch folder the app uses to compile your manuscript to PDF, and it deletes that again immediately. Nothing leaves your machine unless you opt into a cloud AI backend (below).
 
 **On a shared server.** The same rules apply with the server in place of your laptop: uploads are processed there, held in the server's memory for the life of your session, and gone when the session ends or the container restarts. Each person's session is their own; nothing is written to the server's disk between sessions. [Running it on a university server](#server) has the deployment-side picture.
 
@@ -481,12 +486,13 @@ tabular-ml-lab/
 │   ├── table_one.py          # Table 1 generator
 │   └── ...
 ├── models/                   # Model implementations
-├── utils/                    # 35 modules: cohort branches, upload admission, the sealed
-│                             #   test set, provenance, sessions, theme, LLM UI
+├── utils/                    # 43 modules: cohort branches, upload admission, the sealed
+│                             #   test set, paper marks, provenance, sessions, theme, LLM UI
 ├── turbotab/                 # The second front door (see the roadmap above)
 ├── launcher/                 # What the double-click starters run
 ├── scripts/                  # Smoke check, TurboTab launcher
-├── tests/                    # ~2,600 tests (unit, Streamlit integration, LaTeX round-trip)
+├── tests/                    # ~4,700 tests (unit, Streamlit integration, LaTeX round-trip);
+│                             #   tests/r/ holds the base-R reference scripts
 ├── docs/                     # Design notes, audits, TurboTab specs
 ├── Dockerfile / docker-compose.yml   # University-server deployment
 ├── setup.sh / setup.ps1      # Cross-platform setup
