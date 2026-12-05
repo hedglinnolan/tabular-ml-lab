@@ -45,7 +45,8 @@ st.title("📄 Report Export")
 st.caption("This is the culmination of the workflow: package the strongest parts of your analysis into one manuscript-ready starting point.")
 render_breadcrumb("10_Report_Export")
 from utils.test_lockbox import render_lockbox_status
-render_lockbox_status("The exported report packages held-out (lockbox) results.")
+from utils.paper_marks import export_banner_context as _export_banner_context
+render_lockbox_status(_export_banner_context(st.session_state.get('model_results', {}) or {}))
 render_page_navigation("10_Report_Export")
 
 st.markdown("""
@@ -2355,7 +2356,8 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     report_lines.append("## 📝 Notes")
     report_lines.append("")
     report_lines.append("- This report was generated automatically by Tabular ML Lab")
-    report_lines.append("- All models were evaluated on the same held-out test set")
+    from utils.paper_marks import export_test_set_sentence as _test_set_sentence
+    report_lines.append(f"- {_test_set_sentence(_all_model_results, _export_model_label)}")
     if pipelines_by_model:
         report_lines.append("- Preprocessing was applied per model (see Preprocessing section)")
     else:
