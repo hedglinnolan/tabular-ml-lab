@@ -1569,11 +1569,18 @@ def generate_latex_report(
 
 \subsection{TRIPOD+AI Checklist}""")
     sections.append(_styled_placeholder("[See the exported TRIPOD+AI checklist CSV]"))
+    from ml.publication import software_versions_sentence as _sw_sentence
+    _sw = _sw_sentence((manuscript_context or {}).get('software_versions'),
+                       (manuscript_context or {}).get('app_version'),
+                       (manuscript_context or {}).get('code_commit'))
     sections.append(r"""
-\subsection{Reproducibility}
-This analysis was conducted using Tabular ML Lab (Python). Full reproducibility manifest including software versions, random seeds, and data hashes is available in the exported analysis package.
-
-""")
+\subsection{Reproducibility}""")
+    sections.append(
+        "This analysis was conducted using Tabular ML Lab"
+        + (f" ({_escape_latex(_sw)})" if _sw else " (Python)")
+        + ". Full reproducibility manifest including software versions, random seeds, and "
+        "data hashes is available in the exported analysis package.")
+    sections.append("")
 
     # FIX 7: Decision Audit Trail in LaTeX supplementary
     from ml.publication import generate_decision_audit_trail

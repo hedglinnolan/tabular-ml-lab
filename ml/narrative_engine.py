@@ -1909,7 +1909,12 @@ class NarrativeEngine:
         return " ".join(parts)
 
     def _gen_software_environment(self) -> str:
-        """Software environment boilerplate."""
+        """The software the analysis ran on, with the versions the manifest records."""
+        from ml.publication import software_versions_sentence
+        versions = software_versions_sentence(
+            self.manuscript_context.get("software_versions"),
+            self.manuscript_context.get("app_version"),
+            self.manuscript_context.get("code_commit"))
         return (
             "All analyses were conducted using the Tabular ML Lab, "
             "an open-source research workbench for reproducible machine learning "

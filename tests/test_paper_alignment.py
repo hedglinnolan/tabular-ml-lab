@@ -331,7 +331,7 @@ def test_sweep_023_seed_zero_survives_export_to_the_manifest():
         session_state = _FakeState()
 
     ns = load_from_page(
-        PAGE_10, ["_build_reproducibility_manifest"],
+        PAGE_10, ["_software_versions", "_build_reproducibility_manifest"],
         {"st": _FakeSt(), "pd": pd, "get_data": lambda: None,
          "Dict": dict, "Any": object},
     )

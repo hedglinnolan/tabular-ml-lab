@@ -741,6 +741,7 @@ def _build_manuscript_context(
     except Exception:
         _upload_features = []
     _logged_steps = generate_methods_from_log()
+    _git_info_now = get_git_info()
     feature_counts = _resolve_workflow_feature_counts(
         workflow_feature_names,
         logged_steps=_logged_steps,
@@ -765,6 +766,10 @@ def _build_manuscript_context(
         # and sensitivity used), whether the LASSO kept a predictor any class
         # used, and each model's imputation as its pipeline was built.
         'logged_steps': _logged_steps,
+        # The versions the reproducibility manifest records, for the Methods.
+        'software_versions': _software_versions(),
+        'app_version': _git_info_now.get('app_version'),
+        'code_commit': _git_info_now.get('commit'),
         'lasso_any_class': any(
             str(getattr(r, 'method', '')).upper() == 'LASSO'
             and (getattr(r, 'details', None) or {}).get('selected_if')
@@ -841,15 +846,9 @@ def _build_manuscript_context(
     }
 
 
-def _build_reproducibility_manifest() -> Dict[str, Any]:
-    """Software versions, seeds, and a content hash of the analysis data.
-
-    The LaTeX supplementary promises reviewers that the exported package
-    contains exactly these; this function is what makes that claim true.
-    """
+def _software_versions() -> Dict[str, str]:
+    """Python and the packages the analysis ran on, as the manifest records them."""
     import platform
-    import hashlib as _hashlib
-
     versions: Dict[str, str] = {'python': platform.python_version()}
     for _pkg in ('numpy', 'pandas', 'sklearn', 'scipy', 'statsmodels',
                  'streamlit', 'torch', 'xgboost', 'lightgbm', 'shap', 'optuna'):
@@ -858,6 +857,18 @@ def _build_reproducibility_manifest() -> Dict[str, Any]:
             versions[_pkg] = str(getattr(_mod, '__version__', 'unknown'))
         except Exception:
             pass
+    return versions
+
+
+def _build_reproducibility_manifest() -> Dict[str, Any]:
+    """Software versions, seeds, and a content hash of the analysis data.
+
+    The LaTeX supplementary promises reviewers that the exported package
+    contains exactly these; this function is what makes that claim true.
+    """
+    import hashlib as _hashlib
+
+    versions = _software_versions()
 
     data_hash = None
     n_rows = n_cols = None

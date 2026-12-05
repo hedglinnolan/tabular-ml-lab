@@ -408,6 +408,36 @@ def _feature_selection_method_label(method: str) -> str:
     return labels.get(key, str(method or '').strip())
 
 
+#: Package names as a Methods section writes them (manifest key -> name).
+_SOFTWARE_NAMES = (("python", "Python"), ("sklearn", "scikit-learn"), ("numpy", "NumPy"),
+                   ("pandas", "pandas"), ("scipy", "SciPy"), ("statsmodels", "statsmodels"),
+                   ("streamlit", "Streamlit"), ("shap", "SHAP"), ("optuna", "Optuna"),
+                   ("xgboost", "XGBoost"), ("lightgbm", "LightGBM"), ("torch", "PyTorch"))
+
+
+def software_versions_sentence(versions: Optional[Dict[str, Any]],
+                               app_version: Optional[str] = None,
+                               commit: Optional[str] = None) -> str:
+    """'version 1.0.0, commit 9cbdc85; Python 3.12.13, scikit-learn 1.8.0, ...'.
+
+    From the reproducibility manifest the export writes, so the Methods and the
+    manifest name the same versions. The commit is named only when it is one (a
+    stamp such as "not a git checkout" is left out). Empty with nothing recorded.
+    """
+    bits = []
+    if app_version:
+        bits.append(f"version {app_version}")
+    c = str(commit or "").strip()
+    if c and " " not in c:
+        bits.append(f"commit {c}")
+    pkgs = [f"{name} {versions[key]}" for key, name in _SOFTWARE_NAMES
+            if (versions or {}).get(key) and str(versions[key]) != "unknown"]
+    lead = ", ".join(bits)
+    if pkgs:
+        return f"{lead}; {', '.join(pkgs)}" if lead else ", ".join(pkgs)
+    return lead
+
+
 def stability_methods_sentence(params: Optional[Dict[str, Any]] = None) -> str:
     """What stability selection did, for a Methods section that names it.
 
