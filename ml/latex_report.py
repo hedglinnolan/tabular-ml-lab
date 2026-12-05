@@ -21,24 +21,37 @@ from datetime import datetime
 logger = logging.getLogger(__name__)
 
 
-def compile_latex_to_pdf(latex_source: str, timeout: int = 30) -> Optional[bytes]:
+#: Lines of the pdflatex log shown when a compile fails.
+_PDF_LOG_TAIL_LINES = 25
+
+
+def compile_latex_to_pdf(latex_source: str, timeout: int = 30,
+                         diagnostics: Optional[Dict[str, Any]] = None) -> Optional[bytes]:
     """Compile a LaTeX source string to PDF bytes using pdflatex.
 
     Returns the PDF bytes, or None if pdflatex is unavailable or compilation
     failed. Runs pdflatex twice so cross-references resolve.
 
+    `diagnostics`, when given, is filled with `pdflatex_found` and, on a
+    failure, `log_tail` (the end of pdflatex's log) and `error`. A missing
+    pdflatex and a compile that failed are different problems, and the page
+    used to describe both as the first.
+
     Used by Page 10 to render the in-app PDF preview, and by integration
     tests to verify the compile pipeline end-to-end.
     """
-    if not shutil.which("pdflatex"):
+    diag = diagnostics if diagnostics is not None else {}
+    diag['pdflatex_found'] = bool(shutil.which("pdflatex"))
+    if not diag['pdflatex_found']:
         return None
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
             tex_path = os.path.join(tmpdir, "manuscript.tex")
             with open(tex_path, "w", encoding="utf-8") as f:
                 f.write(latex_source)
+            run = None
             for _ in range(2):
-                subprocess.run(
+                run = subprocess.run(
                     ["pdflatex", "-interaction=nonstopmode", "-output-directory", tmpdir, tex_path],
                     capture_output=True, text=True, timeout=timeout,
                 )
@@ -46,9 +59,33 @@ def compile_latex_to_pdf(latex_source: str, timeout: int = 30) -> Optional[bytes
             if os.path.exists(pdf_path):
                 with open(pdf_path, "rb") as f:
                     return f.read()
+            log_path = os.path.join(tmpdir, "manuscript.log")
+            log_text = ""
+            if os.path.exists(log_path):
+                with open(log_path, encoding="utf-8", errors="replace") as f:
+                    log_text = f.read()
+            elif run is not None:
+                log_text = (run.stdout or "") + (run.stderr or "")
+            diag['log_tail'] = "\n".join(log_text.splitlines()[-_PDF_LOG_TAIL_LINES:])
     except Exception as exc:
         logger.debug("PDF compilation failed: %s", exc)
+        diag['error'] = f"{type(exc).__name__}: {exc}"
     return None
+
+
+def pdf_failure_message(diagnostics: Optional[Dict[str, Any]]) -> str:
+    """What the PDF tab says when no PDF came back, from `compile_latex_to_pdf`'s
+    diagnostics. A failed compile is not a missing pdflatex."""
+    diag = diagnostics or {}
+    fallback = ("Download the `.tex` file and compile locally, or paste into "
+                "[Overleaf](https://overleaf.com).")
+    if diag.get('pdflatex_found') is False:
+        return f"PDF compilation requires `pdflatex` installed on the server. {fallback}"
+    if diag.get('pdflatex_found'):
+        detail = (" The end of its log is below." if diag.get('log_tail')
+                  else f" ({diag['error']})" if diag.get('error') else "")
+        return f"`pdflatex` is installed, but the PDF compile failed.{detail} {fallback}"
+    return f"The PDF could not be compiled. {fallback}"
 
 
 def _normalize_generated_latex_text(text: str) -> str:

@@ -2833,9 +2833,11 @@ with _preview_tab_pdf:
     else:
         # Cache PDF compilation (only recompile when LaTeX changes)
         if st.session_state.get("_pdf_cache_key") != st.session_state.get("_latex_cache_key"):
+            _pdf_diag: Dict[str, Any] = {}
             with st.spinner("Compiling PDF..."):
-                _pdf_bytes = _compile_latex_to_pdf(_latex_src)
+                _pdf_bytes = _compile_latex_to_pdf(_latex_src, diagnostics=_pdf_diag)
             st.session_state["compiled_pdf"] = _pdf_bytes
+            st.session_state["compiled_pdf_diagnostics"] = _pdf_diag
             st.session_state["_pdf_cache_key"] = st.session_state.get("_latex_cache_key")
 
         _pdf_bytes = st.session_state.get("compiled_pdf")
@@ -2849,10 +2851,11 @@ with _preview_tab_pdf:
             st.download_button("Download PDF", _pdf_bytes, "manuscript.pdf", "application/pdf",
                                key="dl_pdf_preview", disabled=exports_blocked)
         else:
-            st.warning(
-                "PDF compilation requires `pdflatex` installed on the server. "
-                "Download the `.tex` file and compile locally, or paste into [Overleaf](https://overleaf.com)."
-            )
+            from ml.latex_report import pdf_failure_message as _pdf_failure_message
+            _pdf_diag = st.session_state.get("compiled_pdf_diagnostics") or {}
+            st.warning(_pdf_failure_message(_pdf_diag))
+            if _pdf_diag.get("log_tail"):
+                st.code(_pdf_diag["log_tail"], language="text")
 
 # ============================================================================
 # SECTION 6: SUPPORTING ARTIFACTS
