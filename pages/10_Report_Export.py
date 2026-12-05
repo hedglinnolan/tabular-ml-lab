@@ -2566,21 +2566,34 @@ with st.expander("✅ TRIPOD+AI Checklist", expanded=False):
     tracker = TRIPODTracker.from_session(st.session_state, _report_ledger)
     st.session_state["tripod_tracker"] = tracker
 
-    done, total = tracker.get_progress()
-    _tally = tracker.summary()
-    if total:
-        st.progress(done / total)
+    # Counted over the 52 main sub-items. The abstract items reuse the main
+    # items' records and are tallied on their own line; the bar fills only with
+    # sub-items the app holds in full, so a column of "partly" never reads as
+    # done (TRIPOD+AI audit, T1).
+    _covered, _helped = tracker.get_progress()
+    _tally = tracker.summary(_TRIPOD_MAIN)
+    _abs = tracker.summary(_TRIPOD_ABSTRACT)
+    if _helped:
+        st.progress(_covered / _helped,
+                    text=f"Main checklist: {_covered} of {_helped} sub-items covered in full")
     st.markdown(
-        f"**The app has recorded its part of {done} of the {total} items it can help "
-        f"with** ({_tally[_T_COVERED]} in full, {_tally[_T_PARTLY]} in part"
-        + (f", {_tally[_T_NOT_YET]} not recorded yet" if _tally[_T_NOT_YET] else "")
-        + f"). **{_tally[_T_YOURS]} items are yours to complete**: the app cannot know "
-        "them (for example funding, ethics approval, data sharing and patient involvement)."
+        f"**Main checklist, 52 sub-items.** The app can help with {_helped} of them: it "
+        f"holds **all** of {_tally[_T_COVERED]}, **part** of {_tally[_T_PARTLY]}"
+        + (f", and nothing yet for {_tally[_T_NOT_YET]}" if _tally[_T_NOT_YET] else "")
+        + f". The other **{_tally[_T_YOURS]} are yours alone**: the app cannot know them "
+        "(for example funding, ethics approval, data sharing and patient involvement)."
+    )
+    st.markdown(
+        f"**Abstract, 13 items.** The app holds facts for {_abs[_T_PARTLY]} of them, from "
+        f"the same records as the main items"
+        + (f" ({_abs[_T_NOT_YET]} more once their step has run)" if _abs[_T_NOT_YET] else "")
+        + "; every abstract sentence is yours to write."
     )
     st.caption(
-        "A tick means the app holds the facts for that item, not that your text reports "
-        "them. **Partly** means the app has some of the content and the *You add* column "
-        "names the rest. Check every item against your own text."
+        "The bar counts only sub-items covered in full. A tick means the app holds the "
+        "facts for that item, not that your text reports them. **Partly** means the app "
+        "has some of the content and the *You add* column names the rest. Check every "
+        "item against your own text."
     )
 
     # Status first and every row on screen: the app's facts and the researcher's

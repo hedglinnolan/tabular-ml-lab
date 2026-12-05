@@ -819,6 +819,10 @@ if st.button("Prepare Splits", type="primary"):
                 target_trim_enabled=bool(getattr(split_config, 'target_trim_enabled', False)),
                 target_trim_lower=float(getattr(split_config, 'target_trim_lower', 0.0)),
                 target_trim_upper=float(getattr(split_config, 'target_trim_upper', 1.0)),
+                # What the trim did, from the engine's own record: the reporting
+                # checklist names training-only exclusions (TRIPOD+AI 6b, 11, 16).
+                n_trimmed=int(n_trimmed_rows or 0),
+                trim_test_rows_exempt=bool((_split.trim_record or {}).get("test_rows_exempt", False)),
             )
         except Exception:
             logger.exception("Failed to record split provenance")
