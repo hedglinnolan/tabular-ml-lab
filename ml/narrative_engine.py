@@ -1853,11 +1853,14 @@ class NarrativeEngine:
                 parts.append(lead + ", ".join(metric_strs) + "." if metric_strs
                              else f"{model_label} was the primary model.")
         
-        # Comparative table for all models. No ranking sentence: ordering the
+        # Where each model's numbers are. No ranking sentence: ordering the
         # models on their test metrics is the comparison D14 keeps the test
-        # set out of; the table states each model's numbers.
-        if len(models) > 1 and metrics:
-            parts.append("Performance across all candidate models is summarized in Table 1.")
+        # set out of. This pointed at "Table 1", which in the .tex is the
+        # population table and in this Markdown draft does not exist; the
+        # numbers are in Model Evaluation, above.
+        if len(metrics) > 1:
+            parts.append("The test-set performance of each model scored on it is "
+                         "given under Model Evaluation above.")
 
         # Feature importance findings — from the explainability context when
         # available; omitted entirely otherwise (never a placeholder in a

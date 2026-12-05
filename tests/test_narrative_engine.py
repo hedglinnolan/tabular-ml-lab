@@ -648,7 +648,10 @@ class TestResultsAndDiscussion:
         engine = NarrativeEngine(full_provenance)
         draft = engine.generate()
 
-        assert "Table 1" in draft.results or "candidate models" in draft.results
+        # It points to where the numbers are; "Table 1" is the population
+        # table in the .tex and does not exist in the Markdown draft.
+        assert "Table 1" not in draft.results
+        assert "under Model Evaluation above" in draft.results
         said = draft.results.lower()
         for ranking in ("lowest", "highest", "best", "strongest"):
             assert ranking not in said, draft.results
