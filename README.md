@@ -136,39 +136,52 @@ never leaves your machine.**
 
 *(alternate link, if the one above is blocked: [download the current code as a zip](https://github.com/hedglinnolan/tabular-ml-lab/archive/refs/heads/main.zip))*
 
-**1.** Download the zip and unzip it anywhere you like. A plain local folder is
-best — Desktop and Documents are often synced to OneDrive or iCloud, which slows
-setup down and syncs tens of thousands of library files. The unzipped folder
-**is** the app — don't delete it after setup.
+**1. Get the app (once).** On the release page, under **Assets**, click the
+file named `TabularMLLab-v` followed by the version number, ending in `.zip`.
+Unzip it anywhere you like — on Windows, right-click the zip → **Extract All**;
+a Mac unzips it for you. A plain local folder is best — Desktop and Documents
+are often synced to OneDrive or iCloud, which slows setup down and syncs tens of
+thousands of library files. The unzipped folder **is** the app — don't delete it
+after setup.
 
-**2.** Open the folder and double-click the starter for your system:
+**2. Start it.** Open the folder and double-click the starter for your system:
 
-| System | Double-click | First-time security prompt (once per computer) |
-|--------|--------------|------------------------------------------------|
-| **Windows** | `Start Tabular ML Lab.bat` | SmartScreen may appear → click **More info** → **Run anyway** |
-| **Mac** | `Start Tabular ML Lab.command` | **Right-click → Open → Open** (plain double-click is blocked for downloaded files) |
+| System | Double-click |
+|--------|--------------|
+| **Windows** | `Start Tabular ML Lab.bat` |
+| **Mac** | `Start Tabular ML Lab.command` |
 
-**3.** The first launch sets everything up **once** — no admin rights needed, and
-nothing is installed system-wide: it downloads a private copy of Python and the
-analysis libraries — about 400 MB on Windows, 350 MB on a Mac, a few minutes on a
-normal connection — and unpacks them to roughly **1.5 GB on disk**. The window
-tells you what's happening. Then the app opens in your browser automatically.
+**The first time, your computer warns you — that's expected.** The starter is a
+small script that isn't signed with a paid developer certificate, so Windows and
+macOS can't vouch for who wrote it (every line of it is readable in this
+repository). You approve it once; later launches don't ask:
 
-**Coming back later:** setup never repeats. On Windows, a **Tabular ML Lab**
-icon is now on your Desktop and Start Menu; on Mac, a **Tabular ML Lab** app
-appeared inside the folder (drag it to your Dock if you like). One click starts
-the app in seconds, with **no internet needed after the first launch.**
-The browser tab is just the app's window: the icon starts the app and the tab
-shows it. On Windows, the app runs in a small console window minimized to your
-taskbar — closing that window quits it.
+- **Windows:** a blue *Windows protected your PC* box (SmartScreen) may appear → click **More info** → **Run anyway**.
+- **Mac, macOS 15 Sequoia or later:** macOS refuses to open the file — click **Done**, not Move to Trash. Open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** beside the message about `Start Tabular ML Lab.command`, and confirm with your password.
+- **Mac, macOS 14 or earlier:** right-click the file → **Open** → **Open**.
+
+**3. Let it set up (first launch only).** No admin rights needed, and nothing is
+installed system-wide: it downloads a private copy of Python and the analysis
+libraries — about 400 MB on Windows, 350 MB on a Mac, a few minutes on a normal
+connection — and unpacks them to roughly **1.5 GB on disk**. The window tells
+you what's happening. Then the app opens in your browser automatically.
+
+**4. Come back to it later.** Setup never repeats. On Windows, a **Tabular ML
+Lab** icon is now on your Desktop and Start Menu; on Mac, a **Tabular ML Lab**
+app appeared inside the folder (drag it to your Dock if you like). Double-click
+it and the app opens in your browser in seconds, with **no internet needed after
+the first launch.** The browser tab is just the app's window: the icon starts
+the app and the tab shows it.
+
+**5. Quit when you're done.** Closing the browser tab doesn't stop the app. On
+Windows, close the app's console window — the one the starter opened, or, when
+you start from the icon, the small one minimized to your taskbar. On a Mac, if
+you started from `Start Tabular ML Lab.command`, close its Terminal window; the
+app icon runs it in the background instead, so open Activity Monitor and quit
+the `python3.12` process running Streamlit.
 
 <details>
-<summary><b>Quitting on a Mac, updating, and uninstalling</b></summary>
-
-**Quitting on a Mac:** the app icon runs it in the background — to quit it, open
-Activity Monitor and stop the `python3.12` process running Streamlit, or start the
-app from `Start Tabular ML Lab.command` instead if you want a window you can
-close.
+<summary><b>Updating and uninstalling</b></summary>
 
 **Updating:** download the new zip and delete the old folder — the app never
 stores your data inside its own folder, so nothing of yours is lost. The new
