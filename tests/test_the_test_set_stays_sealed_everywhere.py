@@ -6,7 +6,7 @@ importance, SHAP and partial dependence on the test rows for any model, feature
 dropout scored the test rows, and the seed sweep pooled the test rows back in
 and trained on them.
 
-Now every model is analysed on the development rows (validation, else
+Now every model is analyzed on the development rows (validation, else
 training, labeled as optimistic), the seed sweep re-splits only the development
 rows, and the test rows are read only through `utils.paper_marks`, which
 refuses any model whose test set has not been opened. Every result names the

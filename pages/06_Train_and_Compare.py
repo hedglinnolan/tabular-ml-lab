@@ -865,8 +865,9 @@ X_train = st.session_state.X_train
 X_val = st.session_state.X_val
 y_train = st.session_state.y_train
 y_val = st.session_state.y_val
-# The test rows are not read here: training never touches them, and they are
-# opened for the marked models only, by `utils.paper_marks.open_test_set`.
+# The test partition ('X_test', 'y_test') is written by `set_splits` above and
+# not read here: training never touches it, and it is opened for the marked
+# models only, by `utils.paper_marks.open_test_set`.
 
 # Info banner when a target transform is active
 _active_transformer = st.session_state.get('target_transformer')
