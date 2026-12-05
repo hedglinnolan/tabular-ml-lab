@@ -94,6 +94,7 @@ trained_models = st.session_state.get('trained_models', {})
 from utils.paper_marks import opened_results as _opened_results
 from utils.paper_marks import opened_models as _opened_models
 from utils.paper_marks import restored_openings as _restored_openings
+from ml.headline_metrics import headline_by_model as _headline_by_model
 _all_model_results = st.session_state.get('model_results', {}) or {}
 model_results = _opened_results(_all_model_results)
 if _all_model_results and not model_results:
@@ -709,6 +710,13 @@ def _build_manuscript_context(
         'primary_selection_criteria': primary_selection_criteria,
         # Nothing in this export was chosen on the test set (D14).
         'selected_on_holdout': False,
+        # Each reported model's test-set headline, composed once from its full
+        # result: for classification the AUC with its interval, the calibration
+        # slope and calibration-in-the-large, then F1 and accuracy at the 0.5
+        # threshold (`ml.headline_metrics`), as Train & Compare shows them.
+        'test_headline_by_model': _headline_by_model(
+            data_config.task_type if data_config else 'regression',
+            selected_results or {}, selected_bootstrap or {}),
         # Every model trained. The prose lists these and then names the marked
         # ones; the scores above stay restricted to the marked ones.
         'models_trained': list(trained_models.keys()),
@@ -1520,6 +1528,17 @@ def _build_validation_report_text(bundle: Dict[str, Any]) -> str:
     return "\n".join(line for line in report_lines if line is not None)
 
 
+def _report_headline(model_key: str) -> List[Tuple[str, str, Optional[Tuple[float, float]]]]:
+    """One opened model's test-set headline for report.md (`ml.headline_metrics`)."""
+    from ml.headline_metrics import headline_by_model
+    result = (model_results or {}).get(model_key)
+    if not isinstance(result, dict):
+        return []
+    return headline_by_model(data_config.task_type if data_config else 'regression',
+                             {model_key: result},
+                             st.session_state.get('bootstrap_results') or {}).get(model_key, [])
+
+
 def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Report") -> str:
     """Generate markdown report with improved structure and aesthetics."""
     report_lines = []
@@ -1583,10 +1602,13 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                     f"not computed on the full held-out set."
                 )
         else:
-            if best_model_result['metrics'].get('Accuracy') is not None:
-                report_lines.append(f"**Test Accuracy:** {best_model_result['metrics']['Accuracy']:.4f}")
-            if best_model_result['metrics'].get('F1') is not None:
-                report_lines.append(f"**Test {f1_display_name()}:** {best_model_result['metrics']['F1']:.4f}")
+            # Discrimination and calibration first, then F1 and accuracy at the
+            # 0.5 threshold, named as Train & Compare names them. This printed
+            # accuracy and an unlabelled F1 as the headline.
+            from ml.headline_metrics import cell as _cell
+            for _label, _value, _ci in _report_headline(best_model_key):
+                report_lines.append(f"**Test {_label}"
+                                    f"{' [95% CI]' if _ci else ''}:** {_cell(_value, _ci)}")
     if manuscript_primary_model:
         report_lines.append(f"**Manuscript Primary Model:** {_export_model_label(manuscript_primary_model)}")
         if best_model_key and manuscript_primary_model != best_model_key:
@@ -1832,17 +1854,20 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     if best_model_key and best_model_key in model_results:
         best_model = model_results[best_model_key]
         if data_config.task_type == 'regression':
-            primary_metric = 'RMSE'
             primary_val = best_model['metrics'].get('RMSE')
+            if primary_val is not None:
+                report_lines.append(
+                    f"Primary model: **{_export_model_label(best_model_key)}**, RMSE = {primary_val:.4f} on the held-out test set."
+                )
+                report_lines.append("")
         else:
-            primary_metric = 'F1' if 'F1' in best_model['metrics'] else 'Accuracy'
-            primary_val = best_model['metrics'].get(primary_metric)
-        
-        if primary_val is not None:
-            report_lines.append(
-                f"Primary model: **{_export_model_label(best_model_key)}**, {primary_metric} = {primary_val:.4f} on the held-out test set."
-            )
-            report_lines.append("")
+            from ml.headline_metrics import prose as _prose
+            _said = _prose(_report_headline(best_model_key))
+            if _said:
+                report_lines.append(
+                    f"Primary model: **{_export_model_label(best_model_key)}**. On the held-out "
+                    f"test set it had {_said}.")
+                report_lines.append("")
     
     # Metrics table
     comparison_data = []
@@ -2224,15 +2249,16 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     if best_model_key and best_model_key in model_results:
         best_model = model_results[best_model_key]
         if data_config.task_type == 'regression':
-            primary_metric = 'RMSE'
             primary_val = best_model['metrics'].get('RMSE')
+            _said = f"RMSE of {primary_val:.4f}" if primary_val is not None else ""
         else:
-            primary_metric = 'F1' if 'F1' in best_model['metrics'] else 'Accuracy'
-            primary_val = best_model['metrics'].get(primary_metric)
-        
-        if primary_val is not None:
+            # Discrimination and calibration, as the headline everywhere else.
+            from ml.headline_metrics import prose as _prose
+            _said = _prose([p for p in _report_headline(best_model_key)
+                            if p[0] == "AUC" or p[0].startswith("Calibration")])
+        if _said:
             report_lines.append(
-                f"The {_export_model_label(best_model_key)} achieved {primary_metric} of {primary_val:.4f} on held-out data. "
+                f"The {_export_model_label(best_model_key)} achieved {_said} on held-out data. "
                 "[PLACEHOLDER: Interpret this performance in clinical context]"
             )
         else:

@@ -331,7 +331,9 @@ _CALIBRATION_METRIC_LABELS = (
     ('ece', 'expected calibration error', 4),
     ('mce', 'maximum calibration error', 4),
     ('c_statistic', 'c-statistic', 3),
-    ('weak_slope', 'weak calibration slope', 3),
+    # Named as Train & Compare names it. "Weak calibration slope" was the
+    # hierarchy's rung, not the quantity's name.
+    ('weak_slope', 'calibration slope', 3),
     ('weak_intercept', 'calibration-in-the-large', 3),
     ('calibration_slope', 'calibration slope', 3),
     ('calibration_intercept', 'calibration-in-the-large', 3),
@@ -505,18 +507,20 @@ def _build_structured_abstract_sections(
                     f"{int(round((1 - r2) * 100))}% unexplained."
                 )
         else:
-            primary_metric = 'F1' if metrics_dict.get('F1') is not None else 'Accuracy'
-            primary_val = metrics_dict.get(primary_metric)
-            if primary_val is not None:
-                results_bits.append(
-                    f"On the test set, {model_label} had {primary_metric} {primary_val:.4f}."
-                )
-            # ml/eval.py stores the metric as 'ROC-AUC'; 'AUC' is the key the
-            # bootstrap and the baselines use. Reading only 'AUC' here kept this
-            # sentence silent for every classification manuscript.
-            auc = metrics_dict.get('ROC-AUC', metrics_dict.get('AUC'))
-            if auc is not None:
-                results_bits.append(f"Discrimination was supported by an AUC of {auc:.4f}.")
+            # Discrimination and calibration first — the AUC with its interval,
+            # the calibration slope and calibration-in-the-large — then F1 and
+            # accuracy at the 0.5 threshold, as Train & Compare reports them.
+            # This led with an unlabelled F1 and added the AUC after it.
+            from ml.headline_metrics import classification_parts, prose
+            parts = (context.get('test_headline_by_model') or {}).get(best_model_key)
+            if not parts:
+                from ml.eval import f1_display_name
+                parts = classification_parts(
+                    metrics_dict, resolved_bootstrap.get(best_model_key), None,
+                    multiclass="macro" in f1_display_name().lower())
+            said = prose([tuple(p) for p in parts])
+            if said:
+                results_bits.append(f"On the test set, {model_label} had {said}.")
     elif resolved_results:
         # No primary model: one clause per model reported, none singled out.
         results_bits.extend(_abstract_results_per_model(
@@ -726,12 +730,62 @@ def _convert_markdown_to_latex(markdown_text: str) -> Dict[str, Any]:
 _BOOTSTRAP_METRIC_ALIAS = {"ROC-AUC": "AUC"}
 
 
+def _headline_latex_table(model_results: Dict[str, Dict],
+                          headlines: Dict[str, Any]) -> Tuple[List[str], List[List[str]]]:
+    """Header and rows for the classification table from the composed headlines.
+
+    Discrimination and calibration first (AUC with its interval, calibration
+    slope, calibration-in-the-large), then F1 and accuracy at the 0.5
+    threshold — Train & Compare's columns (`ml.headline_metrics`).
+    """
+    from ml.headline_metrics import cell
+    labels: List[str] = []
+    for name in model_results:
+        for label, _value, _ci in (headlines.get(name) or []):
+            if label not in labels:
+                labels.append(label)
+    rows = []
+    for name in model_results:
+        by_label = {p[0]: p for p in (headlines.get(name) or [])}
+        row = [_escape_latex(_model_display_name(name))]
+        for label in labels:
+            p = by_label.get(label)
+            row.append(_escape_latex(cell(p[1], p[2])) if p else "---")
+        rows.append(row)
+
+    def _has_interval(label: str) -> bool:
+        return any(p[2] for n in model_results for p in (headlines.get(n) or [])
+                   if p[0] == label)
+    header = [_escape_latex(l) + (r" [95\% CI]" if _has_interval(l) else "")
+              for l in labels]
+    return header, rows
+
+
 def _metrics_to_latex_table(
     model_results: Dict[str, Dict],
     task_type: str = "regression",
     bootstrap_results: Optional[Dict] = None,
+    headlines: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Generate a LaTeX metrics comparison table with width containment."""
+    if task_type != "regression" and headlines and any(headlines.get(n) for n in model_results):
+        header, rows = _headline_latex_table(model_results, headlines)
+        if header:
+            col_spec = "p{3.5cm}" + "c" * len(header)
+            # Two classes: F1 and accuracy are read at the 0.5 threshold. Three
+            # or more: each row gets its most probable class, so no cut-off.
+            note = (" F1 and accuracy are read at the 0.5 probability threshold."
+                    if any("threshold" in h for h in header) else "")
+            lines = [r"\begin{table}[htbp]", r"\begin{spacing}{1.0}", r"\centering",
+                     r"\caption{Model performance on the held-out test set." + note + "}",
+                     r"\label{tab:model_performance}",
+                     r"\begin{adjustbox}{max width=\textwidth}", r"\footnotesize",
+                     r"\begin{tabular}{" + col_spec + "}", r"\toprule",
+                     "Model & " + " & ".join(header) + r" \\", r"\midrule"]
+            lines += [" & ".join(r) + r" \\" for r in rows]
+            lines += [r"\bottomrule", r"\end{tabular}", r"\end{adjustbox}",
+                      r"\end{spacing}", r"\end{table}"]
+            return "\n".join(lines)
     if task_type == "regression":
         metric_names = ["RMSE", "MAE", "R2", "MedianAE"]
         caption = "Model performance on the held-out test set (regression metrics)."
@@ -1167,7 +1221,9 @@ def generate_latex_report(
                 f"chosen on {_escape_latex(why)}."
             )
         sections.append("Table \\ref{tab:model_performance} summarizes held-out performance across the evaluated models.")
-        sections.append(_metrics_to_latex_table(model_results, task_type, bootstrap_results))
+        sections.append(_metrics_to_latex_table(
+            model_results, task_type, bootstrap_results,
+            headlines=(manuscript_context or {}).get('test_headline_by_model')))
 
         baselines = manuscript_facts.get('baseline_results') or {}
         if baselines:

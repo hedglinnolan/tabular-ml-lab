@@ -765,6 +765,14 @@ class NarrativeEngine:
         if best_model_by_metric:
             self.ctx["best_model_by_metric"] = best_model_by_metric
 
+        # The test-set headline each reported model gets, composed by the export
+        # from the full result (`ml.headline_metrics`): for classification the
+        # AUC with its interval and the calibration pair first, then F1 and
+        # accuracy at the 0.5 threshold, as Train & Compare shows them.
+        if self.manuscript_context.get("test_headline_by_model"):
+            self.ctx["test_headline_by_model"] = dict(
+                self.manuscript_context["test_headline_by_model"])
+
         # Why no primary model was named, when none was: the export knows which
         # models were marked for the paper and whether the marked ones tied on
         # the metric that ranks them. Absent keys stay absent, so a caller that
@@ -1830,27 +1838,13 @@ class NarrativeEngine:
                              else f"{model_label} was the primary model.")
             
             elif task_type == "classification":
-                acc = best_metrics.get("Accuracy")
-                f1 = best_metrics.get("F1")
-                # eval writes 'ROC-AUC'; bootstrap and baselines write 'AUC'.
-                auc = best_metrics.get("ROC-AUC", best_metrics.get("AUC"))
-
+                # Discrimination and calibration lead, then F1 and accuracy at
+                # the 0.5 threshold — the order and names Train & Compare uses.
+                # This led with accuracy and an unlabelled F1.
+                from ml.headline_metrics import prose
                 lead = f"On the test set, the primary model, {model_label}, had "
-                
-                metric_strs = []
-                for metric_key, metric_val in [("Accuracy", acc), ("F1", f1), ("AUC", auc)]:
-                    if metric_val is not None:
-                        ci_lo = best_metrics.get(f"{metric_key}_ci_lower")
-                        ci_hi = best_metrics.get(f"{metric_key}_ci_upper")
-                        if ci_lo is not None and ci_hi is not None:
-                            metric_strs.append(
-                                f"{self._metric_name(metric_key)} = {self._fmt_param(metric_val)} "
-                                f"(95% CI: {self._fmt_param(ci_lo)}–{self._fmt_param(ci_hi)})"
-                            )
-                        else:
-                            metric_strs.append(f"{self._metric_name(metric_key)} = {self._fmt_param(metric_val)}")
-                
-                parts.append(lead + ", ".join(metric_strs) + "." if metric_strs
+                said = prose(self._classification_headline(primary_model))
+                parts.append(lead + said + "." if said
                              else f"{model_label} was the primary model.")
         
         # Where each model's numbers are. No ranking sentence: ordering the
@@ -1924,12 +1918,14 @@ class NarrativeEngine:
                 else:
                     parts.append(f"{model_label} was selected as the primary model. ")
             elif task_type == "classification":
-                acc = best_metrics.get("Accuracy")
-                f1 = best_metrics.get("F1")
-                if acc is not None:
-                    headline = f"accuracy = {self._fmt_param(acc)}"
-                elif f1 is not None:
-                    headline = f"{self._metric_name('F1')} = {self._fmt_param(f1)}"
+                # The headline is discrimination and calibration (AUC with its
+                # interval, calibration slope, calibration-in-the-large), not
+                # accuracy, which depends on the 0.5 threshold and the event
+                # rate. F1 and accuracy stay in Results and Model Evaluation.
+                from ml.headline_metrics import prose
+                _parts = [p for p in self._classification_headline(primary_model)
+                          if p[0] == "AUC" or p[0].startswith("Calibration")]
+                headline = prose(_parts)
                 if headline:
                     parts.append(f"{_named} achieved {headline} on the held-out test set. ")
                 else:
@@ -2242,6 +2238,22 @@ class NarrativeEngine:
         if len(metrics) == 1:
             return next(iter(metrics.keys()))
         return ""
+
+    def _classification_headline(self, model_key: str) -> list:
+        """(label, value, interval) for one model's test-set headline.
+
+        The export's composed headline when it handed one in; otherwise one
+        built from the metrics alone (no interval, no calibration pair, which
+        need the model's predictions).
+        """
+        given = (self.ctx.get("test_headline_by_model") or {}).get(model_key)
+        if given:
+            return [tuple(p) for p in given]
+        from ml.eval import f1_display_name
+        from ml.headline_metrics import classification_parts
+        metrics = (self.ctx.get("metrics_by_model") or {}).get(model_key) or {}
+        return classification_parts(metrics, None, None,
+                                    multiclass="macro" in f1_display_name().lower())
 
     def _marked_models_sentence(self) -> str:
         """Which of the trained models were marked for the paper, if recorded.
