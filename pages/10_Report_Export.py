@@ -768,6 +768,9 @@ def _build_manuscript_context(
         # Whether a test set was sealed at upload; without one nothing scored on
         # the test rows is held-out, and the draft says so.
         'test_set_sealed': _test_set_sealed(),
+        # The outcome events in each partition, for a two-class outcome, counted
+        # as the TRIPOD+AI checklist counts them (item 21).
+        'events_by_partition': _events_by_partition(),
         'logged_steps': _logged_steps,
         # The versions the reproducibility manifest records, for the Methods.
         'software_versions': _software_versions(),
@@ -1617,6 +1620,22 @@ def _build_validation_report_text(bundle: Dict[str, Any]) -> str:
     ]
 
     return "\n".join(line for line in report_lines if line is not None)
+
+
+def _events_by_partition() -> Dict[str, Any]:
+    """{'event', 'counts': {partition: n}} for a two-class outcome, else {}."""
+    try:
+        from ml.tripod_ai import _event, _split_arrays
+        if (data_config.task_type if data_config else '') != 'classification':
+            return {}
+        arrays = _split_arrays(st.session_state)
+        code, name = _event(st.session_state)
+        if arrays is None or code is None:
+            return {}
+        return {'event': name,
+                'counts': {k: int((a == code).sum()) for k, a in arrays.items() if a.size}}
+    except Exception:
+        return {}
 
 
 def _test_set_sealed() -> bool:

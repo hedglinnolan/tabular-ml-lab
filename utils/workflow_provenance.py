@@ -893,6 +893,14 @@ class WorkflowProvenance:
                     "use_pca": cfg.use_pca,
                     "pca_n_components": cfg.pca_n_components,
                     "pca_mode": cfg.pca_mode,
+                    # The predictor handling the TRIPOD+AI checklist (12b)
+                    # reads, carried so the draft can state it too.
+                    "missing_indicators": getattr(cfg, "missing_indicators", False),
+                    "unit_harmonization": getattr(cfg, "unit_harmonization", False),
+                    "plausibility_gating": getattr(cfg, "plausibility_gating", False),
+                    "plausibility_mode": getattr(cfg, "plausibility_mode", ""),
+                    "use_kmeans": getattr(cfg, "use_kmeans", False),
+                    "kmeans_n_clusters": getattr(cfg, "kmeans_n_clusters", None),
                 }
                 for mk, cfg in self.preprocessing.per_model.items()
             }

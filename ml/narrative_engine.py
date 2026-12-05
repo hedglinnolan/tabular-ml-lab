@@ -1068,6 +1068,17 @@ class NarrativeEngine:
                         f"sets (random seed={seed})."
                     )
 
+            # The outcome events in each partition (TRIPOD+AI 21), as the export
+            # counted them for a two-class outcome. The checklist reported them
+            # from the same arrays and the draft never did.
+            events = self.manuscript_context.get("events_by_partition") or {}
+            if events.get("counts"):
+                _ev = events["counts"]
+                parts.append(
+                    f"Outcome events ({events.get('event') or 'the event class'}) numbered "
+                    + _oxford_join([f"{int(n):,} in the {k} set" for k, n in _ev.items()])
+                    + ".")
+
             # Target transform
             target_transform = split_prov.target_transform
             if target_transform and target_transform != "none":
@@ -2381,8 +2392,23 @@ class NarrativeEngine:
     # -- Helpers --------------------------------------------------------------
 
     def _describe_preprocessing(self, cfg: Dict[str, Any]) -> List[str]:
-        """Build list of preprocessing description sentences for one model config."""
+        """Build list of preprocessing description sentences for one model config.
+
+        Every step the record holds, including unit harmonization, plausibility
+        gating, missing-value indicators and cluster features, which the
+        TRIPOD+AI checklist (12b) reads from the same record: the draft said
+        nothing about them.
+        """
         sents = []
+        if cfg.get("unit_harmonization"):
+            sents.append("units harmonized")
+        if cfg.get("plausibility_gating"):
+            sents.append(
+                "training rows with a value outside its hard limits removed"
+                if cfg.get("plausibility_mode") == "filter" else
+                "values outside their hard limits set to missing, then imputed")
+        if cfg.get("missing_indicators"):
+            sents.append("missing-value indicator columns added")
         scaling = cfg.get("scaling", "none")
         sl = _SCALE_LABELS.get(scaling)
         if sl:
@@ -2414,6 +2440,11 @@ class NarrativeEngine:
         log_t = cfg.get("log_transform", False)
         if log_t:
             sents.append("log transform applied")
+
+        if cfg.get("use_kmeans"):
+            k = cfg.get("kmeans_n_clusters")
+            sents.append(f"k-means cluster features added (k={k})" if k
+                         else "k-means cluster features added")
 
         if cfg.get("use_pca"):
             pca_n = cfg.get("pca_n_components")
