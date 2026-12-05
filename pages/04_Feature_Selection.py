@@ -581,7 +581,8 @@ if results:
 
             # Score table
             scores_df = pd.DataFrame([
-                {"Feature": f, _SCORE_COLUMN.get(result.method, "Score"): s,
+                {"Feature": f,
+                 (result.details.get("score_label") or _SCORE_COLUMN.get(result.method, "Score")): s,
                  "Selected": "✅" if f in result.selected_features else ""}
                 for f, s in sorted(result.scores.items(), key=lambda x: -x[1])
             ])

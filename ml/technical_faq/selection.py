@@ -248,6 +248,8 @@ LASSO_PATH = Entry(
           "$K$ folds of consecutive rows; the folds' errors are averaged without weighting by fold size"),
         F(r"\hat\beta_j = \operatorname{sign}(c_j)\,\max\big(\lvert c_j\rvert - \alpha,\ 0\big),\qquad c_j = \tfrac{1}{n}\,z_j^{\top}(y - \bar y)",
           "when the standardized columns are orthogonal, as in the worked example, the lasso is soft-thresholding"),
+        F(r"\text{keep } j \iff \max_k \lvert\hat\beta_{jk}\rvert > 10^{-10},\qquad \text{score}_j = \max_k \lvert\hat\beta_{jk}\rvert",
+          "three or more classes: one coefficient per class $k$; a predictor is kept when any class uses it"),
     ),
     implementation=(
         "`ml/feature_selection.py` `lasso_path_selection`, on the training rows, with missing values "
@@ -261,7 +263,12 @@ LASSO_PATH = Entry(
         "`sklearn.linear_model.lasso_path` on the same grid.\n\n"
         "A class outcome uses `LogisticRegressionCV(cv=K, l1_ratios=(1.0,), solver='saga', Cs=100, "
         "scoring='accuracy', max_iter=10000)` with stratified folds. It picks the inverse penalty "
-        "$C$ with the best mean accuracy; the page reports $\\alpha = 1/C$ and draws no path."),
+        "$C$ with the best mean accuracy; the page reports $\\alpha = 1/C$ and draws no path. "
+        "With three or more classes the fit has one row of coefficients per class: a predictor is "
+        "kept when any class's coefficient is non-zero (the rule stability selection uses), and its "
+        "score is its largest absolute coefficient across classes. The score column says so "
+        "(*Largest |standardized coefficient| across classes*), and every class's coefficients "
+        "are kept with the result (`coefficients_by_class`)."),
     meaning=(
         "A predictor the lasso keeps still adds to the prediction once the others are in the model, "
         "at the penalty that predicted held-out rows best. That penalty tends to keep more "
@@ -275,7 +282,7 @@ LASSO_PATH = Entry(
         "the refit on all rows. `tests/test_feature_selection.py` exercises the function."),
     rows=(TableRow("lasso_path_selection (ml/feature_selection.py): LassoCV / LogisticRegressionCV(l1)", SKL,
                    "R 4.6.0 base-R coordinate descent with scikit-learn's grid and folds (worked example agrees with R 4.6.0)"),),
-    pytests=("tests/test_feature_selection.py",),
+    pytests=("tests/test_feature_selection.py", "tests/test_the_lasso_reads_every_class.py"),
     conventions=(
         Convention("Lowest error, not the one-standard-error rule",
                    "R's `glmnet::cv.glmnet` reports both `lambda.min`, the penalty with the lowest "
@@ -287,12 +294,13 @@ LASSO_PATH = Entry(
                    "With `cv=5` scikit-learn's folds are blocks of consecutive rows, not shuffled, so "
                    "a file sorted by date or by outcome gives folds that differ systematically. "
                    "`cv.glmnet` assigns folds at random."),
-        Convention("Three or more classes: only the first class's coefficients are read",
-                   "A multinomial fit has one row of coefficients per class. The app flattens them "
-                   "and pairs the first $p$ numbers with the predictor names, which is the first "
-                   "class's row: a predictor that separates only the other classes is not kept, "
-                   "and the coefficient shown is the first class's. Two-class outcomes are not "
-                   "affected."),
+        Convention("Three or more classes: any class, largest coefficient",
+                   "`glmnet`'s multinomial lasso can group a predictor's coefficients so that all "
+                   "classes enter together (`type.multinomial = 'grouped'`); scikit-learn penalizes "
+                   "each coefficient on its own, so a predictor can be used by one class and not "
+                   "another. The app keeps it if any class uses it and ranks it by its largest "
+                   "absolute coefficient, which can rank a predictor that matters a little for "
+                   "every class below one that matters a lot for one."),
         Convention("$\\alpha$ for a class outcome is $1/C$",
                    "scikit-learn's $C$ multiplies the summed log loss, so $1/C$ is not on the scale "
                    "of the numeric-outcome $\\alpha$ (which multiplies a mean) and grows with $n$. "
