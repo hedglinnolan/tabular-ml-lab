@@ -1889,9 +1889,19 @@ with _eda_tabs[2]:
 
             try:
                 interactions = _compute_interactions(df, numeric_features, target_col, task_type_final, data_id=_data_fingerprint)
+                # A class this small makes the nearest-neighbor estimate
+                # unstable, so the gains are flagged rather than left to read
+                # as precise (`ml.eda_actions.MI_MIN_CLASS_ROWS`).
+                from ml.eda_actions import mi_unreliable_note, small_classes
+                _mi_small = (small_classes(df[target_col].dropna())
+                             if task_type_final != "regression" else [])
                 if interactions:
                     for a, b, gain in interactions:
-                        st.markdown(f"- **{a} × {b}** (MI gain: {gain:.4f})")
+                        st.markdown(f"- **{a} × {b}** (MI gain: {gain:.4f}"
+                                    + (", unreliable" if _mi_small else "") + ")")
+                    if _mi_small:
+                        st.caption(f"These mutual-information gains are "
+                                   f"{mi_unreliable_note(_mi_small)}.")
                 else:
                     st.caption("No strong interaction effects detected.")
             except Exception as e:
@@ -2974,7 +2984,8 @@ else:
 st.markdown("---")
 st.header("Residual Normality")
 st.caption(
-    "Q-Q plot and Shapiro-Wilk on the residuals of a quick OLS fit. Residual normality, "
+    "Q-Q plot and a normality test on the residuals of a quick OLS fit (Shapiro-Wilk up to "
+    "5,000 residuals, D'Agostino-Pearson above, on every residual). Residual normality, "
     "not the normality of any single column, is what governs whether parametric confidence "
     "intervals and p-values from a linear model can be trusted."
 )

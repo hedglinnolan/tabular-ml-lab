@@ -58,7 +58,7 @@ def _faq_anchor(test_name: str) -> str:
 # skewed data. ml/table_one.py already chooses per-variable by Shapiro-Wilk for
 # every Table 1 row; the same rule (and the same statistic, from
 # ml.stats_tests.normality_check) decides the default here.
-_NORMALITY_MIN_N = 8      # ml/table_one._is_normal's floor: below it Shapiro-Wilk decides nothing
+_NORMALITY_MIN_N = 8      # ml/table_one._is_normal's floor: below it the normality test decides nothing
 _NORMALITY_ALPHA = 0.05
 
 
@@ -534,7 +534,7 @@ elif test_type == "Two-sample comparison (numeric variable, two groups)":
         checkbox_label=f"Use parametric test ({TWO_SAMPLE_T_TEST})",
         parametric_name=TWO_SAMPLE_T_TEST,
         nonparametric_name="Mann-Whitney U",
-        help_text="Uncheck to use Mann-Whitney U (non-parametric). The box is pre-set from the Shapiro-Wilk result above.",
+        help_text="Uncheck to use Mann-Whitney U (non-parametric). The box is pre-set from the normality test above (Shapiro-Wilk up to 5,000 values, D'Agostino-Pearson above).",
     )
 
     if st.button("Run Two-Sample Test", type="primary", key="run_two_sample"):
@@ -702,7 +702,7 @@ elif test_type == "Multi-group comparison (numeric variable, multiple groups)":
         checkbox_label=f"Use parametric test ({K_SAMPLE_ANOVA})",
         parametric_name=K_SAMPLE_ANOVA,
         nonparametric_name="Kruskal-Wallis",
-        help_text="Uncheck to use Kruskal-Wallis (non-parametric). The box is pre-set from the Shapiro-Wilk results above.",
+        help_text="Uncheck to use Kruskal-Wallis (non-parametric). The box is pre-set from the normality tests above (Shapiro-Wilk up to 5,000 values, D'Agostino-Pearson above).",
     )
 
     if st.button("Run Multi-Group Test", type="primary", key="run_multi_group"):
@@ -1007,6 +1007,10 @@ elif test_type == "Normality test (one numeric variable)":
         "<strong>Shapiro-Wilk</strong> is sensitive to deviations and works well for small-to-medium samples.",
         icon="📊"
     )
+    # One rule everywhere (`ml.stats_tests.normality_check`): the same test
+    # decides Table 1 and the parametric defaults on this page.
+    from ml.stats_tests import NORMALITY_RULE
+    st.caption(f"This app tests normality with {NORMALITY_RULE}, here and in Table 1.")
     
     if len(numeric_cols) == 0:
         st.error("Need at least 1 numeric variable for normality test")
@@ -1110,7 +1114,7 @@ elif test_type == "Paired comparison (numeric variable, before/after)":
         checkbox_label="Use parametric test (paired t-test)",
         parametric_name="paired t-test",
         nonparametric_name="Wilcoxon signed-rank",
-        help_text="Uncheck to use the Wilcoxon signed-rank test (non-parametric). The box is pre-set from the Shapiro-Wilk result on the paired differences.",
+        help_text="Uncheck to use the Wilcoxon signed-rank test (non-parametric). The box is pre-set from the normality test on the paired differences (Shapiro-Wilk up to 5,000 values, D'Agostino-Pearson above).",
     )
 
     if st.button("Run Paired Test", type="primary", key="run_paired"):

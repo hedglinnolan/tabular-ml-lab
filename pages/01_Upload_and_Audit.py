@@ -17,7 +17,7 @@ from datetime import datetime
 
 from utils.session_state import (
     init_session_state, set_data, get_data, DataConfig, reset_data_dependent_state,
-    TaskTypeDetection, CohortStructureDetection, log_methodology
+    TaskTypeDetection, CohortStructureDetection, log_methodology, describe_data_source
 )
 from utils.datasets import get_builtin_datasets
 from utils.reconcile import reconcile_target_features
@@ -861,6 +861,11 @@ if len(project_datasets) > 1:
     if st.session_state.get("working_table") is not None:
         working_df = st.session_state.working_table
         set_data(working_df)
+        # Which files the table came from, for the abstract's "Data were drawn
+        # from ..." (`ml.latex_report`); nothing else wrote these keys.
+        (st.session_state["data_filename"],
+         st.session_state["data_source"]) = describe_data_source(
+            sorted(project_datasets, key=lambda x: x.get('upload_timestamp', '')))
         render_combined_summary(working_df)
         table(working_df.head(10), width="stretch")
     else:
@@ -894,6 +899,9 @@ else:
         else:
             working_df = st.session_state.working_table
         set_data(working_df)
+        # The file the table came from (see the combined branch above).
+        (st.session_state["data_filename"],
+         st.session_state["data_source"]) = describe_data_source([single_dataset])
         
         st.success(f"**Working Table:** {single_dataset['name']}")
         table(working_df.head(10), width="stretch")

@@ -430,10 +430,11 @@ def narrative_eda_normality(stats: Dict[str, Any], findings: Optional[List[str]]
     if not stats and not findings:
         return ""
     p = (stats or {}).get("shapiro_p")
+    test = (stats or {}).get("normality_test") or "Shapiro–Wilk"
     parts: List[str] = []
     if p is not None:
         if p < 0.05:
-            parts.append("Residuals deviate from normality (Shapiro–Wilk p < 0.05); inference (CIs, p-values) may be approximate.")
+            parts.append(f"Residuals deviate from normality ({test} p < 0.05); inference (CIs, p-values) may be approximate.")
         else:
             parts.append("Residuals are approximately normal; standard inference for linear models is reasonable.")
     if not parts and findings:

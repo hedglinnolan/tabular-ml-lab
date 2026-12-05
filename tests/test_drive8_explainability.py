@@ -224,16 +224,16 @@ class TestDrive065ExplainabilityRunsThroughTheFittedPipelines:
         """The root cause, read at the source.
 
         Both exits of the fitted-pipeline branch must return the composed
-        pipeline. A `return estimator, X_test, ...` inside it is the defect.
+        pipeline. A `return estimator, X_rows, ...` inside it is the defect.
         """
         text = source(PAGE_07)
         start = text.index("def _get_pipeline_and_data")
         body = text[start:text.index("def _to_dense_numpy", start)]
         branch_start = body.index("if name in st.session_state.get("
                                   "'fitted_preprocessing_pipelines'")
-        fallback = body.index("return full_pipeline, X_test, y_test, X_test")
+        fallback = body.index("return full_pipeline, X_rows, y_rows, X_rows")
         branch = body[branch_start:fallback]
-        assert "return estimator, X_test, y_test, X_test" not in branch, (
+        assert "return estimator, X_rows, y_rows, X_rows" not in branch, (
             "the branch that HAS a fitted preprocessing pipeline returns the "
             "bare estimator, which is handed the raw frame downstream")
 

@@ -3,7 +3,7 @@ Session state management for multi-page Streamlit app.
 Defines schema and initialization functions.
 """
 import streamlit as st
-from typing import Optional, Dict, Any, List, Literal
+from typing import Optional, Dict, Any, List, Literal, Tuple
 from dataclasses import dataclass, field
 from sklearn.pipeline import Pipeline
 import pandas as pd
@@ -363,6 +363,34 @@ def _content_fingerprint(df: pd.DataFrame) -> Optional[int]:
                      int(pd.util.hash_pandas_object(coerced, index=True).sum())))
     except Exception:
         return None
+
+
+def describe_data_source(datasets: List[Dict[str, Any]]) -> Tuple[str, str]:
+    """(descriptor, source) for the files the working table was built from.
+
+    `datasets` are the project's dataset records (`name`, `filename`,
+    `file_type`). The descriptor completes the abstract's "Data were drawn
+    from ..." (`ml.latex_report`): "the uploaded file labs.csv", "3 uploaded
+    files (a.csv, b.csv, c.csv) combined into one table", or "the app's
+    built-in practice dataset 'diabetes'". The source is "upload", "built-in",
+    or "upload and built-in". Empty strings when there is nothing to describe.
+    """
+    recs = [d for d in (datasets or []) if isinstance(d, dict)]
+    if not recs:
+        return "", ""
+    builtin = [d for d in recs if d.get("file_type") == "builtin"]
+    uploaded = [d for d in recs if d.get("file_type") != "builtin"]
+    source = ("built-in" if not uploaded else "upload" if not builtin
+              else "upload and built-in")
+    if len(recs) == 1:
+        d = recs[0]
+        if builtin:
+            return f"the app's built-in practice dataset '{d.get('name')}'", source
+        return f"the uploaded file {d.get('filename') or d.get('name')}", source
+    names = [str(d.get("filename") if d.get("file_type") != "builtin"
+                 else f"built-in '{d.get('name')}'") for d in recs]
+    noun = "uploaded files" if not builtin else "files"
+    return f"{len(recs)} {noun} ({', '.join(names)}) combined into one table", source
 
 
 def set_data(df: pd.DataFrame, is_schema_change: Optional[bool] = None):

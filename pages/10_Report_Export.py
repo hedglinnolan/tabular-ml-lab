@@ -374,8 +374,13 @@ def generate_metadata() -> Dict[str, Any]:
     return metadata
 
 
-def extract_model_coefficients(model, model_key: str, feature_names: list) -> Optional[pd.DataFrame]:
-    """Extract coefficients from linear models."""
+def extract_model_coefficients(model, model_key: str, feature_names: list,
+                               pipeline=None) -> Optional[pd.DataFrame]:
+    """Extract coefficients from linear models.
+
+    With the model's fitted `pipeline`, a one-hot column of a feature whose
+    reference level was dropped is labeled with it: "smoking_former (vs current)".
+    """
     try:
         # Try to get coefficients from the model
         coef = None
@@ -399,8 +404,12 @@ def extract_model_coefficients(model, model_key: str, feature_names: list) -> Op
             if feature_names is None or len(feature_names) != len(coef):
                 return None
 
+            labels = list(feature_names)
+            if pipeline is not None:
+                from ml.pipeline import label_reference_levels
+                labels = label_reference_levels(labels, pipeline)
             coef_df = pd.DataFrame({
-                'Feature': list(feature_names),
+                'Feature': labels,
                 'Coefficient': coef
             }).sort_values('Coefficient', key=abs, ascending=False)
             
@@ -1950,8 +1959,11 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         # mislabel them (e.g. PCA components labeled as clinical variables).
         if model_key in ['ridge', 'lasso', 'elasticnet', 'glm', 'huber', 'logreg']:
             _post_transform_names = (st.session_state.get('feature_names_by_model') or {}).get(model_key)
+            _coef_pipe = ((st.session_state.get('fitted_preprocessing_pipelines') or {}).get(model_key)
+                          or (st.session_state.get('preprocessing_pipelines_by_model') or {}).get(model_key))
             coef_df = extract_model_coefficients(
-                model_wrapper, model_key, _post_transform_names or feature_names
+                model_wrapper, model_key, _post_transform_names or feature_names,
+                pipeline=_coef_pipe,
             )
             if coef_df is None:
                 report_lines.append("_Coefficient table omitted: post-transform feature names "
@@ -2008,13 +2020,15 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         # Classification-specific: confusion matrix summary
         if data_config.task_type == 'classification' and 'y_test' in results and 'y_test_pred' in results:
             try:
-                from sklearn.metrics import confusion_matrix
-                cm = confusion_matrix(results['y_test'], results['y_test_pred'])
-                report_lines.append("**Confusion Matrix:**")
+                # Labeled with the outcome's class names, and the event named.
+                from ml.eval import confusion_matrix_markdown
+                from ml.event_class import recorded_event as _recorded_event
+                report_lines.append("**Confusion Matrix (test set):**")
                 report_lines.append("")
-                report_lines.append("```")
-                report_lines.append(str(cm))
-                report_lines.append("```")
+                report_lines.extend(confusion_matrix_markdown(
+                    results['y_test'], results['y_test_pred'],
+                    label_encoder=st.session_state.get('target_label_encoder'),
+                    event=_recorded_event()))
                 report_lines.append("")
             except:
                 pass
@@ -3174,9 +3188,15 @@ with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
                         if plot_bytes:
                             zip_file.writestr(f"plots/train/{name}_residuals.png", plot_bytes)
                     else:
-                        cm = sk_confusion_matrix(y_true, y_pred)
-                        fig_cm = px.imshow(cm, text_auto=True, aspect="auto", title=f"{name.upper()} - Confusion Matrix",
-                                           labels=dict(x="Predicted", y="Actual"), color_continuous_scale="Blues")
+                        # The outcome's own class names on both axes, and the
+                        # event named, as on Train & Compare: a reader of the
+                        # figure should not have to know that 1 is the event.
+                        from ml.eval import confusion_matrix_figure
+                        from ml.event_class import recorded_event as _recorded_event
+                        fig_cm = confusion_matrix_figure(
+                            y_true, y_pred, f"{name.upper()} - Confusion matrix, test set",
+                            label_encoder=st.session_state.get('target_label_encoder'),
+                            event=_recorded_event())
                         plot_bytes = save_plotly_fig(fig_cm, f"cm_{name}.png")
                         if plot_bytes:
                             zip_file.writestr(f"plots/train/{name}_confusion_matrix.png", plot_bytes)

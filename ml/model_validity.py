@@ -602,10 +602,18 @@ def separation(X: Any, y: Any) -> Check:
 
     Solved as a linear program (the approach of Konis, 2007): maximize
     Σ s_i·x_i'b subject to s_i·x_i'b ≥ 0 for every row and -1 ≤ b ≤ 1, where
-    s_i is +1 for an event and -1 otherwise. A positive optimum means some
-    direction puts every event on one side and every non-event on the other
-    (complete or quasi-complete separation), and the maximum-likelihood
-    coefficients are infinite.
+    s_i is +1 for an event and -1 otherwise (x_i includes the intercept). A
+    positive optimum means some direction puts every event on one side and
+    every non-event on the other, and the maximum-likelihood coefficients are
+    infinite.
+
+    Which kind, in Albert & Anderson's (1984) terms, is a second question:
+    the separation is COMPLETE when some b puts every row strictly on its own
+    side (s_i·x_i'b > 0 for all i, which after rescaling b is s_i·x_i'b ≥ 1, a
+    feasibility problem), and QUASI-COMPLETE when separating directions exist
+    but each leaves some rows on the boundary. The maximizing b above cannot
+    tell the two apart: it maximizes a sum, and often puts rows of completely
+    separated data on the boundary, which used to be reported as quasi-complete.
     """
     key = "separation"
     X = np.asarray(X, dtype=float)
@@ -631,11 +639,21 @@ def separation(X: Any, y: Any) -> Check:
     total = float(-res.fun)
     if total > 1e-7 * len(s):
         strict = int(np.sum(margin > 1e-9))
-        kind = "complete" if strict == len(s) else "quasi-complete"
+        # Complete separation: a direction with every row strictly on its side.
+        strictly = linprog(c=np.zeros(A.shape[1]), A_ub=-A, b_ub=-np.ones(len(s)),
+                           bounds=[(None, None)] * A.shape[1], method="highs")
+        complete = strictly.status == 0
+        if complete:
+            strict = int(len(s))
+        kind = "complete" if complete else "quasi-complete"
+        where = ("every training row lies strictly on its own side"
+                 if complete else
+                 "but some training rows lie on the dividing boundary")
         return Check(key, WARN, f"{kind}",
                      f"A combination of predictors splits the two outcomes in the training "
-                     f"rows ({kind} separation): the maximum-likelihood coefficients are "
-                     f"infinite, so any finite estimate comes from the solver or a penalty.",
+                     f"rows, {where} ({kind} separation): the maximum-likelihood "
+                     f"coefficients are infinite, so any finite estimate comes from the "
+                     f"solver or a penalty.",
                      float(strict), {"strict_rows": strict, "n": int(len(s))})
     return Check(key, PASS, "none",
                  "No combination of predictors splits the two outcomes in the training rows.",
