@@ -666,15 +666,20 @@ with _sens_tabs[1]:
         drop_on_test = False
         st.caption("The test set stays sealed here. " + _pm.TEST_ROWS_RULE)
 
-    max_features = st.slider(
-        "Max features to test",
-        1, min(len(feature_names), 30), min(len(feature_names), 15),
-        # `MISC-105`: the run takes `feature_names[:max_features]` — column
-        # order. The help promised the top N by importance, which is a different
-        # set and a stronger claim than the slider can keep.
-        help="Testing every feature can be slow. This tests the first N features in "
-             "column order, not the N most important.",
-    )
+    if len(feature_names) > 1:
+        max_features = st.slider(
+            "Max features to test",
+            1, min(len(feature_names), 30), min(len(feature_names), 15),
+            # `MISC-105`: the run takes `feature_names[:max_features]` — column
+            # order. The help promised the top N by importance, which is a different
+            # set and a stronger claim than the slider can keep.
+            help="Testing every feature can be slow. This tests the first N features in "
+                 "column order, not the N most important.",
+        )
+    else:
+        # A slider needs a range, and a model with one predictor leaves none.
+        max_features = len(feature_names)
+        st.caption(f"Features to test: {max_features}.")
 
     # The seconds beside the slider: one refit of the selected model per
     # feature, each through a re-fit of its preprocessing, on the training rows.

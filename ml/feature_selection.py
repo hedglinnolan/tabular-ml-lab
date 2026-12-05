@@ -231,6 +231,14 @@ def univariate_screening(
     test_stats = []
     test_names = []
 
+    # Class labels written as text ("yes"/"no") are compared as integer codes,
+    # as numeric labels already are; np.isnan below cannot read text.
+    y = np.asarray(y)
+    if task_type != "regression" and not np.issubdtype(y.dtype, np.number):
+        codes = pd.factorize(y)[0].astype(float)
+        codes[codes < 0] = np.nan
+        y = codes
+
     for i, fname in enumerate(feature_names):
         xi = X[:, i] if isinstance(X, np.ndarray) else X.iloc[:, i]
         mask = ~np.isnan(xi) & ~np.isnan(y) if np.issubdtype(type(xi[0]) if len(xi) > 0 else float, np.floating) else np.ones(len(xi), dtype=bool)

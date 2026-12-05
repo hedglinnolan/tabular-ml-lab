@@ -1543,7 +1543,14 @@ if task_mode == "prediction":
                     horizontal=True,
                     key="task_override_radio"
                 )
-                task_detection.override_enabled = True
+                # A text outcome has no numbers to regress on, and every later
+                # page fails on one; the override is refused rather than saved.
+                _text_as_regression = (override_value == 'regression'
+                                       and not pd.api.types.is_numeric_dtype(df[target_col]))
+                if _text_as_regression:
+                    st.error(f"**{target_col}** holds text, so it can only be modeled "
+                             f"as classification. The override was not applied.")
+                task_detection.override_enabled = not _text_as_regression
                 task_detection.override_value = override_value
                 st.session_state.task_type_detection = task_detection
         

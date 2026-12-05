@@ -350,10 +350,20 @@ st.session_state["dataset_profile_scope"] = {
                if _lockbox_scoped else "no rows are sealed in this analysis"),
 }
 if _lockbox_scoped:
+    # The rows outside the test set include any with no outcome value, which
+    # no model can use, and validation is divided off only on Train &
+    # Compare. Called "training rows", this count matched no partition the
+    # report gives, so the caption also says how many have an outcome.
+    _n_seen = int(_train_mask.sum())
+    _n_seen_with_outcome = int((_cohort_mask & _train_mask).sum())
     st.caption(
         f"Every view on this page, the dataset profile and the quick baselines "
-        f"included, sees the n={int(_train_mask.sum())} training rows of the "
-        f"{len(_all_df):,} rows you are working with; {_TRAIN_SCOPE_CAPTION}"
+        f"included, sees the n={_n_seen:,} rows outside the test set (training "
+        f"and validation together) of the {len(_all_df):,} rows you are working "
+        f"with; {_TRAIN_SCOPE_CAPTION}"
+        + (f" Of those {_n_seen:,} rows, {_n_seen_with_outcome:,} have a value "
+           f"for {target_col} and can be used to train and validate a model."
+           if _has_target and _n_seen_with_outcome < _n_seen else "")
     )
 
 # Signals (cached)

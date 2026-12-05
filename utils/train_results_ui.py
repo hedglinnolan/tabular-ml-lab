@@ -646,7 +646,9 @@ def _seed_marks(options: List[str]) -> str:
                 (st.session_state.get("_train_run_summary") or {}).get("line", ""))
     opened = pm.opened_models(mr)
     carried, group = pm.carried_marks(options)
-    if st.session_state.get(_MARK_SEED) != seed_for:
+    # Streamlit drops the box's value after a run on another page, so a return
+    # to this page seeds it again rather than showing no marks.
+    if st.session_state.get(_MARK_SEED) != seed_for or _MARK_WIDGET not in st.session_state:
         st.session_state[_MARK_SEED] = seed_for
         st.session_state[_MARK_WIDGET] = opened or carried
     current = st.session_state.get(_MARK_WIDGET) or []
