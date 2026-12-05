@@ -879,7 +879,12 @@ def generate_warnings(profile: DatasetProfile) -> List[DataWarning]:
         warnings.append(DataWarning(
             category="physiologic_plausibility",
             level=WarningLevel.CAUTION,
-            short_message=f"{len(profile.physio_plausibility_flags)} physiologic flags",
+            # Each flag is one column; "1 physiologic flags" named neither the
+            # count's noun nor what was flagged.
+            short_message=(
+                f"{len(profile.physio_plausibility_flags)} "
+                f"column{'' if len(profile.physio_plausibility_flags) == 1 else 's'} "
+                f"with values outside the NHANES improbability band (p01–p99)"),
             detailed_message=(
                 "Empirical plausibility checks found values outside the NHANES "
                 "improbability band (p01\u2013p99), which is not a reference interval. "
