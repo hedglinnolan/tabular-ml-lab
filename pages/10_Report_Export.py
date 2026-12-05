@@ -2700,7 +2700,8 @@ if table1_bundle.get("table1_df_local") is not None:
 
         col_t1_exp1, col_t1_exp2 = st.columns(2)
         with col_t1_exp1:
-            csv_data = table1_display.to_csv(index=False)
+            from ml.table_one import table1_to_csv
+            csv_data = table1_to_csv(table1_display)
             st.download_button("📥 Download CSV", csv_data, "table1_final.csv", "text/csv", key="dl_table1_final_csv")
         with col_t1_exp2:
             from ml.table_one import table1_test_notes, table1_to_latex
