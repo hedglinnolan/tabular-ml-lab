@@ -82,16 +82,18 @@ def generate_feature_table1(
 
 
 def _is_normal(series: pd.Series, alpha: float = 0.05) -> bool:
-    """Test normality using Shapiro-Wilk (n<5000) or D'Agostino-Pearson."""
+    """Normal by the app's one rule (`ml.stats_tests.normality_check`).
+
+    Shapiro–Wilk up to 5,000 values, D'Agostino–Pearson above; fewer than 8
+    values is not evidence of normality.
+    """
     clean = series.dropna()
     if len(clean) < 8:
         return False
     try:
-        if len(clean) < 5000:
-            _, p = stats.shapiro(clean)
-        else:
-            _, p = stats.normaltest(clean)
-        return p > alpha
+        from ml.stats_tests import normality_check
+        _, p, _ = normality_check(clean.to_numpy(dtype=float))
+        return bool(p > alpha)
     except Exception:
         return False
 
@@ -155,6 +157,13 @@ MONTE_CARLO_RULE = (
     f"A Fisher p-value marked Monte Carlo was too costly to compute exactly; it "
     f"is R's simulated p-value (fisher.test with simulate.p.value = TRUE) from "
     f"B = {MC_REPLICATES:,} random tables with the same margins, seed {MC_SEED}."
+)
+CONTINUOUS_NORMALITY_RULE = (
+    "Continuous variables count as normal when Shapiro–Wilk (up to 5,000 values) "
+    "or D'Agostino–Pearson (above 5,000 values) gives p > 0.05 on every value; "
+    "fewer than 8 values counts as not normal. A normal column is summarized as "
+    "mean ± SD, any other as median [IQR], and the parametric test is used only "
+    "when every group is normal."
 )
 SMD_RULE = (
     "SMD: for continuous variables |m1 − m2| / sqrt((s1² + s2²) / 2); for "
@@ -494,6 +503,8 @@ def generate_table1(
 
     rule_parts = []
     _tests = list(metadata["tests_used"].values())
+    if config.continuous_vars:
+        rule_parts.append(CONTINUOUS_NORMALITY_RULE)
     if any(t == "Chi-square" or t.startswith("Fisher's exact") for t in _tests):
         rule_parts.append(CATEGORICAL_TEST_RULE)
     if any("Monte Carlo" in t for t in _tests):
@@ -527,7 +538,8 @@ def table1_test_notes(metadata: Optional[Dict[str, Any]]) -> List[str]:
                      + "; ".join(f"{var}, {test}" for var, test in tests.items()) + ".")
     if metadata.get("test_rule_note"):
         notes.append(str(metadata["test_rule_note"]))
-    return [n.replace("−", "-").replace("×", "x").replace("²", "^2") for n in notes]
+    return [n.replace("−", "-").replace("×", "x").replace("²", "^2").replace("±", "+/-")
+            for n in notes]
 
 
 def table1_to_latex(table_df: pd.DataFrame, caption: str = "Characteristics of study population",

@@ -1226,6 +1226,7 @@ if new_features > 0:
                     n_created=len(engineered_features),
                     n_before=_n_before,
                     n_after=_n_before + len(engineered_features),
+                    features_created=list(engineered_features),
                 )
             except Exception:
                 pass  # Provenance recording should never break the workflow

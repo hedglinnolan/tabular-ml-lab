@@ -148,6 +148,96 @@ NUMERIC_IMPUTATION_COST = {
     ),
 }
 
+#: Registry groups whose models split on thresholds. Rescaling a numeric column
+#: cannot change where a tree splits it, so Smart Defaults give these models no
+#: scaling ("tree models → minimal preprocessing", as the Preprocess page says).
+TREE_MODEL_GROUPS = frozenset({"Trees", "Boosting"})
+
+
+def is_tree_model(model_key: str, registry: Optional[Dict[str, Any]] = None) -> bool:
+    """Whether the registry files `model_key` under a tree group."""
+    if registry is None:
+        try:
+            from ml.model_registry import get_registry
+            registry = get_registry()
+        except Exception:
+            return False
+    spec = (registry or {}).get(model_key)
+    return getattr(spec, "group", None) in TREE_MODEL_GROUPS
+
+
+def smart_default_scaling(model_key: str, data_choice: str,
+                          registry: Optional[Dict[str, Any]] = None) -> str:
+    """The scaling Smart Defaults choose where the recipe table requires none.
+
+    'none' for a tree model; otherwise `data_choice` (robust scaling when the EDA
+    found outliers, standard otherwise), so linear models such as the GLM keep
+    their scaling. Where the recipe table does require a scaler, its row wins
+    (`scaling_from_recipe`); this is only the fallback it is folded into.
+    """
+    return "none" if is_tree_model(model_key, registry) else data_choice
+
+
+#: Linear models fitted without a penalty (the Huber GLM's default alpha is 0).
+#: With an intercept, one-hot columns for EVERY level of a categorical feature
+#: sum to the intercept column, so the design matrix is singular and the level
+#: coefficients (and odds ratios) have no unique values. These models get one
+#: reference level dropped per categorical feature. Penalized models keep every
+#: level: the penalty makes their coefficients unique.
+UNPENALIZED_LINEAR_MODELS = frozenset({"glm", "huber"})
+
+#: Which level is the reference: the first in sorted order. scikit-learn's
+#: OneHotEncoder sorts the levels, and this builder already dropped the first of
+#: a two-level feature (`drop='if_binary'`); it is also R's default (treatment
+#: contrasts on a factor whose levels sort alphabetically).
+REFERENCE_LEVEL_RULE = "the first level in sorted order"
+
+
+def onehot_drop_for(model_key: str) -> str:
+    """The OneHotEncoder `drop` for a model: 'first' for an unpenalized linear model."""
+    return "first" if model_key in UNPENALIZED_LINEAR_MODELS else "if_binary"
+
+
+def reference_levels(pipeline: Any) -> Dict[str, str]:
+    """{categorical feature: its reference level} for every level the encoder dropped.
+
+    A dropped level has no column; each remaining column of that feature is a
+    contrast against it. Empty when no one-hot encoder ran or nothing was dropped.
+    """
+    out: Dict[str, str] = {}
+    try:
+        pre = pipeline.named_steps.get("preprocessor")
+        for name, trans, cols in getattr(pre, "transformers_", []) or []:
+            enc = (getattr(trans, "named_steps", {}) or {}).get("encoder")
+            if not isinstance(enc, OneHotEncoder) or getattr(enc, "drop_idx_", None) is None:
+                continue
+            for col, cats, idx in zip(cols, enc.categories_, enc.drop_idx_):
+                if idx is not None:
+                    out[str(col)] = str(cats[int(idx)])
+    except Exception:
+        return {}
+    return out
+
+
+def label_reference_levels(names: List[str], pipeline: Any) -> List[str]:
+    """Coefficient labels that name the reference level: 'smoking_former (vs current)'.
+
+    One-hot columns are named `<feature>_<level>`; a column of a feature with a
+    dropped reference level gets "(vs <reference>)" appended. Others are returned
+    unchanged.
+    """
+    refs = reference_levels(pipeline)
+    if not refs:
+        return list(names)
+    out = []
+    for n in names:
+        s = str(n)
+        feat = next((f for f in sorted(refs, key=len, reverse=True)
+                     if s.startswith(f + "_")), None)
+        out.append(f"{s} (vs {refs[feat]})" if feat is not None else s)
+    return out
+
+
 # Every scaler this builder can actually construct, read off the branches in
 # `build_preprocessing_pipeline` below. It exists so a caller can ask whether a
 # variant it was handed is buildable instead of naming one this module would
@@ -418,6 +508,7 @@ def build_preprocessing_pipeline(
     categorical_encoding: str = 'onehot',  # 'onehot', 'target' (if enabled)
     categorical_target_type: str = 'auto',  # TargetEncoder: 'auto', 'continuous', 'binary', 'multiclass'
     handle_unknown: str = 'ignore',  # For one-hot encoding
+    onehot_drop: str = 'if_binary',  # 'if_binary', or 'first' for unpenalized linear models (`onehot_drop_for`)
     # Optional feature engineering steps
     use_kmeans_features: bool = False,
     kmeans_n_clusters: int = 5,
@@ -537,11 +628,17 @@ def build_preprocessing_pipeline(
                 unknown_value=-1,
             )))
         else:
-            # Default: one-hot
+            # Default: one-hot. Every level is kept except the first of a
+            # two-level feature; an unpenalized linear model drops the first
+            # level of every feature (`onehot_drop_for`), so its coefficients
+            # are contrasts against a named reference level and have unique
+            # values. An unseen level encodes as all zeros, the reference.
+            if onehot_drop not in ('if_binary', 'first'):
+                raise ValueError(f"onehot_drop must be 'if_binary' or 'first', not {onehot_drop!r}")
             categorical_steps.append(('encoder', OneHotEncoder(
                 sparse_output=True,
                 handle_unknown=handle_unknown,
-                drop='if_binary',
+                drop=onehot_drop,
             )))
         
         categorical_pipeline = Pipeline(categorical_steps)
@@ -735,6 +832,9 @@ def coefficient_scale_note(pipeline: Optional[Pipeline]) -> str:
                          "their coefficients are not on one common scale.")
     if onehot:
         parts.append("One-hot indicator columns are 0/1 and were not scaled.")
+        if reference_levels(pipeline):
+            parts.append("Each indicator's coefficient is a contrast against its "
+                         "feature's reference level, named in the table (\"vs ...\").")
     if not parts:
         return ("The preprocessing used for this model was not recorded, so the "
                 "scale of its coefficients is not stated.")
@@ -743,6 +843,9 @@ def coefficient_scale_note(pipeline: Optional[Pipeline]) -> str:
 
 def _describe_encoder(t: Any) -> str:
     if isinstance(t, OneHotEncoder):
+        if getattr(t, "drop", None) == "first":
+            return ("One-hot encoding (sparse; the first level of each feature, in sorted "
+                    "order, is the reference)")
         return "One-hot encoding (sparse)"
     if isinstance(t, OrdinalEncoder):
         return "Ordinal encoding"

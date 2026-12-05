@@ -1172,6 +1172,59 @@ def analyze_residuals_stratified(
     return {"bins": bins, "overall_bias_direction": overall, "by": by}
 
 
+def labeled_confusion_matrix(y_true: Any, y_pred: Any,
+                             label_encoder: Any = None) -> Tuple[np.ndarray, List[str]]:
+    """(counts, class names): rows are actual classes, columns predicted, in code order.
+
+    The names are the outcome's own, via `label_encoder.inverse_transform`
+    when it is given, else the codes as text.
+    """
+    yt, yp = np.asarray(y_true), np.asarray(y_pred)
+    classes = np.unique(np.concatenate([yt, yp]))
+    cm = confusion_matrix(yt, yp, labels=classes)
+    names = [str(c) for c in classes]
+    if label_encoder is not None and hasattr(label_encoder, "inverse_transform"):
+        try:
+            names = [str(c) for c in label_encoder.inverse_transform(classes)]
+        except Exception:
+            pass
+    return cm, names
+
+
+def confusion_matrix_markdown(y_true: Any, y_pred: Any, label_encoder: Any = None,
+                              event: Optional[str] = None) -> List[str]:
+    """The confusion matrix as a labeled Markdown table, with the event named."""
+    cm, names = labeled_confusion_matrix(y_true, y_pred, label_encoder)
+    lines = ["| Actual \\ Predicted | " + " | ".join(names) + " |",
+             "|---|" + "---|" * len(names)]
+    for name, row in zip(names, cm):
+        lines.append(f"| {name} | " + " | ".join(str(int(v)) for v in row) + " |")
+    if event and len(names) == 2:
+        lines += ["", f"Event: {event}."]
+    return lines
+
+
+def confusion_matrix_figure(y_true: Any, y_pred: Any, title: str,
+                            label_encoder: Any = None, event: Optional[str] = None):
+    """A confusion-matrix figure whose axes carry the outcome's class names.
+
+    The labels are the encoded classes (0/1 for two classes); `label_encoder`
+    (the session's `target_label_encoder`, an `ml.event_class.EventEncoder` for
+    two classes) turns them back into the outcome's own names, so a reader does
+    not have to know that 1 is the event. For two classes the event is named
+    under the title, as Train & Compare names it.
+    """
+    import plotly.express as px
+    cm, names = labeled_confusion_matrix(y_true, y_pred, label_encoder)
+    sub = f"<br><sup>Event: {event}</sup>" if event and len(names) == 2 else ""
+    fig = px.imshow(cm, text_auto=True, aspect="auto", color_continuous_scale="Blues",
+                    labels=dict(x="Predicted", y="Actual"), x=names, y=names,
+                    title=title + sub)
+    fig.update_xaxes(type="category")
+    fig.update_yaxes(type="category")
+    return fig
+
+
 def analyze_confusion_matrix(
     y_true: np.ndarray, y_pred: np.ndarray, labels: Optional[List[str]] = None
 ) -> Dict[str, Any]:

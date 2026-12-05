@@ -1925,11 +1925,12 @@ each model's pipeline, so it is refit inside every cross-validation fold.
         app_connection(
             "The <strong>Preprocess</strong> page offers one-hot, target and ordinal encoding, "
             "set per model; Smart Defaults use one-hot. Under Advanced, it suggests target "
-            "encoding when a categorical feature has more than 10 levels. One-hot drops a reference column "
-            "only for a two-level feature. With more levels it keeps one column per level, "
-            "which penalized models handle; for the unpenalized GLM it means the coefficients "
-            "of the individual levels have no unique values, although its predictions are "
-            "unaffected."
+            "encoding when a categorical feature has more than 10 levels. For the unpenalized "
+            "GLM and the Huber GLM, one-hot drops one reference level per feature: the first "
+            "level in sorted order, as R's treatment contrasts do, so each level's coefficient "
+            "is a contrast against it and the exported coefficient table names it "
+            "(\"vs ...\"). Penalized models keep one column per level, dropping one only for a "
+            "two-level feature; the penalty makes their coefficients unique."
         )
 
         with st.expander("Deep Dive: The Dummy Variable Trap"):
@@ -2250,7 +2251,7 @@ steps that respects the train/test boundary.
             X_te_aug_h = np.column_stack([np.ones(X_te_h.shape[0]), X_te_h])
             beta_h = np.linalg.lstsq(X_tr_aug_h, y_tr_leak, rcond=None)[0]
             pred_h = (X_te_aug_h @ beta_h > 0.5).astype(int)
-            honest_acc = np.mean(pred_h == y_te_h) * 100
+            honest_acc = np.mean(pred_h == y_te_leak) * 100
 
             fig_leak = go.Figure()
             fig_leak.add_trace(go.Bar(
@@ -2725,8 +2726,8 @@ Evaluation chapter).
             "The app offers Random Forest, Extra Trees, Histogram Gradient Boosting, "
             "XGBoost, and LightGBM in both regression and classification variants. "
             "None of these models needs feature scaling, and scaling does not change their "
-            "predictions; Smart Defaults on the Preprocess page still scale them and one-hot "
-            "encode categorical features for every model. TreeSHAP is used for explainability "
+            "predictions, so Smart Defaults on the Preprocess page leave them unscaled. "
+            "Categorical features are still one-hot encoded for every model. TreeSHAP is used for explainability "
             "(fast exact Shapley values for tree models), and permutation importance is shown "
             "rather than Gini importance."
         )
@@ -3341,11 +3342,12 @@ it was removed because choosing a transform already decides it.
 
         app_connection(
             "Smart Defaults give standard scaling to every model that needs it: the penalized "
-            "linear models, LDA, KNN, SVM and the neural network. Every other model (the "
-            "trees, the GLM, GLM (Huber), Naive Bayes) gets robust scaling when the EDA found "
+            "linear models, LDA, KNN, SVM and the neural network. Tree models get no scaling. "
+            "The GLM, GLM (Huber) and Naive Bayes get robust scaling when the EDA found "
             "outliers and standard scaling otherwise; for these models scaling changes no "
-            "predictions, though it does change the units of the GLM's coefficients. You can "
-            "override any setting under Advanced."
+            "predictions, but it sets the units of the GLM's coefficients: per standard "
+            "deviation under standard scaling, per interquartile range under robust scaling. "
+            "You can override any setting under Advanced."
         )
 
         references([
@@ -4091,8 +4093,11 @@ the target. {cite("Breiman, 2001")}
         st.markdown("""
 The metric should be computed on rows the model did not train on (computing it on
 the training rows can inflate the importance of overfit features). This app uses the
-held-out test set, with accuracy for classifiers and R² for regression, and shuffles
-each feature *R* = 10 times by default, averaging the drop. If shuffling feature *j*
+validation rows, with accuracy for classifiers and R² for regression, and shuffles
+each feature *R* = 10 times by default, averaging the drop. Without a validation set
+it falls back to the training rows and says the result is optimistic. The test set is
+used only for a model marked for reporting whose test set has been opened, and only
+in addition to the validation rows. If shuffling feature *j*
 barely changes performance, the model does not rely on it. If performance drops
 substantially, the model relied heavily on that feature.
 
@@ -4144,7 +4149,7 @@ Different SHAP algorithms exploit model structure for speed:
 - **LinearSHAP** uses the closed-form solution for linear models.
 - **KernelSHAP** is model-agnostic but slower (used for neural networks, SVMs, KNN).
 
-**In this app**, SHAP explains a random sample of the held-out test rows (200 by
+**In this app**, SHAP explains a random sample of the validation rows (200 by
 default) against a random background sample (100 rows), both drawn with the session's
 seed. KernelSHAP is slow, so it uses 50 of each. The values describe the sampled rows,
 not every person in the data. Gaussian Naive Bayes has no SHAP in this app.
@@ -4199,9 +4204,11 @@ not every person in the data. Gaussian Naive Bayes has no SHAP in this app.
 
         app_connection(
             "The <strong>Explainability</strong> page computes permutation importance and SHAP "
-            "values for the models you select (all of them by default), on the held-out test "
-            "set. It draws a SHAP summary (beeswarm) plot and a bar chart of each feature's mean "
-            "absolute SHAP value. The method (TreeSHAP, LinearSHAP, or KernelSHAP) is chosen "
+            "values for the models you select (all of them by default), on the validation "
+            "rows, and names the rows under every result. A model marked for reporting whose "
+            "test set has been opened can also be explained on the test set. It draws a SHAP "
+            "summary (beeswarm) plot and a bar chart of each feature's mean absolute SHAP "
+            "value. The method (TreeSHAP, LinearSHAP, or KernelSHAP) is chosen "
             "from the model type, and the page quotes the time before a long KernelSHAP run."
         )
 
@@ -4230,7 +4237,7 @@ marginalizing over all other features:
         st.markdown("""
 For each value of feature *x_j*, the PDP computes predictions for every row of a
 reference set (substituting *x_j* while keeping all other features at their observed
-values) and averages them. This app uses the held-out test rows, up to 2,000 of them.
+values) and averages them. This app uses the validation rows, up to 2,000 of them.
 The resulting curve shows the *marginal effect* of feature *j* on the prediction.
 When features are correlated, the substitution creates combinations that never occur
 (a 20-year-old with a typical 70-year-old's blood pressure), so read the curve with care.
@@ -4318,7 +4325,7 @@ out the opposing effects, creating a false impression of unimportance.
 
         app_connection(
             "The <strong>Explainability</strong> page draws PDPs for the four most important "
-            "features by permutation importance, on the held-out test rows. It does not draw "
+            "features by permutation importance, on the validation rows. It does not draw "
             "ICE curves; scikit-learn's PartialDependenceDisplay with kind='both' draws them. "
             "These plots complement SHAP values: SHAP tells you *how much* a feature matters; "
             "PDP tells you *how* it matters."
@@ -4616,7 +4623,8 @@ magnitude than Spearman's, so the two are not on the same scale.
 Group comparison tests determine whether the distribution of a numeric variable
 differs between groups. The choice between parametric and non-parametric tests
 depends on whether the normality assumption holds. The Hypothesis Testing page
-pre-sets the choice from a Shapiro-Wilk test in each group, and you can override it.
+pre-sets the choice from a normality test in each group (Shapiro-Wilk, or
+D'Agostino-Pearson above 5,000 values), and you can override it.
 """)
 
         section("Two-Sample Comparisons")
@@ -4788,7 +4796,8 @@ counts as a large association.
 Normality tests evaluate whether a variable's distribution is consistent with
 a Gaussian distribution. They are often used to decide whether parametric tests
 (which assume normality) are appropriate, and this app does that: Table 1 and the
-Hypothesis Testing page pre-set their choice of test from Shapiro-Wilk. The practice
+Hypothesis Testing page pre-set their choice of test from one rule: Shapiro-Wilk up to
+5,000 values, D'Agostino-Pearson above 5,000, on every value. The practice
 has known costs. The pretest misses real departures in small samples and flags
 trivial ones in large samples, and choosing the test from the same data changes the
 error rates of the test that follows. {cite("Rochon et al., 2012")}
@@ -4824,8 +4833,11 @@ heavily skewed, use non-parametric alternatives.
 """)
 
         app_connection(
-            "The <strong>Hypothesis Testing</strong> page offers the Shapiro-Wilk test "
-            "for any numeric variable; above 5,000 values it tests a random sample of 5,000. "
+            "The <strong>Hypothesis Testing</strong> page tests any numeric variable with "
+            "Shapiro-Wilk up to 5,000 values and D'Agostino-Pearson above 5,000, on every "
+            "value, the same rule Table 1 uses. Shapiro-Wilk's p-value approximation holds "
+            "only up to 5,000 values (R's shapiro.test refuses more); D'Agostino-Pearson, "
+            "built from skewness and kurtosis, is meant for large samples. "
             "The result includes the test statistic, p-value, and guidance on whether to use "
             "parametric or non-parametric tests downstream."
         )
@@ -5022,21 +5034,20 @@ instability can arise from:
   by random initialization and different training sets.
 - **Noisy data:** When the signal-to-noise ratio is low, different samples of the
   noise produce different apparent patterns.
-- **Class imbalance:** A different split may produce a test set with a different
+- **Class imbalance:** A different split may produce a held-out part with a different
   (and unrepresentative) class distribution.
 """)
 
         section("How the App Tests Seed Sensitivity")
         st.markdown("""
 The app retrains the selected model across several seeds (8 by default, from 3 to 20).
-It pools the training, validation and test rows, and for each seed:
+It pools the development rows (training and validation), and for each seed:
 
-1. A new train/test split is drawn, with the same test share.
-2. The model is retrained from scratch on the new training set.
-3. Performance metrics are computed on the new test set.
+1. A new split of those rows is drawn, holding out as many rows as the validation set.
+2. The model is retrained from scratch on the new training part.
+3. Performance metrics are computed on the held-out part.
 
-Because the pool includes the sealed test rows, the app records that they were used
-here. Your reported numbers still come from the original test set on Train & Compare.
+The sealed test rows are not in the pool, so they are never trained on or scored here.
 
 The result is a distribution of metric values across seeds, from which the app
 computes the mean, standard deviation, and **coefficient of variation** (shown as
@@ -5147,7 +5158,8 @@ feature had never been available*. It is slower (one full retraining per feature
 but answers a different question: "Does the model need this feature, or can it
 reconstruct the same information from other features?" In this app, the feature is
 replaced by a constant on every row (its training median, or its most frequent value),
-the preprocessing and the model are refit, and the held-out test set is scored.
+the preprocessing and the model are refit on the training rows, and the validation rows
+are scored.
 """)
 
         section("Interpreting Dropout Results")
@@ -5162,18 +5174,20 @@ Three outcomes are possible when feature *j* is removed:
   or adjustment may still belong in the model.
 - **Performance improves:** the feature may have been adding noise or helping the
   model overfit. A small improvement can also be chance: each refit and the single
-  test split have their own noise, so check it across seeds before acting on it.
+  validation split have their own noise, so check it across seeds before acting on it.
 
-Be careful with the last case. These scores come from the held-out test set, so
-dropping a feature *because* its test score rose makes the test set part of model
-selection, and the test score is then no longer an honest estimate.
+Be careful with the last case. Dropping a feature *because* its validation score rose
+is a modeling choice made on the validation rows, so confirm it across seeds. For a
+model marked for reporting whose test set has been opened, the page can also show the
+test-set scores. Never drop a feature because its test score rose: that makes the test
+set part of model selection, and the test score is then no longer an honest estimate.
 """)
 
         app_connection(
             "The <strong>Sensitivity Analysis</strong> page runs feature dropout for the "
             "selected model on the first features in column order: 15 by default, up to 30. "
-            "It shows a bar chart of performance change per feature (RMSE or accuracy on the "
-            "held-out test set), highlighting features whose removal improves performance. "
+            "It shows a bar chart of performance change per feature (the chosen metric on the "
+            "validation rows), highlighting features whose removal improves performance. "
             "This complements the SHAP analysis from the Explainability page."
         )
 

@@ -24,7 +24,10 @@ from ml.pipeline import (
     build_plausibility_bounds,
     apply_plausibility_filter,
     NUMERIC_IMPUTATION_COST,
+    REFERENCE_LEVEL_RULE,
+    onehot_drop_for,
     scaling_from_recipe,
+    smart_default_scaling,
 )
 from ml.model_registry import get_registry
 from data_processor import get_numeric_columns
@@ -549,7 +552,8 @@ if use_smart_defaults:
     st.markdown("**Auto-detected settings:**")
     auto_cols = st.columns(3)
     with auto_cols[0]:
-        st.markdown(f"- Scaling: **{_auto_scaling}**" + (" *(outliers detected)*" if _eda_outliers else ""))
+        st.markdown(f"- Scaling: **{_auto_scaling}**" + (" *(outliers detected)*" if _eda_outliers else "")
+                    + "; **none** for tree models")
         st.markdown(f"- Imputation: **{_auto_imputation}**")
     with auto_cols[1]:
         st.markdown(f"- Missing indicators: **{'Yes' if _auto_missing_indicators else 'No'}**")
@@ -601,7 +605,8 @@ def _scale_decision(model_key: str, data_choice: str) -> Dict[str, Any]:
 if use_smart_defaults:
     # Smart defaults: auto-upgrade scaling for models the recipe table requires it for
     for _mk in (selected_models if selected_models else ["default"]):
-        st.session_state[f"preprocess_{_mk}_numeric_scaling"] = _scale_decision(_mk, _auto_scaling)["effective"]
+        st.session_state[f"preprocess_{_mk}_numeric_scaling"] = _scale_decision(
+            _mk, smart_default_scaling(_mk, _auto_scaling, registry_prep))["effective"]
         st.session_state[f"preprocess_{_mk}_numeric_imputation"] = _auto_imputation
         st.session_state[f"preprocess_{_mk}_numeric_missing_indicators"] = _auto_missing_indicators
         st.session_state[f"preprocess_{_mk}_numeric_outlier_treatment"] = _auto_outlier
@@ -803,7 +808,9 @@ else:
                     _out_help = {
                         "none": "No outlier treatment. Appropriate for tree models or when outliers are real data points.",
                         "percentile": "Clips values outside specified percentiles (e.g., 1st–99th). Simple and effective.",
-                        "mad": "Median Absolute Deviation. Flags values beyond k × MAD from the median. More robust than z-score.",
+                        "mad": ("Caps each value farther than k × 1.4826 × MAD from the median at that bound "
+                                "(1.4826 × MAD estimates the SD for normal data). No row is removed. "
+                                "More robust than a z-score rule."),
                     }
                     _v = _cfg(_mk, "numeric_outlier_treatment", "none")
                     _idx = safe_option_index(_out_options, _v, "none")
@@ -812,14 +819,14 @@ else:
                         _out_options,
                         index=_idx,
                         key=f"preprocess_{_mk}_numeric_outlier_treatment",
-                        format_func=lambda x: {"none": "None", "percentile": "Percentile clipping", "mad": "MAD-based removal"}[x],
+                        format_func=lambda x: {"none": "None", "percentile": "Percentile clipping", "mad": "MAD-based capping"}[x],
                     )
                     st.caption(f"ℹ️ {_out_help.get(_ot, '')}")
                     if _ot == "percentile":
                         st.number_input("Lower percentile", 0.0, 0.1, 0.01, key=f"preprocess_{_mk}_outlier_lower_q")
                         st.number_input("Upper percentile", 0.9, 1.0, 0.99, key=f"preprocess_{_mk}_outlier_upper_q")
                     elif _ot == "mad":
-                        st.number_input("MAD threshold (k)", 2.0, 6.0, 3.5, key=f"preprocess_{_mk}_outlier_mad_threshold", help="Values beyond k × MAD from the median are treated as outliers. 3.5 is a common default.")
+                        st.number_input("MAD threshold (k)", 2.0, 6.0, 3.5, key=f"preprocess_{_mk}_outlier_mad_threshold", help="Values farther than k × 1.4826 × MAD from the median are capped at that bound. 3.5 is a common default.")
                 else:
                     _ot = "none"
             with _c_out2:
@@ -949,7 +956,7 @@ if use_smart_defaults and selected_models:
     _summary_cols = st.columns(min(len(selected_models), 4))
     for _si, _sm in enumerate(selected_models):
         with _summary_cols[_si % len(_summary_cols)]:
-            _sd = _scale_decision(_sm, _auto_scaling)
+            _sd = _scale_decision(_sm, smart_default_scaling(_sm, _auto_scaling, registry_prep))
             _needs_scale = bool(_sd["required"])
             _effective_scaling = _sd["effective"]
             st.markdown(f"""
@@ -1039,6 +1046,19 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     )
                     if d["departure"]:
                         notes.append(d["departure"])
+                # An unpenalized linear model needs a reference level per
+                # categorical feature: with every level and an intercept, its
+                # design matrix is singular and its level coefficients have no
+                # unique values. Penalized models keep every level.
+                c["onehot_drop"] = onehot_drop_for(model_key)
+                if (c["onehot_drop"] == "first" and c.get("categorical_features")
+                        and c.get("categorical_encoding", "onehot") == "onehot"):
+                    notes.append(
+                        f"One-hot encoding drops one reference level per categorical "
+                        f"feature ({REFERENCE_LEVEL_RULE}), because this model is fitted "
+                        f"without a penalty: with every level and an intercept its "
+                        f"coefficients would have no unique values. Each level's "
+                        f"coefficient is a contrast against the reference.")
                 return notes
 
             pipelines_by_model = {}
@@ -1047,6 +1067,8 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                 _get(mk, "plausibility_mode", "clip") == "filter" and _get(mk, "plausibility_gating", False)
                 for mk in model_keys
             )
+            # Training rows the filter removes, for the record (TRIPOD+AI 11, 16).
+            _n_filtered, _filter_exempt = 0, False
             if any_filter:
                 uf_list = unit_config["conversion_factors"] if unit_config else None
                 filtered_df = apply_plausibility_filter(
@@ -1089,6 +1111,8 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                 _invalidate_on_row_filter_change(filtered_df.index)
                 st.session_state["filtered_data"] = filtered_df
                 sample_source = filtered_df
+                _n_filtered = int(len(df_base) - len(filtered_df))
+                _filter_exempt = bool(_lb_now and not _is_exp())
             else:
                 _invalidate_on_row_filter_change(None)
                 st.session_state.pop("filtered_data", None)
@@ -1216,6 +1240,7 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     categorical_imputation=model_config["categorical_imputation"],
                     categorical_encoding=model_config["categorical_encoding"],
                     categorical_target_type=_te_target_type,
+                    onehot_drop=model_config.get("onehot_drop", "if_binary"),
                     use_kmeans_features=model_config["use_kmeans_features"],
                     kmeans_n_clusters=model_config["kmeans_n_clusters"],
                     kmeans_add_distances=model_config["kmeans_add_distances"],
@@ -1271,6 +1296,7 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     categorical_imputation=model_config["categorical_imputation"],
                     categorical_encoding=model_config["categorical_encoding"],
                     categorical_target_type=_te_target_type,
+                    onehot_drop=model_config.get("onehot_drop", "if_binary"),
                     use_kmeans_features=model_config["use_kmeans_features"],
                     kmeans_n_clusters=model_config["kmeans_n_clusters"],
                     kmeans_add_distances=model_config["kmeans_add_distances"],
@@ -1312,7 +1338,7 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
             _outlier = _first_cfg.get("numeric_outlier_treatment", "none")
             _outlier_label = {"none": "no explicit outlier treatment",
                               "percentile": "percentile-based winsorization",
-                              "mad": "MAD-based outlier clipping"}.get(_outlier, _outlier)
+                              "mad": "MAD-based capping"}.get(_outlier, _outlier)
             _transform = _first_cfg.get("numeric_power_transform", "none")
             if _first_cfg.get("numeric_log_transform"):
                 _transform = "log1p"
@@ -1555,6 +1581,8 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
             get_provenance().record_preprocessing(
                 configs_by_model=configs_by_model,
                 imputation_method=_imp_method,
+                rows_filtered=_n_filtered,
+                filter_test_rows_exempt=_filter_exempt,
             )
         except Exception:
             pass  # Provenance recording should never break the workflow

@@ -374,8 +374,13 @@ def generate_metadata() -> Dict[str, Any]:
     return metadata
 
 
-def extract_model_coefficients(model, model_key: str, feature_names: list) -> Optional[pd.DataFrame]:
-    """Extract coefficients from linear models."""
+def extract_model_coefficients(model, model_key: str, feature_names: list,
+                               pipeline=None) -> Optional[pd.DataFrame]:
+    """Extract coefficients from linear models.
+
+    With the model's fitted `pipeline`, a one-hot column of a feature whose
+    reference level was dropped is labeled with it: "smoking_former (vs current)".
+    """
     try:
         # Try to get coefficients from the model
         coef = None
@@ -399,8 +404,12 @@ def extract_model_coefficients(model, model_key: str, feature_names: list) -> Op
             if feature_names is None or len(feature_names) != len(coef):
                 return None
 
+            labels = list(feature_names)
+            if pipeline is not None:
+                from ml.pipeline import label_reference_levels
+                labels = label_reference_levels(labels, pipeline)
             coef_df = pd.DataFrame({
-                'Feature': list(feature_names),
+                'Feature': labels,
                 'Coefficient': coef
             }).sort_values('Coefficient', key=abs, ascending=False)
             
@@ -1950,8 +1959,11 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         # mislabel them (e.g. PCA components labeled as clinical variables).
         if model_key in ['ridge', 'lasso', 'elasticnet', 'glm', 'huber', 'logreg']:
             _post_transform_names = (st.session_state.get('feature_names_by_model') or {}).get(model_key)
+            _coef_pipe = ((st.session_state.get('fitted_preprocessing_pipelines') or {}).get(model_key)
+                          or (st.session_state.get('preprocessing_pipelines_by_model') or {}).get(model_key))
             coef_df = extract_model_coefficients(
-                model_wrapper, model_key, _post_transform_names or feature_names
+                model_wrapper, model_key, _post_transform_names or feature_names,
+                pipeline=_coef_pipe,
             )
             if coef_df is None:
                 report_lines.append("_Coefficient table omitted: post-transform feature names "
@@ -2008,13 +2020,15 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         # Classification-specific: confusion matrix summary
         if data_config.task_type == 'classification' and 'y_test' in results and 'y_test_pred' in results:
             try:
-                from sklearn.metrics import confusion_matrix
-                cm = confusion_matrix(results['y_test'], results['y_test_pred'])
-                report_lines.append("**Confusion Matrix:**")
+                # Labeled with the outcome's class names, and the event named.
+                from ml.eval import confusion_matrix_markdown
+                from ml.event_class import recorded_event as _recorded_event
+                report_lines.append("**Confusion Matrix (test set):**")
                 report_lines.append("")
-                report_lines.append("```")
-                report_lines.append(str(cm))
-                report_lines.append("```")
+                report_lines.extend(confusion_matrix_markdown(
+                    results['y_test'], results['y_test_pred'],
+                    label_encoder=st.session_state.get('target_label_encoder'),
+                    event=_recorded_event()))
                 report_lines.append("")
             except:
                 pass
@@ -2566,21 +2580,34 @@ with st.expander("✅ TRIPOD+AI Checklist", expanded=False):
     tracker = TRIPODTracker.from_session(st.session_state, _report_ledger)
     st.session_state["tripod_tracker"] = tracker
 
-    done, total = tracker.get_progress()
-    _tally = tracker.summary()
-    if total:
-        st.progress(done / total)
+    # Counted over the 52 main sub-items. The abstract items reuse the main
+    # items' records and are tallied on their own line; the bar fills only with
+    # sub-items the app holds in full, so a column of "partly" never reads as
+    # done (TRIPOD+AI audit, T1).
+    _covered, _helped = tracker.get_progress()
+    _tally = tracker.summary(_TRIPOD_MAIN)
+    _abs = tracker.summary(_TRIPOD_ABSTRACT)
+    if _helped:
+        st.progress(_covered / _helped,
+                    text=f"Main checklist: {_covered} of {_helped} sub-items covered in full")
     st.markdown(
-        f"**The app has recorded its part of {done} of the {total} items it can help "
-        f"with** ({_tally[_T_COVERED]} in full, {_tally[_T_PARTLY]} in part"
-        + (f", {_tally[_T_NOT_YET]} not recorded yet" if _tally[_T_NOT_YET] else "")
-        + f"). **{_tally[_T_YOURS]} items are yours to complete**: the app cannot know "
-        "them (for example funding, ethics approval, data sharing and patient involvement)."
+        f"**Main checklist, 52 sub-items.** The app can help with {_helped} of them: it "
+        f"holds **all** of {_tally[_T_COVERED]}, **part** of {_tally[_T_PARTLY]}"
+        + (f", and nothing yet for {_tally[_T_NOT_YET]}" if _tally[_T_NOT_YET] else "")
+        + f". The other **{_tally[_T_YOURS]} are yours alone**: the app cannot know them "
+        "(for example funding, ethics approval, data sharing and patient involvement)."
+    )
+    st.markdown(
+        f"**Abstract, 13 items.** The app holds facts for {_abs[_T_PARTLY]} of them, from "
+        f"the same records as the main items"
+        + (f" ({_abs[_T_NOT_YET]} more once their step has run)" if _abs[_T_NOT_YET] else "")
+        + "; every abstract sentence is yours to write."
     )
     st.caption(
-        "A tick means the app holds the facts for that item, not that your text reports "
-        "them. **Partly** means the app has some of the content and the *You add* column "
-        "names the rest. Check every item against your own text."
+        "The bar counts only sub-items covered in full. A tick means the app holds the "
+        "facts for that item, not that your text reports them. **Partly** means the app "
+        "has some of the content and the *You add* column names the rest. Check every "
+        "item against your own text."
     )
 
     # Status first and every row on screen: the app's facts and the researcher's
@@ -3161,9 +3188,15 @@ with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
                         if plot_bytes:
                             zip_file.writestr(f"plots/train/{name}_residuals.png", plot_bytes)
                     else:
-                        cm = sk_confusion_matrix(y_true, y_pred)
-                        fig_cm = px.imshow(cm, text_auto=True, aspect="auto", title=f"{name.upper()} - Confusion Matrix",
-                                           labels=dict(x="Predicted", y="Actual"), color_continuous_scale="Blues")
+                        # The outcome's own class names on both axes, and the
+                        # event named, as on Train & Compare: a reader of the
+                        # figure should not have to know that 1 is the event.
+                        from ml.eval import confusion_matrix_figure
+                        from ml.event_class import recorded_event as _recorded_event
+                        fig_cm = confusion_matrix_figure(
+                            y_true, y_pred, f"{name.upper()} - Confusion matrix, test set",
+                            label_encoder=st.session_state.get('target_label_encoder'),
+                            event=_recorded_event())
                         plot_bytes = save_plotly_fig(fig_cm, f"cm_{name}.png")
                         if plot_bytes:
                             zip_file.writestr(f"plots/train/{name}_confusion_matrix.png", plot_bytes)

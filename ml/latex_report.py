@@ -211,12 +211,28 @@ def _format_abstract_predictor_sentence(feature_counts: Dict[str, Any], feature_
             f"feature engineering yielded {candidate_count} candidates, and "
             f"feature selection retained {selected_count} predictors for final modeling."
         )
+    # Engineering added columns and selection kept them all. "Began with 10 and
+    # retained 13" read as if more were kept than there were.
+    if (original_count and candidate_count and selected_count
+            and candidate_count != original_count and selected_count == candidate_count
+            and feature_engineering_ran(feature_counts)):
+        return (
+            f"The raw dataset contained {original_count} predictor variables, and "
+            f"feature engineering yielded {candidate_count} candidate predictors, all of "
+            f"which were retained for final modeling."
+        )
     if original_count and selected_count and selected_count != original_count:
         return (
             f"The workflow began with {original_count} predictor variables and retained "
             f"{selected_count} predictors for final modeling."
         )
-    return f"The final modeling set contained {selected_count or 'N'} predictors."
+    # A recorded zero is a result; an unknown count is not printed as a
+    # placeholder "N".
+    if feature_counts.get('selected') == 0 and not feature_names:
+        return "Feature selection retained no predictors, so no final modeling set was produced."
+    if not selected_count:
+        return "The number of predictors in the final modeling set was not recorded."
+    return f"The final modeling set contained {selected_count} predictors."
 
 
 _CALIBRATION_METRIC_LABELS = (

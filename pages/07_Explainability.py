@@ -24,7 +24,7 @@ from ml.model_registry import get_registry
 from ml.pipeline import get_feature_names_after_transform
 from ml.regime import (
     kernel_shap_availability, permutation_importance_availability,
-    permutation_scoring, shap_result_guard, shap_row_sample,
+    permutation_importance_sd, permutation_scoring, shap_result_guard, shap_row_sample,
 )
 from utils.insight_ledger import Insight, get_ledger
 from utils.theme import inject_custom_css, render_step_indicator, render_guidance, render_reviewer_concern, render_sidebar_workflow
@@ -72,7 +72,9 @@ st.markdown("""
 
 render_breadcrumb("07_Explainability")
 from utils.test_lockbox import render_lockbox_status
-render_lockbox_status("Explanations on this page are computed on the held-out test set.")
+render_lockbox_status("Explanations on this page are computed on the validation rows (the "
+                      "training rows when there is no validation set). The test set is read "
+                      "only for models marked for the paper whose test set has been opened.")
 render_page_navigation("07_Explainability")
 
 # ── Coaching companion ──
@@ -180,11 +182,19 @@ if not data_config:
     st.stop()
 
 pipeline = get_preprocessing_pipeline()
-X_test = st.session_state.get('X_test')
-y_test = st.session_state.get('y_test')
 feature_names = st.session_state.get('feature_names', [])
 
-if X_test is None or y_test is None:
+# ── Which rows the analyses read (decision D14) ─────────────────
+# The development rows for every model: the validation rows, or the training
+# rows (optimistic, and labeled so) when there is no validation set. The test
+# rows only for a model marked for the paper whose test set has been opened,
+# through `utils.paper_marks`, which refuses every other model.
+from utils import paper_marks as _pm
+from utils.analysis_rows import (TEST, caption_for, development_rows, n_test_rows,
+                                 opened_rows, phrase_for)
+dev_rows = development_rows()
+
+if dev_rows is None:
     st.warning("Please prepare data splits first")
     st.info("**Next steps:** Go to Train & Compare page and click 'Prepare Splits'.")
     st.stop()
@@ -192,44 +202,60 @@ if X_test is None or y_test is None:
 registry = _get_registry_cached()
 
 # ────────────────────────────────────────────────────────────────
-# HELPER: the held-out rows, or a refusal
+# HELPER: the rows by label, or a refusal
 # ────────────────────────────────────────────────────────────────
 _identity_refusals_shown = set()
 
 
-def _report_split_identity(exc: SplitIdentityError, consequence: str) -> None:
-    """Say that the held-out rows cannot be found, once per rerun per message.
+def _report_split_identity(exc: SplitIdentityError, consequence: str,
+                           noun: str = "held-out rows") -> None:
+    """Say that a partition's rows cannot be found, once per rerun per message.
 
-    Everything on this page claims to describe the test set. When the rows it
-    was drawn on are no longer in the active dataset there is nothing here to
+    Everything on this page describes rows of the split. When the rows it was
+    drawn on are no longer in the active dataset there is nothing here to
     compute honestly, so the page says so instead of computing something.
     """
     key = (str(exc), consequence)
     if key in _identity_refusals_shown:
         return
     _identity_refusals_shown.add(key)
-    st.error(f"**Held-out rows not found.** {exc}\n\n{consequence}")
+    st.error(f"**The {noun} were not found.** {exc}\n\n{consequence}")
 
 
-def _held_out_rows(df_raw, consequence: str):
-    """The test rows of `df_raw` by label, or None after reporting a refusal."""
-    if not st.session_state.get("test_row_labels"):
+def _held_out_rows(df_raw, consequence: str, part: str = "val", model: str = ""):
+    """The `part` rows of `df_raw` by label, or None after reporting a refusal.
+
+    The validation or training rows for any model. The test rows only for a
+    model whose test set has been opened: `utils.paper_marks.opened_test_frame`
+    refuses every other model.
+    """
+    if not st.session_state.get(f"{part}_row_labels"):
         # No split drawn in this session — nothing to contradict. The callers'
-        # own fallback is the split's stored X_test, which is the held-out
-        # matrix itself, so silence here asserts nothing.
+        # own fallback is the split's stored matrix for the same partition, so
+        # silence here asserts nothing.
         return None
+    noun = {"val": "validation rows", "train": "training rows"}.get(part, "test rows")
     try:
-        return get_split_rows("test", df=df_raw)
+        if part == TEST:
+            return _pm.opened_test_frame(model, df=df_raw)
+        return get_split_rows(part, df=df_raw)
     except SplitIdentityError as exc:
-        _report_split_identity(exc, consequence)
+        _report_split_identity(exc, consequence, noun)
         return None
 
 
-def _get_pipeline_and_data(name):
-    """Return (full_pipeline_or_estimator, X_test_for_perm, y_test_for_perm, X_test_raw_or_processed)."""
+def _get_pipeline_and_data(name, rows):
+    """Return (full_pipeline_or_estimator, X_rows, y_rows, X_rows) for `name` on `rows`.
+
+    `rows` is a `utils.analysis_rows.Rows`: the development rows, or the test
+    rows of a model whose test set is open. The outcome is the split's own
+    (encoded, and transformed when a target transform is active), so a score
+    compares like with like.
+    """
     estimator = st.session_state.get('fitted_estimators', {}).get(name)
     if estimator is None or not is_estimator_fitted(estimator):
         return None, None, None, None
+    X_rows, y_rows = rows.X, rows.y
 
     if name in st.session_state.get('fitted_preprocessing_pipelines', {}):
         prep_pipeline = st.session_state.fitted_preprocessing_pipelines[name]
@@ -247,45 +273,49 @@ def _get_pipeline_and_data(name):
                 df_raw,
                 "Permutation importance and SHAP fall back to the feature "
                 "matrix recorded when the split was drawn; raw-column analyses "
-                "are unavailable until the split is re-run.")
+                "are unavailable until the split is re-run.",
+                rows.part, name)
         if raw_candidate is not None:
             try:
                 if expected_cols and all(col in raw_candidate.columns for col in expected_cols):
                     X_raw = raw_candidate.loc[:, expected_cols].copy()
-                elif isinstance(X_test, pd.DataFrame) and expected_cols and all(col in X_test.columns for col in expected_cols):
-                    X_raw = X_test.loc[:, expected_cols].copy()
-                elif isinstance(X_test, pd.DataFrame):
-                    X_raw = X_test.copy()
+                elif isinstance(X_rows, pd.DataFrame) and expected_cols and all(col in X_rows.columns for col in expected_cols):
+                    X_raw = X_rows.loc[:, expected_cols].copy()
+                elif isinstance(X_rows, pd.DataFrame):
+                    X_raw = X_rows.copy()
                 else:
                     fallback_cols = list(st.session_state.get('selected_features') or data_config.feature_cols or feature_names or [])
                     X_raw = raw_candidate.loc[:, [c for c in fallback_cols if c in raw_candidate.columns]].copy()
 
-                y_raw = raw_candidate[data_config.target_col].values
-                # Encode the labels as the model was trained on them. A two-class
-                # outcome is encoded with its event as 1 whatever its dtype
-                # (`ml.event_class.EventEncoder`), so a 0/1 outcome whose event
-                # is 0 is recoded here too.
-                label_encoder = st.session_state.get('target_label_encoder')
-                from ml.event_class import EventEncoder as _EventEncoder
-                if label_encoder is not None and (
-                        y_raw.dtype == object or isinstance(label_encoder, _EventEncoder)):
-                    y_raw = label_encoder.transform(y_raw)
+                if y_rows is not None and len(y_rows) == len(X_raw):
+                    y_raw = np.asarray(y_rows)
+                else:
+                    y_raw = raw_candidate[data_config.target_col].values
+                    # Encode the labels as the model was trained on them. A
+                    # two-class outcome is encoded with its event as 1 whatever
+                    # its dtype (`ml.event_class.EventEncoder`), so a 0/1
+                    # outcome whose event is 0 is recoded here too.
+                    label_encoder = st.session_state.get('target_label_encoder')
+                    from ml.event_class import EventEncoder as _EventEncoder
+                    if label_encoder is not None and (
+                            y_raw.dtype == object or isinstance(label_encoder, _EventEncoder)):
+                        y_raw = label_encoder.transform(y_raw)
 
                 if len(X_raw.columns) > 0:
                     return full_pipeline, X_raw, y_raw, X_raw
             except Exception:
                 logger.exception(
-                    "%s: held-out rows could not be re-read by label; falling "
-                    "back to the split's stored test matrix", name)
+                    "%s: %s could not be re-read by label; falling back to the "
+                    "split's stored matrix", name, rows.noun)
         # THE PIPELINE STAYS ATTACHED ON EVERY PATH OUT OF THIS BRANCH.
-        # `X_test` holds RAW columns — page 06 fits on `pipeline.transform(
-        # X_test)` — and the estimator was fitted on that pipeline's OUTPUT.
-        # Returning the bare estimator here handed a one-hot-encoded model a
-        # frame still containing 'female', so every permutation and SHAP run
-        # died on the numeric cast while the page reported success
-        # (`DRIVE-065`).
-        return full_pipeline, X_test, y_test, X_test
-    return estimator, X_test, y_test, X_test
+        # The stored partition holds RAW columns — page 06 fits on
+        # `pipeline.transform(X)` — and the estimator was fitted on that
+        # pipeline's OUTPUT. Returning the bare estimator here handed a
+        # one-hot-encoded model a frame still containing 'female', so every
+        # permutation and SHAP run died on the numeric cast while the page
+        # reported success (`DRIVE-065`).
+        return full_pipeline, X_rows, y_rows, X_rows
+    return estimator, X_rows, y_rows, X_rows
 
 
 def _to_dense_numpy(arr):
@@ -637,6 +667,26 @@ with _explain_tabs[0]:
         label_visibility="collapsed",
     )
 
+    # ── Which rows (decision D14) ───────────────────────────────────────
+    # Every model on the development rows; the test rows in addition only for a
+    # model marked for the paper whose test set has been opened.
+    st.markdown(f"**Rows:** every model is explained on {dev_rows.phrase}.")
+    if dev_rows.optimistic:
+        st.caption(dev_rows.caption("Explained"))
+    _opened_sel = [m for m in model_selection if _pm.is_open_for(m)]
+    if _opened_sel:
+        explain_on_test = st.checkbox(
+            f"Also explain {', '.join(m.upper() for m in _opened_sel)} on the test set "
+            f"({n_test_rows():,} rows)",
+            value=False, key="explain_on_test",
+            help=("The test set has been opened for these models, which are marked for "
+                  "the paper. " + _pm.TEST_ROWS_RULE))
+        if len(_opened_sel) < len(model_selection):
+            st.caption(_pm.TEST_ROWS_RULE)
+    else:
+        explain_on_test = False
+        st.caption("The test set stays sealed here. " + _pm.TEST_ROWS_RULE)
+
     if not any([run_perm, run_shap, run_pdp]):
         st.info("Select at least one analysis above.")
 
@@ -722,7 +772,19 @@ with _explain_tabs[0]:
         st.session_state.cancel_explainability = False  # Reset flag
         t0 = time.perf_counter()
         analyses_per_model = sum([run_perm, run_shap, run_pdp])
-        total_steps = len(model_selection) * analyses_per_model
+        # One job per model on the development rows, and a second on the test
+        # rows for a model whose test set is open, when asked. `opened_rows`
+        # refuses any other model, so an unmarked model cannot reach the test
+        # set here even by mistake.
+        _jobs = []
+        for _m in model_selection:
+            _jobs.append((_m, dev_rows))
+            if explain_on_test and _pm.is_open_for(_m):
+                try:
+                    _jobs.append((_m, opened_rows(_m)))
+                except _pm.SealedTestSetError:
+                    pass
+        total_steps = len(_jobs) * analyses_per_model
         step_count = 0
         overall_progress = st.progress(0)
         overall_status = st.empty()
@@ -731,27 +793,36 @@ with _explain_tabs[0]:
         perm_results = {}
         shap_results = {}
         pdp_results = {}
+        # The test-set results of opened models, kept apart during the run and
+        # attached to each model's development-row result afterwards.
+        perm_test, shap_test, pdp_test = {}, {}, {}
         errors = []
         # Which models the run actually reached. The banner and the provenance
         # record below both describe outcomes per model, and `model_selection`
         # is the request — a cancel mid-run makes the two differ.
         models_attempted = []
-    
+
         # Display cancel button during execution
         with cancel_container:
             if st.button("🛑 Skip Current Model", type="secondary", key="cancel_explain_running"):
                 st.session_state.cancel_explainability = True
                 st.warning("Skipping current model...")
 
-        for name in model_selection:
+        for name, rows in _jobs:
             # Check if user canceled
             if st.session_state.cancel_explainability:
                 st.warning(f"Analysis canceled. Results saved for completed models.")
                 break
-        
+
             step_start = time.perf_counter()
-            models_attempted.append(name)
-            full_pipe, X_perm, y_perm, X_raw = _get_pipeline_and_data(name)
+            if name not in models_attempted:
+                models_attempted.append(name)
+            _on_test = rows.part == TEST
+            _perm_store = perm_test if _on_test else perm_results
+            _shap_store = shap_test if _on_test else shap_results
+            _pdp_store = pdp_test if _on_test else pdp_results
+            _where = " (test set)" if _on_test else ""
+            full_pipe, X_perm, y_perm, X_raw = _get_pipeline_and_data(name, rows)
             if full_pipe is None:
                 errors.append(f"{name}: Fitted estimator not found or not fitted. Please retrain.")
                 step_count += 3
@@ -763,7 +834,7 @@ with _explain_tabs[0]:
             # ── 1. Permutation Importance ───────────────────────────
             if run_perm:
                 perm_start = time.perf_counter()
-                overall_status.text(f"Permutation importance: {name.upper()}...")
+                overall_status.text(f"Permutation importance: {name.upper()}{_where}...")
                 try:
                     # Transform data through preprocessing pipeline first, then
                     # compute PI on the transformed features using just the estimator.
@@ -801,17 +872,23 @@ with _explain_tabs[0]:
                         fallback_base = list(getattr(X_perm, 'columns', feature_names))
                         base = fallback_base
                     fnames = (base + [f"feature_{i}" for i in range(len(base), n)])[:n]
-                    perm_results[name] = {
+                    _perm_store[name] = {
                         'importances_mean': pi.importances_mean,
-                        'importances_std': pi.importances_std,
+                        # Sample SD across repeats (denominator R - 1), as
+                        # every SD the app reports is; scikit-learn's
+                        # importances_std divides by R.
+                        'importances_std': permutation_importance_sd(pi.importances),
+                        'importances': np.asarray(pi.importances),
                         'feature_names': fnames,
                         'scoring_label': _pi_label,
+                        # Which rows: every result names them (D14).
+                        'rows': rows.record(),
                     }
                     perm_time = time.perf_counter() - perm_start
                     if perm_time > 10:
                         st.caption(f"⏱️ {name.upper()} permutation took {perm_time:.1f}s (slow model)")
                 except Exception as e:
-                    errors.append(f"{name} permutation: {e}")
+                    errors.append(f"{name}{_where} permutation: {e}")
                 step_count += 1
                 overall_progress.progress(min(step_count / total_steps, 1.0))
         
@@ -822,7 +899,7 @@ with _explain_tabs[0]:
 
             # ── 2. SHAP ────────────────────────────────────────────
             shap_start = time.perf_counter()
-            overall_status.text(f"SHAP values: {name.upper()}...")
+            overall_status.text(f"SHAP values: {name.upper()}{_where}...")
             try:
                 if not run_shap:
                     raise _SkipAnalysis()
@@ -970,7 +1047,7 @@ with _explain_tabs[0]:
                         fn_for_shap = fallback_names
                     fn_shap = (fn_for_shap + [f"Feature {i}" for i in range(len(fn_for_shap), n_cols)])[:n_cols]
 
-                    shap_results[name] = {
+                    _shap_store[name] = {
                         'shap_values': sv_plot,
                         'X_eval': X_ev,
                         'feature_names': fn_shap,
@@ -990,6 +1067,7 @@ with _explain_tabs[0]:
                         # budget, on a path where every feature was explained.
                         'eval_rows_capped': bool(_row_guard['reduced']),
                         'eval_rows_reason': _row_guard['reason'] or "",
+                        'rows': rows.record(),
                     }
                     # A model that got SHAP this time must not still carry a
                     # "was not computed" entry from a run where it was declined.
@@ -1006,9 +1084,9 @@ with _explain_tabs[0]:
                                 category="explainability", severity="info",
                                 finding=_row_guard['reason'],
                                 implication=(
-                                    "The SHAP summary describes fewer held-out "
-                                    "observations than were available; feature "
-                                    "attributions are unaffected."
+                                    "The SHAP summary describes fewer observations "
+                                    "than were available; feature attributions are "
+                                    "unaffected."
                                 ),
                                 manuscript_text=(
                                     f"SHAP values were computed for "
@@ -1045,7 +1123,7 @@ with _explain_tabs[0]:
                 step_count += 1
                 overall_progress.progress(min(step_count / total_steps, 1.0))
             except Exception as e:
-                errors.append(f"{name} SHAP: {e}")
+                errors.append(f"{name}{_where} SHAP: {e}")
                 logger.exception(f"SHAP error for {name}: {e}")
                 step_count += 1
                 overall_progress.progress(min(step_count / total_steps, 1.0))
@@ -1059,15 +1137,15 @@ with _explain_tabs[0]:
                 break
 
             # ── 3. Partial Dependence (top 4 features from perm) ───
-            overall_status.text(f"Partial dependence: {name.upper()}...")
+            overall_status.text(f"Partial dependence: {name.upper()}{_where}...")
             try:
                 if not run_pdp:
                     raise _SkipAnalysis()
-                if not run_perm or name not in perm_results:
+                if not run_perm or name not in _perm_store:
                     errors.append(f"{name} PDP: requires Permutation Importance to identify top features. Enable it above.")
                     raise _SkipAnalysis()
-                if name in perm_results and spec and spec.capabilities.supports_partial_dependence:
-                    pi_data = perm_results[name]
+                if name in _perm_store and spec and spec.capabilities.supports_partial_dependence:
+                    pi_data = _perm_store[name]
                     top_idx = np.argsort(pi_data['importances_mean'])[::-1][:4]
                     top_features_idx = top_idx.tolist()
 
@@ -1121,22 +1199,36 @@ with _explain_tabs[0]:
                         except Exception:
                             pass
 
-                    pdp_results[name] = {
+                    _pdp_store[name] = {
                         'pd_per_feature': pd_per_feature,
                         'pd_2d': pd_2d,
                         'feature_indices': top_features_idx,
                         'feature_names': pi_data['feature_names'],
+                        'rows': rows.record(),
                     }
             except _SkipAnalysis:
                 pass  # User opted out of PDP — don't increment step_count
             except Exception as e:
-                errors.append(f"{name} PDP: {e}")
+                errors.append(f"{name}{_where} PDP: {e}")
                 logger.exception(f"PDP error for {name}: {e}")
                 step_count += 1
                 overall_progress.progress(min(step_count / total_steps, 1.0))
             else:
                 step_count += 1
                 overall_progress.progress(min(step_count / total_steps, 1.0))
+
+        # The test-set results ride with the model's development-row result,
+        # under 'test', so every reader of these keys keeps getting the rows
+        # every model shares. A model whose development-row analysis failed
+        # gets no test-set result either: it would have nothing to stand beside.
+        _test_models_by_analysis = {}
+        for _key, _dev, _test in (("permutation_importance", perm_results, perm_test),
+                                  ("shap", shap_results, shap_test),
+                                  ("partial_dependence", pdp_results, pdp_test)):
+            for _m, _rec in _test.items():
+                if _m in _dev:
+                    _dev[_m]['test'] = _rec
+                    _test_models_by_analysis.setdefault(_key, []).append(_m)
 
         # Store all results
         st.session_state.permutation_importance = perm_results
@@ -1255,7 +1347,15 @@ with _explain_tabs[0]:
                          'models_by_analysis': _models_by_analysis,
                          'shap_n_eval_rows': _shap_eval_rows,
                          'models_requested': list(model_selection),
-                         'failed_analyses': [label for label, _ in _failed]}
+                         'failed_analyses': [label for label, _ in _failed],
+                         # The rows every model was explained on (D14), and
+                         # the opened models also explained on the test set.
+                         'rows': dev_rows.record(),
+                         'test_rows_models_by_analysis': _test_models_by_analysis,
+                         'n_test_rows': n_test_rows() if _test_models_by_analysis else 0,
+                         'shap_n_eval_rows_test': sorted(
+                             {int((r.get('test') or {}).get('n_eval_samples') or 0)
+                              for r in shap_results.values()} - {0})}
             )
             try:
                 from utils.workflow_provenance import get_provenance
@@ -1290,6 +1390,15 @@ with _explain_tabs[0]:
                 f"✅ Explainability analysis complete ({elapsed:.1f}s) — "
                 f"{_ok_phrase}."
             )
+        if _n_units_ok:
+            _also = sorted({m for ms in _test_models_by_analysis.values() for m in ms})
+            st.caption(
+                dev_rows.caption("Every model was explained")
+                + (f" {', '.join(m.upper() for m in _also)} "
+                   f"{'was' if len(_also) == 1 else 'were'} also explained on the "
+                   f"{n_test_rows():,} test rows, opened for "
+                   f"{'it' if len(_also) == 1 else 'them'} as marked for the paper."
+                   if _also else ""))
 
     # ════════════════════════════════════════════════════════════════
     # DISPLAY RESULTS
@@ -1305,14 +1414,36 @@ with _explain_tabs[0]:
 
         for tab, name in zip(model_tabs, [n for n in trained if n in perm_data or n in shap_data]):
             with tab:
+                # Which rows this tab shows: the development rows every model
+                # shares, or the test rows of a model whose test set is open.
+                _perm_rec = perm_data.get(name)
+                _shap_rec = shap_data.get(name)
+                _pdp_rec = pdp_data.get(name)
+                _has_test = any(isinstance(r, dict) and r.get('test')
+                                for r in (_perm_rec, _shap_rec, _pdp_rec))
+                if _has_test:
+                    _view = st.radio(
+                        "Rows shown", ["dev", "test"], horizontal=True,
+                        key=f"explain_rows_view_{name}",
+                        format_func=lambda v: (
+                            f"Development ({dev_rows.noun})" if v == "dev"
+                            else "Test set (opened for this model)"),
+                        help=_pm.TEST_ROWS_RULE)
+                    if _view == "test":
+                        _perm_rec = (_perm_rec or {}).get('test')
+                        _shap_rec = (_shap_rec or {}).get('test')
+                        _pdp_rec = (_pdp_rec or {}).get('test')
                 # Sub-tabs within each model
                 analysis_tabs = st.tabs(["📈 Permutation Importance (Recommended)", "📊 SHAP Values (Essential)", "📈 Partial Dependence (Recommended)"])
 
                 # ── Permutation Importance Tab ──────────────────────
                 with analysis_tabs[0]:
                     render_faq_link("permutation-importance")
-                    if name in perm_data:
-                        pd_info = perm_data[name]
+                    if _perm_rec:
+                        pd_info = _perm_rec
+                        _rows_note = caption_for(pd_info.get('rows'))
+                        if _rows_note:
+                            st.caption(_rows_note)
                         _fn = pd_info['feature_names']
                         _im = pd_info['importances_mean']
                         _is = pd_info['importances_std']
@@ -1323,7 +1454,7 @@ with _explain_tabs[0]:
                             importance_df = pd.DataFrame({
                                 'Feature': _fn[:n],
                                 'Importance': np.asarray(_im)[:n],
-                                'Std': np.asarray(_is)[:n],
+                                'SD': np.asarray(_is)[:n],
                             }).sort_values('Importance', ascending=False)
                         
                             # Add source column to indicate engineered features
@@ -1342,7 +1473,7 @@ with _explain_tabs[0]:
                             fig = px.bar(
                                 importance_df.head(top_n),
                                 x='Importance', y='Feature',
-                                error_x='Std', orientation='h',
+                                error_x='SD', orientation='h',
                                 title=f"Top {top_n} Features by Permutation Importance",
                                 color='Importance',
                                 color_continuous_scale='Blues',
@@ -1360,7 +1491,7 @@ with _explain_tabs[0]:
                             with st.expander("Full rankings table"):
                                 # Show appropriate columns based on whether Source was added
                                 if 'Source' in importance_df.columns:
-                                    table(importance_df[['Feature', 'Importance', 'Std', 'Source']], 
+                                    table(importance_df[['Feature', 'Importance', 'SD', 'Source']], 
                                          key=f"perm_importance_{name}", hide_index=True)
                                 else:
                                     table(importance_df, key=f"perm_importance_{name}", hide_index=True)
@@ -1377,7 +1508,7 @@ with _explain_tabs[0]:
                             ctx = build_llm_context("permutation_importance", stats_summary, model_name=name,
                                                     model_family=MODEL_TO_FAMILY.get(name, ""),
                                                     existing=nar or "", feature_names=_fn[:n],
-                                                    sample_size=X_test.shape[0] if X_test is not None else None,
+                                                    sample_size=(pd_info.get('rows') or {}).get('n'),
                                                     task_type=data_config.task_type if data_config else None, **_bg_perm)
                             render_interpretation_with_llm_button(ctx, key=f"llm_perm_{name}", result_session_key=f"llm_result_perm_{name}", plot_type="permutation_importance")
                     else:
@@ -1386,13 +1517,13 @@ with _explain_tabs[0]:
                 # ── SHAP Tab ────────────────────────────────────────
                 with analysis_tabs[1]:
                     render_faq_link("shap-values")
-                    if name in shap_data:
+                    if _shap_rec:
                         import matplotlib
                         matplotlib.use('Agg')
                         import matplotlib.pyplot as plt
                         import shap
 
-                        s = shap_data[name]
+                        s = _shap_rec
                         X_ev = np.asarray(s['X_eval'])
                         fn = s['feature_names']
 
@@ -1438,15 +1569,23 @@ with _explain_tabs[0]:
                                 f"analysis for this model.")
                             st.stop()
 
+                        # Which rows were explained, named (D14).
+                        _shap_rows = s.get('rows') or {}
+                        _n_eval = int(s.get('n_eval_samples') or len(X_ev))
+                        if _shap_rows:
+                            st.caption(caption_for(
+                                _shap_rows,
+                                ("Computed for every one of"
+                                 if _n_eval >= int(_shap_rows.get('n') or 0)
+                                 else f"Computed for a random {_n_eval:,} of"),
+                                prep=""))
                         if s.get('kernel_capped'):
-                            _n_eval = s.get('n_eval_samples', len(X_ev))
-                            _n_test = len(st.session_state.get('y_test', []))
                             st.caption(
-                                f"ℹ️ SHAP values computed on a random {_n_eval} of {_n_test} test samples "
-                                f"(KernelExplainer is computationally expensive). For full coverage, "
-                                f"use tree-based or linear models which have fast exact SHAP methods."
+                                f"ℹ️ KernelExplainer is computationally expensive, so it explains "
+                                f"at most 50 rows ({_n_eval} here). For full coverage, use "
+                                f"tree-based or linear models which have fast exact SHAP methods."
                             )
-                        elif s.get('eval_rows_capped') and s.get('eval_rows_reason'):
+                        if s.get('eval_rows_capped') and s.get('eval_rows_reason'):
                             # The row guard, restated beside the figure it
                             # produced. Every feature was explained here — only
                             # the number of explained observations was reduced.
@@ -1621,8 +1760,15 @@ with _explain_tabs[0]:
                 # ── Partial Dependence Tab ──────────────────────────
                 with analysis_tabs[2]:
                     render_faq_link("partial-dependence")
-                    if name in pdp_data:
-                        pd_info = pdp_data[name]
+                    if _pdp_rec:
+                        pd_info = _pdp_rec
+                        _pdp_n = int((pd_info.get('rows') or {}).get('n') or 0)
+                        _rows_note = caption_for(
+                            pd_info.get('rows'),
+                            ("Averaged over a random 2,000 of" if _pdp_n > 2000
+                             else "Averaged over"), prep="")
+                        if _rows_note:
+                            st.caption(_rows_note)
                         pd_per_feature = pd_info.get('pd_per_feature', {})
                         feat_idx = pd_info['feature_indices']
                         feat_names = pd_info['feature_names']
@@ -1714,6 +1860,10 @@ with _explain_tabs[0]:
     if perm_data and len(perm_data) > 1:
         st.header("Cross-Model Feature Importance")
         st.markdown("Compare which features matter most across different models.")
+        _cross_rows = next((r.get('rows') for r in perm_data.values()
+                            if isinstance(r, dict) and r.get('rows')), None)
+        if _cross_rows:
+            st.caption(caption_for(_cross_rows, "Every model compared on", prep=""))
 
         # Build comparison dataframe
         all_features = set()
@@ -1793,6 +1943,8 @@ with _explain_tabs[1]:
     if task_final == 'regression' and len(mr) >= 2:
         models_with_pred = [n for n in mr if 'y_test_pred' in mr[n] and mr[n]['y_test_pred'] is not None]
         if len(models_with_pred) >= 2:
+            st.caption(f"Compares test-set predictions, on the {n_test_rows():,} test rows. "
+                       + _pm.TEST_ROWS_RULE)
             col_ba1, col_ba2 = st.columns(2)
             with col_ba1:
                 ma = st.selectbox("Model A", models_with_pred, key="bland_altman_a")
@@ -1823,7 +1975,8 @@ with _explain_tabs[1]:
                 else:
                     st.warning("Prediction lengths differ; cannot compare.")
         else:
-            st.info("At least two models with test predictions are required.")
+            st.info("Bland–Altman compares two models' test-set predictions, so it needs at "
+                    "least two models whose test set has been opened. " + _pm.TEST_ROWS_RULE)
     else:
         st.info("Bland–Altman is available for **regression** tasks with at least two trained models.")
 
@@ -2142,7 +2295,24 @@ with _explain_tabs[3]:
             if subgroup_options:
                 subgroup_var = st.selectbox("Stratify by", subgroup_options, key="subgroup_var")
 
-                if st.button("Run Subgroup Analysis", type="primary", key="run_subgroup"):
+                # K7: only models marked for the paper have test-set
+                # predictions; the others were never scored on these rows.
+                _subgroup_models = [
+                    n for n, r in (st.session_state.get('model_results') or {}).items()
+                    if r.get("y_test_pred") is not None and _pm.is_open_for(n)]
+                if _subgroup_models:
+                    st.caption(
+                        f"Computed on the {n_test_rows():,} test rows, for "
+                        f"{', '.join(m.upper() for m in _subgroup_models)}: only models "
+                        f"marked for the paper have test-set predictions; the others were "
+                        f"never scored on these rows.")
+                else:
+                    st.caption("Subgroup analysis reads the test set, so it runs only for "
+                               "models marked for the paper whose test set has been opened "
+                               "on Train & Compare. None has been opened yet.")
+
+                if st.button("Run Subgroup Analysis", type="primary", key="run_subgroup",
+                             disabled=not _subgroup_models):
                     from ml.publication import subgroup_analysis, plot_forest_subgroups
 
                     # y_test/y_pred come from the stored run; the stratum each
@@ -2151,12 +2321,14 @@ with _explain_tabs[3]:
                     # another person's subgroup, and the N and 95% CI per
                     # stratum then described nobody (CONTRACT-001). Resolved
                     # once, before any model is tabulated: if the rows are gone
-                    # the whole table is refused rather than drawn wrong.
+                    # the whole table is refused rather than drawn wrong. Read
+                    # through the guard, for an opened model only.
                     test_rows = _held_out_rows(
                         df_raw,
                         "Subgroup analysis needs the held-out rows themselves "
                         "to stratify by, so it cannot be run on this dataset "
-                        "until the split is re-run.")
+                        "until the split is re-run.",
+                        TEST, _subgroup_models[0])
                     # The rows were named and could not be found: the fallback
                     # below would answer a different question, so nothing runs.
                     refused = test_rows is None and st.session_state.get("test_row_labels")
@@ -2164,9 +2336,7 @@ with _explain_tabs[3]:
                     for name, results in st.session_state.model_results.items():
                         if refused:
                             break
-                        # K7: only models marked for the paper have test-set
-                        # predictions; the others were never scored on these rows.
-                        if results.get("y_test_pred") is None:
+                        if name not in _subgroup_models:
                             continue
                         y_test_sub = np.array(results["y_test"])
                         y_pred_sub = np.array(results["y_test_pred"])
@@ -2174,7 +2344,7 @@ with _explain_tabs[3]:
                         if test_rows is not None:
                             subgroup_labels = test_rows[subgroup_var].values
                         else:
-                            X_test_local = st.session_state.get("X_test")
+                            X_test_local = _pm.opened_test_rows(name)[0]
                             if X_test_local is not None and subgroup_var in X_test_local.columns:
                                 subgroup_labels = X_test_local[subgroup_var].values
                             else:
@@ -2213,7 +2383,7 @@ if st.session_state.get("show_debug_panel"):
     st.write(f"• Data shape: {_df.shape if _df is not None else 'None'}")
     st.write(f"• Target: {data_config.target_col if data_config else 'None'}")
     st.write(f"• Features: {len(st.session_state.get('selected_features') or (data_config.feature_cols if data_config else []))}")
-    st.write(f"• X_test shape: {X_test.shape if X_test is not None else 'None'}")
+    st.write(f"• Rows explained: {dev_rows.phrase}; test rows: {n_test_rows():,}")
     st.write(f"• Trained models: {len(st.session_state.get('trained_models', {}))}")
     st.write(f"• Permutation importance: {len(perm_data)}")
     st.write(f"• SHAP results: {len(shap_data)}")

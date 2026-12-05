@@ -4,16 +4,19 @@ Expected values are printed by tests/r/calibration_curve_reference.R and
 tests/r/decision_curve_reference.R (R 4.6.0, ``Rscript --vanilla``):
 
 * Brier = mean((p - y)^2), the "Brier" rms::val.prob reports;
-* 10 equal-width bins, [lo, hi) except the last, [0.9, 1], by
-  ``cut(right = FALSE, include.lowest = TRUE)``; ECE = sum over non-empty bins
-  of (n_b / n) |observed - predicted|, MCE = the largest gap;
+* 10 equal-width bins, [k/10, (k+1)/10) except the last, [0.9, 1], a risk
+  within 1e-9 below an edge counted as on it (``floor((p + 1e-9) * 10)``);
+  ECE = sum over non-empty bins of (n_b / n) |observed - predicted|,
+  MCE = the largest gap;
 * C-statistic by the Mann-Whitney identity with mid-ranks (pROC::auc's value),
   confirmed in R by counting concordant pairs and from wilcox.test's W;
 * net benefit TP/n - FP/n * pt / (1 - pt), treating p >= pt (Vickers & Elkin
   2006, as dcurves::dca), and treat-all prevalence - (1 - prevalence) pt / (1 - pt).
 
 The data include tied risks (0.30, 0.50), a risk of exactly 1.0, and risks on
-bin edges. Tolerance 1e-12: closed-form arithmetic; the differences are
+bin edges: 0.30, 0.60 and 0.70 now fall in the bins they open. The edges used to
+come from linspace / seq(), whose 0.30000000000000004 put them in the bin below
+in the app and in R's cut() alike (`test_risks_on_an_edge_open_its_bin`). Tolerance 1e-12: closed-form arithmetic; the differences are
 summation order.
 """
 import os
@@ -36,14 +39,17 @@ Y = np.array([0, 0, 0, 0, 1, 0, 0, 0, 1, 0,
               1, 1, 0, 1, 1, 1, 1, 1, 0, 1])
 
 R_BRIER = 0.19639000000000001
-R_BIN_COUNTS = [3, 4, 6, 3, 3, 6, 4, 3, 4, 4]
-R_BIN_OBSERVED = [0, 0.25, 0.33333333333333331, 0.33333333333333331, 0.33333333333333331,
-                  0.66666666666666663, 0.5, 1, 0.75, 0.75]
-R_BIN_PREDICTED = [0.050000000000000003, 0.13750000000000001, 0.25833333333333336,
-                   0.35333333333333333, 0.42333333333333334, 0.54166666666666663,
-                   0.66249999999999998, 0.75, 0.83750000000000002, 0.94999999999999996]
-R_ECE = 0.11699999999999999
-R_MCE = 0.25
+R_BIN_COUNTS = [3, 4, 4, 5, 3, 5, 4, 4, 4, 4]
+R_BIN_OBSERVED = [0, 0.25, 0.25, 0.40000000000000002, 0.33333333333333331,
+                  0.59999999999999998, 0.75, 0.75, 0.75, 0.75]
+R_BIN_PREDICTED = [0.050000000000000003, 0.13750000000000001, 0.23750000000000002,
+                   0.33200000000000002, 0.42333333333333334, 0.53000000000000003,
+                   0.63749999999999996, 0.73750000000000004, 0.83750000000000002,
+                   0.94999999999999996]
+R_ECE = 0.081499999999999989
+R_MCE = 0.19999999999999996
+# R: reliability_bin(c(0, .1, ..., .9, 1, 3/10, 6/10, 7/10)), 1-based
+R_TYPICAL_BINS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 4, 7, 8]
 R_C = 0.77500000000000002
 
 R_NB_MODEL = [
@@ -120,6 +126,18 @@ def test_reliability_bins_match_r():
     assert list(cal.bin_counts) == R_BIN_COUNTS
     np.testing.assert_allclose(cal.bin_true_freq, R_BIN_OBSERVED, rtol=0, atol=TOL)
     np.testing.assert_allclose(cal.bin_pred_mean, R_BIN_PREDICTED, rtol=0, atol=TOL)
+
+
+def test_risks_on_an_edge_open_its_bin():
+    """A risk of 0.3 is in [0.3, 0.4), as a reader expects, however it was computed."""
+    from ml.calibration import reliability_bin_edges, reliability_bin_index
+    typical = np.array([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0,
+                        3 / 10, 6 / 10, 7 / 10])
+    assert list(reliability_bin_index(typical) + 1) == R_TYPICAL_BINS
+    # A kNN vote, a tree leaf's share, an average of trees: one ulp below an edge.
+    assert list(reliability_bin_index(np.array([0.7 - 1e-16, 0.3 - 5e-17, 0.6 - 1e-16]))) == [7, 3, 6]
+    assert list(reliability_bin_edges()) == [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    assert list(reliability_bin_index(np.array([np.nan, -0.5, 1.5]))) == [-1, -1, -1]
 
 
 def test_ece_and_mce_match_r():

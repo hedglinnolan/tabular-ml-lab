@@ -925,26 +925,26 @@ class TestSweep008OpeningTheSealedSetIsCounted:
         assert "opened once, at Train & Compare" not in cap.text, (
             "the chip named a page the seal was never opened on")
 
-    # ── pages/08 pools the sealed rows back in ────────────────────────────
+    # ── pages/08 re-splits the development rows only ──────────────────────
 
-    def test_the_seed_sweep_counts_the_rows_it_pools_back_in(self):
-        """Page 08 re-splits the SEALED rows and retrains over them.
+    def test_the_seed_sweep_pools_only_the_development_rows(self):
+        """Page 08 used to re-split the SEALED rows and retrain over them.
 
-        Disclosure alone left the count at 1 while the models had been fit on
-        the held-out people, so the Methods sentence went on saying the set was
-        accessed only for the final evaluation.
+        It counted that as an opening, which kept the record honest but broke
+        decision D14: no analysis may train on the test rows. The sweep now
+        pools the training and validation rows only, so it opens nothing.
         """
         text = source(PAGE_08)
-        assert "record_lockbox_open" in text, (
-            "the seed sweep trains on the sealed rows without counting it")
-        pool = text.index("Pool the stored splits back together")
-        call = text.index("_record_open(", pool)
-        assert call - pool < 4000, (
-            "the count must sit with the pooling it describes")
+        assert "record_lockbox_open" not in text, (
+            "the seed sweep opens the seal although it pools no sealed row")
+        pool = text.index("Pool the DEVELOPMENT rows")
+        assert "development_pool()" in text[:pool], (
+            "the pool must come from the development rows")
 
-    def test_the_seed_sweep_also_says_so_on_the_page(self):
+    def test_the_seed_sweep_says_the_test_rows_were_not_used(self):
         text = source(PAGE_08)
-        assert "pooled the **sealed test rows** back in" in text
+        assert "The sealed test rows were never trained on or scored." in text
+        assert "pooled the **sealed test rows** back in" not in text
 
     def test_the_seed_summary_header_reports_achieved_seeds(self):
         """`len(seed_list)` is what was ASKED for.

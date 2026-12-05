@@ -473,23 +473,43 @@ def categorical_association_summary(contingency, use_fisher: bool = False) -> di
     return out
 
 
+#: The largest sample Shapiro–Wilk is used on. Royston's approximation to its
+#: p-value, which scipy uses, is valid for 3 to 5,000 values, and R's
+#: shapiro.test() refuses more. Above it the app uses D'Agostino–Pearson's K²
+#: test, built from the skewness and kurtosis of every value, which is meant for
+#: large samples. The same rule decides Table 1, the Hypothesis Testing page
+#: and the residual check on the EDA page.
+SHAPIRO_WILK_MAX_N = 5000
+SHAPIRO_WILK = "Shapiro–Wilk"
+DAGOSTINO_PEARSON = "D'Agostino–Pearson"
+NORMALITY_RULE = (f"Shapiro–Wilk up to {SHAPIRO_WILK_MAX_N:,} values, D'Agostino–Pearson "
+                  f"above {SHAPIRO_WILK_MAX_N:,} (every value is used)")
+
+
 def normality_check(series: Union[np.ndarray, list]) -> Tuple[float, float, str]:
     """
-    Shapiro–Wilk normality test. Sample capped at 5000 for performance.
+    The app's one normality test: Shapiro–Wilk up to `SHAPIRO_WILK_MAX_N`
+    values, D'Agostino–Pearson above it, on every value.
+
+    This used to test a random sample of 5,000 values above that size, while
+    Table 1 switched to D'Agostino–Pearson, so one variable could get two
+    verdicts. A random sample throws data away and makes the verdict depend
+    on the seed; D'Agostino–Pearson uses every value and is meant for large
+    samples.
 
     Returns:
         (statistic, p_value, test_name)
     """
-    x = np.asarray(series)
+    x = np.asarray(series, dtype=float)
     x = x[~np.isnan(x)]
+    name = SHAPIRO_WILK if len(x) <= SHAPIRO_WILK_MAX_N else DAGOSTINO_PEARSON
     if len(x) < 3:
-        return (float("nan"), float("nan"), "Shapiro–Wilk")
-    n = min(5000, len(x))
-    if n < len(x):
-        rng = np.random.default_rng(42)
-        x = rng.choice(x, size=n, replace=False)
-    stat, p = stats.shapiro(x)
-    return (float(stat), float(p), "Shapiro–Wilk")
+        return (float("nan"), float("nan"), name)
+    if name == SHAPIRO_WILK:
+        stat, p = stats.shapiro(x)
+    else:
+        stat, p = stats.normaltest(x)
+    return (float(stat), float(p), name)
 
 
 def friedman_test(block_data: np.ndarray) -> Tuple[float, float, str]:

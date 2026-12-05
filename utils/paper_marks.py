@@ -86,6 +86,65 @@ def opened_models(model_results: Dict[str, Dict[str, Any]]) -> List[str]:
     return [k for k, v in (model_results or {}).items() if _has_test_metrics(v)]
 
 
+# ── reading the test rows after training ─────────────────────────────────────
+
+class SealedTestSetError(RuntimeError):
+    """A read of the test rows for a model whose test set has not been opened."""
+
+
+#: What a page says when it offers test-set results. The subgroup analysis on
+#: Explainability says the same thing in its own words (K7's guard).
+TEST_ROWS_RULE = ("Test-set results exist only for models marked for the paper whose "
+                  "test set has been opened on Train & Compare; the others are never "
+                  "scored on it.")
+
+
+def is_open_for(model: str,
+                        model_results: Optional[Dict[str, Dict[str, Any]]] = None) -> bool:
+    """Whether the test set has been opened for `model` in THIS group."""
+    mr = model_results if model_results is not None else (_state().get("model_results") or {})
+    return _has_test_metrics((mr or {}).get(model))
+
+
+def _refuse(model: str) -> None:
+    raise SealedTestSetError(
+        f"The test set has not been opened for {model}. Only models marked for the paper "
+        f"are read on it, after the marks are logged on Train & Compare.")
+
+
+def opened_test_rows(model: str,
+                     model_results: Optional[Dict[str, Dict[str, Any]]] = None
+                     ) -> Tuple[Any, Any, Any]:
+    """(X_test, y_test, y_test_original) for a model whose test set has been opened.
+
+    Owner decision D14. After training, this is the one way a page reads the
+    test partition: Explainability and Sensitivity Analysis compute on the
+    development rows for every model (`utils.analysis_rows`), and on the test
+    rows only for a model marked for the paper whose test set is open. Any
+    other model raises `SealedTestSetError`, so a page cannot compute on the
+    sealed rows by forgetting to check. `y_test_original` is None unless a
+    target transform is active.
+    """
+    if not is_open_for(model, model_results):
+        _refuse(model)
+    s = _state()
+    return s.get("X_test"), s.get("y_test"), s.get("y_test_original")
+
+
+def opened_test_frame(model: str, df: Any = None,
+                      model_results: Optional[Dict[str, Dict[str, Any]]] = None) -> Any:
+    """The active frame's test rows by label, for a model whose test set is open.
+
+    `utils.session_state.get_split_rows("test")` behind the same guard as
+    `opened_test_rows`; it raises `ml.splits.SplitIdentityError` when the rows
+    are no longer in the frame.
+    """
+    if not is_open_for(model, model_results):
+        _refuse(model)
+    from utils.session_state import get_split_rows
+    return get_split_rows("test", df=df)
+
+
 def opened_results(model_results: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """The results that carry test metrics — the only ones a report may print."""
     return {k: v for k, v in (model_results or {}).items() if _has_test_metrics(v)}

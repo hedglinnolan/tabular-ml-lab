@@ -18,6 +18,18 @@ from models.base import BaseModelWrapper
 _NUMERICALLY_0_OR_1 = 10 * np.finfo(float).eps
 
 
+def _separation_kind(X: Any, y: Any) -> str:
+    """'complete', 'quasi-complete', 'none', or '' when the check could not run."""
+    try:
+        from ml.model_validity import WARN, PASS, separation
+        chk = separation(X.toarray() if hasattr(X, "toarray") else X, y)
+    except Exception:
+        return ""
+    if chk.status == WARN:
+        return str(chk.cell)
+    return "none" if chk.status == PASS else ""
+
+
 class GLMWrapper(BaseModelWrapper):
     """Wrapper for OLS Linear Regression (regression) or Logistic Regression (classification)."""
 
@@ -65,16 +77,34 @@ class GLMWrapper(BaseModelWrapper):
         perfect = bool(np.all(self.model.predict(X_train) == y))
         extreme = bool(np.any((proba <= _NUMERICALLY_0_OR_1)
                               | (proba >= 1 - _NUMERICALLY_0_OR_1)))
-        if perfect or extreme:
-            what = ("classify every training row correctly" if perfect
-                    else "give some training rows a fitted probability of 0 or 1")
+        if not (perfect or extreme):
+            return out
+        # Which kind (Albert & Anderson, 1984), from the linear program in
+        # `ml.model_validity.separation`: complete when every row can lie
+        # strictly on its own side, quasi-complete when some must sit on the
+        # boundary. Every training row classified correctly is complete
+        # separation by the fitted model itself.
+        kind = _separation_kind(X_train, y)
+        if kind == "complete" or (perfect and kind not in ("quasi-complete", "none")):
+            what = ("separate the two outcomes completely: every training row lies "
+                    "strictly on its own side of a dividing line (complete separation)")
+        elif kind == "quasi-complete":
+            what = ("separate the two outcomes except for training rows that lie on "
+                    "the dividing line itself (quasi-complete separation)")
+        else:
             out.append(
-                f"The predictors {what} (complete or quasi-complete separation), "
-                "so the unpenalized maximum-likelihood coefficients do not exist: "
-                "they grow without bound, and the coefficients and odds ratios "
-                "reported for this model are not estimates. Its predictions are "
-                "still reported. The penalized Logistic Regression model gives "
-                "finite coefficients.")
+                "The fit gives some training rows a fitted probability of numerically "
+                "0 or 1 although no combination of predictors separates the outcomes, "
+                "so its coefficients and odds ratios are very large and unstable. Its "
+                "predictions are still reported. The penalized Logistic Regression "
+                "model gives stable coefficients.")
+            return out
+        out.append(
+            f"The predictors {what}, so the unpenalized maximum-likelihood "
+            "coefficients do not exist: they grow without bound, and the "
+            "coefficients and odds ratios reported for this model are not "
+            "estimates. Its predictions are still reported. The penalized Logistic "
+            "Regression model gives finite coefficients.")
         return out
 
     def fit(self, X_train: np.ndarray, y_train: np.ndarray,

@@ -57,6 +57,39 @@ class CalibrationResult:
     c_statistic: Optional[float] = None
 
 
+#: How far below a bin edge a risk may sit and still count as on it. Risks
+#: come out of floating-point arithmetic (a kNN vote of 3 of 10 neighbors, a
+#: tree leaf's share, an average of trees), so a risk a reader calls 0.7 can be
+#: 0.7 or 0.69999999999999996. One part in a billion is far below any
+#: difference a calibration plot can show.
+BIN_EDGE_TOLERANCE = 1e-9
+
+
+def reliability_bin_edges(n_bins: int = 10) -> np.ndarray:
+    """The edges k/n_bins, as the decimals a reader expects (0.3, not 0.30000000000000004)."""
+    return np.round(np.arange(n_bins + 1) / n_bins, 12)
+
+
+def reliability_bin_index(p: Any, n_bins: int = 10) -> np.ndarray:
+    """The 0-based reliability bin of each risk; -1 for one missing or outside [0, 1].
+
+    Equal-width bins [k/n, (k+1)/n), the last one closed, [(n-1)/n, 1]. A risk
+    within `BIN_EDGE_TOLERANCE` below an edge counts as on it, so it falls in
+    the bin that edge opens. The edges used to come from `numpy.linspace`,
+    whose 0.30000000000000004, 0.6000000000000001 and 0.7000000000000001 put
+    risks of exactly 0.3, 0.6 and 0.7 in the bin below; R's
+    `cut(seq(0, 1, length.out = 11), right = FALSE)` does the same.
+    """
+    p = np.asarray(p, dtype=float)
+    out = np.full(p.shape, -1, dtype=int)
+    with np.errstate(invalid="ignore"):
+        ok = (np.isfinite(p) & (p >= -BIN_EDGE_TOLERANCE)
+              & (p <= 1.0 + BIN_EDGE_TOLERANCE))
+    idx = np.floor((p[ok] + BIN_EDGE_TOLERANCE) * n_bins).astype(int)
+    out[ok] = np.clip(idx, 0, n_bins - 1)
+    return out
+
+
 def calibration_classification(
     y_true: np.ndarray,
     y_proba: np.ndarray,
@@ -84,18 +117,16 @@ def calibration_classification(
     # Brier score
     brier = np.mean((y_proba - y_true) ** 2)
 
-    # Binned calibration
-    bin_edges = np.linspace(0, 1, n_bins + 1)
+    # Binned calibration (`reliability_bin_index`: [k/n, (k+1)/n), the last
+    # bin closed, a risk on an edge in the bin the edge opens).
+    bin_edges = reliability_bin_edges(n_bins)
     bin_true_freq = np.zeros(n_bins)
     bin_pred_mean = np.zeros(n_bins)
     bin_counts = np.zeros(n_bins, dtype=int)
+    bin_of = reliability_bin_index(y_proba, n_bins)
 
     for i in range(n_bins):
-        lo, hi = bin_edges[i], bin_edges[i + 1]
-        if i == n_bins - 1:
-            mask = (y_proba >= lo) & (y_proba <= hi)
-        else:
-            mask = (y_proba >= lo) & (y_proba < hi)
+        mask = bin_of == i
         bin_counts[i] = mask.sum()
         if bin_counts[i] > 0:
             bin_true_freq[i] = y_true[mask].mean()

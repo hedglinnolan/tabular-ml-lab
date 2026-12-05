@@ -764,7 +764,8 @@ class TestMisc105CopyMatchesShippedBehavior:
     def test_the_dropout_copy_says_neutralize_not_remove(self):
         text = source(PAGE_08)
         assert "Neutralize one feature at a time" in text
-        assert "(neutralizing them hurts performance)" in text
+        # The rows it was measured on follow the phrase (decision D14).
+        assert "(neutralizing them hurts performance on " in text
         assert "(removing them hurts performance)" not in text
         assert "removing it improved" not in text
 

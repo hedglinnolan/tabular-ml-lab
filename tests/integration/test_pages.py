@@ -134,6 +134,41 @@ class TestPageRendering:
         assert_no_exception(at, "Theory Reference")
 
 
+def _theory_chapters():
+    """The chapter list as the page declares it, so a new chapter is tested too."""
+    import ast
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                        "pages", "11_Theory_Reference.py")
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and getattr(node.targets[0], "id", None) == "CHAPTERS"):
+            return [elt.value for elt in node.value.elts]
+    raise AssertionError("pages/11_Theory_Reference.py declares no CHAPTERS list")
+
+
+@pytest.mark.parametrize("chapter", _theory_chapters())
+def test_every_theory_chapter_renders(chapter):
+    """Every chapter renders to the end, with every tab and expander in it.
+
+    The page test above renders only the default chapter, so the Feature
+    Engineering chapter raised a NameError on every load (its leakage demo read
+    a variable that did not exist) and no test noticed. AppTest renders the
+    contents of every tab and expander, so one run per chapter covers it all.
+    The Technical FAQ follows the chapter on the page; it renders only when the
+    chapter finished.
+    """
+    at = AppTest.from_file("pages/11_Theory_Reference.py", default_timeout=110)
+    at.session_state["theory_target_chapter"] = chapter
+    at.run()
+    assert at.selectbox(key="theory_chapter_select").value == chapter
+    assert not at.exception, (
+        f"{chapter}: " + "; ".join(str(e.value)[:300] for e in at.exception))
+    assert any("Technical FAQ" in h.value for h in at.header), (
+        f"{chapter} stopped before the end of the page")
+
+
 # ── Page Rendering (Classification) ─────────────────────────────────
 
 class TestClassificationPageRendering:

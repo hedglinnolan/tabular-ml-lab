@@ -41,18 +41,23 @@ def _isolated_session_state():
 
 def test_tripod_tracker():
     """TRIPOD+AI: the count covers only the items the app can help with."""
+    from ml.tripod_ai import EVIDENCE, NOT_YET
     tracker = TRIPODTracker()
     done, total = tracker.get_progress()
     assert done == 0
-    app_side = [i for i in TRIPOD_ITEMS if i["owner"] != "researcher"]
-    # 6b and 26 are the researcher's when the app recorded nothing for them.
-    assert total == len(app_side) - 2
+    # Main sub-items only; 6b, 12g, 26 and 27a are the researcher's when the app
+    # recorded nothing for them.
+    app_side = [i for i in TRIPOD_ITEMS if i["owner"] != "researcher"
+                and i["checklist"] == "TRIPOD+AI"
+                and EVIDENCE[i["auto_key"]].when_absent == NOT_YET]
+    assert total == len(app_side)
 
     tracker.mark_complete("outcome_defined", note="Glucose level", page_ref="Upload")
-    done, total = tracker.get_progress()
-    assert done == 1
+    assert tracker.get_progress()[0] == 0, "a partly item is not done"
+    tracker.mark_complete("missing_data", note="median", complete=True)
+    assert tracker.get_progress()[0] == 1
     # An item the app cannot know cannot be ticked by the app.
-    tracker.mark_complete("funding", note="ticked by hand")
+    tracker.mark_complete("funding", note="ticked by hand", complete=True)
     assert tracker.get_progress()[0] == 1
 
     df = tracker.get_checklist_df()
