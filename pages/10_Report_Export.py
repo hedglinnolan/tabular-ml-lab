@@ -2020,13 +2020,15 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         # Classification-specific: confusion matrix summary
         if data_config.task_type == 'classification' and 'y_test' in results and 'y_test_pred' in results:
             try:
-                from sklearn.metrics import confusion_matrix
-                cm = confusion_matrix(results['y_test'], results['y_test_pred'])
-                report_lines.append("**Confusion Matrix:**")
+                # Labeled with the outcome's class names, and the event named.
+                from ml.eval import confusion_matrix_markdown
+                from ml.event_class import recorded_event as _recorded_event
+                report_lines.append("**Confusion Matrix (test set):**")
                 report_lines.append("")
-                report_lines.append("```")
-                report_lines.append(str(cm))
-                report_lines.append("```")
+                report_lines.extend(confusion_matrix_markdown(
+                    results['y_test'], results['y_test_pred'],
+                    label_encoder=st.session_state.get('target_label_encoder'),
+                    event=_recorded_event()))
                 report_lines.append("")
             except:
                 pass
@@ -3173,9 +3175,15 @@ with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
                         if plot_bytes:
                             zip_file.writestr(f"plots/train/{name}_residuals.png", plot_bytes)
                     else:
-                        cm = sk_confusion_matrix(y_true, y_pred)
-                        fig_cm = px.imshow(cm, text_auto=True, aspect="auto", title=f"{name.upper()} - Confusion Matrix",
-                                           labels=dict(x="Predicted", y="Actual"), color_continuous_scale="Blues")
+                        # The outcome's own class names on both axes, and the
+                        # event named, as on Train & Compare: a reader of the
+                        # figure should not have to know that 1 is the event.
+                        from ml.eval import confusion_matrix_figure
+                        from ml.event_class import recorded_event as _recorded_event
+                        fig_cm = confusion_matrix_figure(
+                            y_true, y_pred, f"{name.upper()} - Confusion matrix, test set",
+                            label_encoder=st.session_state.get('target_label_encoder'),
+                            event=_recorded_event())
                         plot_bytes = save_plotly_fig(fig_cm, f"cm_{name}.png")
                         if plot_bytes:
                             zip_file.writestr(f"plots/train/{name}_confusion_matrix.png", plot_bytes)
