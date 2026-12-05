@@ -48,11 +48,15 @@ class ManuscriptDraft:
 
     # Methods subsections (keyed by IMRAD convention)
     study_design: str = ""
+    data_source_setting: str = ""
+    fairness: str = ""
+    ethical_approval: str = ""
     predictor_variables: str = ""
     missing_data: str = ""
     data_preprocessing: str = ""
     model_development: str = ""
     model_evaluation: str = ""
+    explainability: str = ""
     sensitivity_analysis: str = ""
     statistical_validation: str = ""
 
@@ -61,6 +65,9 @@ class ManuscriptDraft:
 
     # Discussion section (IMRAD)
     discussion: str = ""
+
+    # Declarations: TRIPOD+AI items only the authors can supply.
+    declarations: str = ""
 
     # Cross-cutting
     data_observations: str = ""  # from InsightLedger (resolved + acknowledged + strengths)
@@ -76,13 +83,17 @@ class ManuscriptDraft:
         ordered = [
             # Methods subsections
             ("Study Design", self.study_design),
+            ("Data Source and Setting", self.data_source_setting),
             ("Predictor Variables", self.predictor_variables),
             ("Missing Data", self.missing_data),
             ("Data Preprocessing", self.data_preprocessing),
             ("Model Development", self.model_development),
             ("Model Evaluation", self.model_evaluation),
+            ("Explainability", self.explainability),
+            ("Fairness", self.fairness),
             ("Sensitivity Analysis", self.sensitivity_analysis),
             ("Statistical Validation", self.statistical_validation),
+            ("Ethical Approval", self.ethical_approval),
             ("Data Observations", self.data_observations),
             ("Software Environment", self.software_environment),
         ]
@@ -94,18 +105,23 @@ class ManuscriptDraft:
         ordered = [
             # Methods subsections
             ("Study Design", self.study_design),
+            ("Data Source and Setting", self.data_source_setting),
             ("Predictor Variables", self.predictor_variables),
             ("Missing Data", self.missing_data),
             ("Data Preprocessing", self.data_preprocessing),
             ("Model Development", self.model_development),
             ("Model Evaluation", self.model_evaluation),
+            ("Explainability", self.explainability),
+            ("Fairness", self.fairness),
             ("Sensitivity Analysis", self.sensitivity_analysis),
             ("Statistical Validation", self.statistical_validation),
+            ("Ethical Approval", self.ethical_approval),
             ("Data Observations", self.data_observations),
             ("Software Environment", self.software_environment),
             # Results and Discussion
             ("Results", self.results),
             ("Discussion", self.discussion),
+            ("Declarations", self.declarations),
         ]
         return {k: v for k, v in ordered if v.strip()}
 
@@ -152,7 +168,13 @@ class ManuscriptDraft:
             lines.append("## Discussion\n")
             lines.append(self.discussion)
             lines.append("")
-        
+
+        # Declarations (top-level): the items only the authors can supply.
+        if self.declarations.strip():
+            lines.append("## Declarations\n")
+            lines.append(self.declarations)
+            lines.append("")
+
         return "\n".join(lines)
 
     @staticmethod
@@ -292,6 +314,56 @@ _TRANSFORM_LABELS = {
     "log1p": "log(1+x) transform",
     "none": None,
 }
+
+
+#: TRIPOD+AI items only the authors can supply, as clearly marked gaps. The
+#: draft held no place for them, so a reader could take their absence for an
+#: item the study had nothing to report on. Numbers follow the official
+#: checklist (`ml.tripod_ai`).
+AUTHOR_ONLY_ITEMS = {
+    "data_source_setting": (
+        "[INVESTIGATOR: for the Introduction, describe any known health inequalities "
+        "between sociodemographic groups relevant to this outcome or its care (TRIPOD+AI "
+        "3c).] [INVESTIGATOR: give the dates of the data: the start and end of participant "
+        "accrual and, where relevant, of follow-up (TRIPOD+AI 5b).] [INVESTIGATOR: "
+        "describe the setting: the type of care, the location and the number of centers "
+        "(TRIPOD+AI 6a).] [INVESTIGATOR: describe any treatments the participants "
+        "received and how they were handled in the analysis (TRIPOD+AI 6c).]"),
+    "fairness": (
+        "[INVESTIGATOR: describe any methods used to assess model fairness across "
+        "sociodemographic groups, and why (TRIPOD+AI 14).]"),
+    "ethical_approval": (
+        "[INVESTIGATOR: name the ethics committee or review board, the approval number, "
+        "and how informed consent was obtained or waived (TRIPOD+AI 17).]"),
+    "declarations": (
+        "**Funding.** [INVESTIGATOR: sources of funding and the funders' role (TRIPOD+AI "
+        "18a).]\n\n"
+        "**Conflicts of interest.** [INVESTIGATOR: declare any conflicts of interest and "
+        "financial disclosures for all authors (TRIPOD+AI 18b).]\n\n"
+        "**Protocol.** [INVESTIGATOR: where the study protocol can be accessed, or that "
+        "none was prepared (TRIPOD+AI 18c).]\n\n"
+        "**Registration.** [INVESTIGATOR: the study's registry and registration number, "
+        "or that it was not registered (TRIPOD+AI 18d).]\n\n"
+        "**Data sharing.** [INVESTIGATOR: the availability of the study data and how to "
+        "request them (TRIPOD+AI 18e).]\n\n"
+        "**Patient and public involvement.** [INVESTIGATOR: describe any involvement of "
+        "patients or the public in the design, conduct, reporting, interpretation or "
+        "dissemination of the study, or state that there was none (TRIPOD+AI 19).]"),
+}
+
+
+#: Said when no test set was sealed at upload (`test_set_sealed` False). "Any
+#: ... run": the export does not know which target-aware steps the session ran,
+#: so it names none as having happened.
+_NO_SEAL_SENTENCE = (
+    "No test set was sealed at upload: the test partition was drawn at Train & "
+    "Compare, so any target-aware step run before it (exploratory target views, "
+    "feature engineering, feature selection) saw the test rows, and the test-set "
+    "results reported here cannot be called held-out performance.")
+_NO_SEAL_LIMITATION = (
+    "no test set was sealed at upload, so any target-aware step run before "
+    "training saw the test rows; the test-set results cannot be called held-out "
+    "performance and may be optimistically biased")
 
 
 def _count_phrase(count: int, singular: str, plural: Optional[str] = None) -> str:
@@ -546,10 +618,17 @@ class NarrativeEngine:
         draft.data_preprocessing = self._gen_data_preprocessing()
         draft.model_development = self._gen_model_development()
         draft.model_evaluation = self._gen_model_evaluation()
+        draft.explainability = self._gen_explainability()
         draft.sensitivity_analysis = self._gen_sensitivity_analysis()
         draft.statistical_validation = self._gen_statistical_validation()
         draft.data_observations = self._gen_data_observations()
         draft.software_environment = self._gen_software_environment()
+
+        # TRIPOD+AI items only the authors know, as marked gaps
+        draft.data_source_setting = AUTHOR_ONLY_ITEMS["data_source_setting"]
+        draft.fairness = AUTHOR_ONLY_ITEMS["fairness"]
+        draft.ethical_approval = AUTHOR_ONLY_ITEMS["ethical_approval"]
+        draft.declarations = AUTHOR_ONLY_ITEMS["declarations"]
 
         # Generate Results and Discussion sections
         draft.results = self._gen_results()
@@ -700,9 +779,30 @@ class NarrativeEngine:
                     frozen_metrics[model_key] = dict(payload["metrics"])
                 elif isinstance(payload, dict):
                     frozen_metrics[model_key] = dict(payload)
+            # The bootstrap intervals the LaTeX table prints, attached as the
+            # `<metric>_ci_lower/_ci_upper` keys Model Evaluation and Results
+            # look for. Those keys were never written, so the Markdown draft
+            # reported every test-set number without its interval.
+            _boot_all = self.manuscript_context.get("selected_bootstrap_results") or {}
+            for model_key, mdict in frozen_metrics.items():
+                boot = _boot_all.get(model_key) or {}
+                for metric in [k for k in list(mdict) if not k.endswith(("_ci_lower", "_ci_upper"))]:
+                    b = boot.get(metric) or boot.get({"ROC-AUC": "AUC"}.get(metric, metric))
+                    lo = getattr(b, "ci_lower", None) if b is not None else None
+                    hi = getattr(b, "ci_upper", None) if b is not None else None
+                    if isinstance(b, dict):
+                        lo, hi = b.get("ci_lower"), b.get("ci_upper")
+                    if lo is not None and hi is not None:
+                        mdict[f"{metric}_ci_lower"] = float(lo)
+                        mdict[f"{metric}_ci_upper"] = float(hi)
             if frozen_metrics:
+                # Scores only for the models the test set was opened for
+                # (`MINE-027` below); the list of models TRAINED is not this
+                # dict's keys. Overwriting it here made "the following model
+                # candidates were trained" name one of four.
                 self.ctx["metrics_by_model"] = frozen_metrics
-                self.ctx["models_trained"] = list(frozen_metrics.keys())
+                if not self.ctx.get("models_trained"):
+                    self.ctx["models_trained"] = list(frozen_metrics.keys())
             # `MINE-027`: kept OUT of metrics_by_model on purpose — that dict is
             # iterated as scores. The N the metrics were computed on travels in
             # its own slot and is stated in prose.
@@ -742,6 +842,12 @@ class NarrativeEngine:
                     if selected_results[key].get("cv_results")
                 ]
 
+        # Every model trained, as the export recorded it. Preferred to the
+        # provenance list only because it is the same session's later word.
+        _trained = self.manuscript_context.get("models_trained")
+        if _trained:
+            self.ctx["models_trained"] = list(_trained)
+
         manuscript_primary = (
             self.manuscript_context.get("manuscript_primary_model")
         )
@@ -753,6 +859,26 @@ class NarrativeEngine:
         best_model_by_metric = self.manuscript_context.get("best_model_by_metric")
         if best_model_by_metric:
             self.ctx["best_model_by_metric"] = best_model_by_metric
+
+        # The test-set headline each reported model gets, composed by the export
+        # from the full result (`ml.headline_metrics`): for classification the
+        # AUC with its interval and the calibration pair first, then F1 and
+        # accuracy at the 0.5 threshold, as Train & Compare shows them.
+        if self.manuscript_context.get("test_headline_by_model"):
+            self.ctx["test_headline_by_model"] = dict(
+                self.manuscript_context["test_headline_by_model"])
+
+        # Why no primary model was named, when none was: the export knows which
+        # models were marked for the paper and whether the marked ones tied on
+        # the metric that ranks them. Absent keys stay absent, so a caller that
+        # says nothing about marks gets no claim about them.
+        if "models_marked" in self.manuscript_context:
+            self.ctx["models_marked"] = list(
+                self.manuscript_context.get("models_marked") or [])
+        if self.manuscript_context.get("primary_tied"):
+            self.ctx["primary_tied"] = list(self.manuscript_context["primary_tied"])
+            self.ctx["primary_tie_criterion"] = str(
+                self.manuscript_context.get("primary_tie_criterion") or "")
 
         best_metric_name = self.manuscript_context.get("best_metric_name")
         if best_metric_name:
@@ -821,6 +947,12 @@ class NarrativeEngine:
 
         if self.manuscript_context.get("exploratory_mode"):
             self.ctx["exploratory_mode"] = True
+
+        # Whether a test set was sealed at upload. Without one, the test rows
+        # were drawn at Train & Compare, so any target-aware step run before
+        # that saw them, and nothing scored on them can be called held-out.
+        if "test_set_sealed" in self.manuscript_context:
+            self.ctx["test_set_sealed"] = bool(self.manuscript_context["test_set_sealed"])
 
     def _gen_study_design(self) -> str:
         """Study design: task type, sample size, split strategy."""
@@ -938,6 +1070,17 @@ class NarrativeEngine:
                         f"sets (random seed={seed})."
                     )
 
+            # The outcome events in each partition (TRIPOD+AI 21), as the export
+            # counted them for a two-class outcome. The checklist reported them
+            # from the same arrays and the draft never did.
+            events = self.manuscript_context.get("events_by_partition") or {}
+            if events.get("counts"):
+                _ev = events["counts"]
+                parts.append(
+                    f"Outcome events ({events.get('event') or 'the event class'}) numbered "
+                    + _oxford_join([f"{int(n):,} in the {k} set" for k, n in _ev.items()])
+                    + ".")
+
             # Target transform
             target_transform = split_prov.target_transform
             if target_transform and target_transform != "none":
@@ -958,6 +1101,9 @@ class NarrativeEngine:
                 f"Prior to analysis, {len(cleaning)} data cleaning operations were performed"
                 f"{f', removing {total_removed:,} observations' if total_removed > 0 else ''}."
             )
+
+        if self.ctx.get("test_set_sealed") is False and not self.ctx.get("exploratory_mode"):
+            parts.append(_NO_SEAL_SENTENCE)
 
         # The quarantine timing is the study design's strongest methodological
         # guarantee — state it explicitly when the lockbox governed the run.
@@ -1147,6 +1293,26 @@ class NarrativeEngine:
                     )
                 )
 
+        # Stability selection as what it is: Meinshausen-Bühlmann, with q, the
+        # cutoff and the error bound the run used (`ml.publication`). The
+        # paragraph named it among the consensus methods and said nothing more.
+        # Exact method keys, compared as a set (not a substring test).
+        _raw_methods = {str(m).strip().lower() for m in
+                        (self.ctx.get("fs_consensus_methods") or [])}
+        if fs_method and _raw_methods & {"stability", "stability_selection"}:
+            from ml.publication import stability_methods_sentence
+            _params = None
+            for _entry in (self._logged_steps().get("Feature Selection") or []):
+                if (_entry.get("details") or {}).get("stability"):
+                    _params = _entry["details"]["stability"]
+            parts.append(stability_methods_sentence(_params).strip())
+        # With three or more outcome classes the LASSO has one coefficient row
+        # per class, and a predictor any class uses is kept.
+        if (fs_method and self.manuscript_context.get("lasso_any_class")
+                and "lasso" in _raw_methods):
+            parts.append("With three or more outcome classes, LASSO kept a predictor "
+                         "when any class's coefficient for it was non-zero.")
+
         # Final feature count
         if n_final and n_final <= 15 and features:
             feat_list = ", ".join(features)
@@ -1192,6 +1358,11 @@ class NarrativeEngine:
     def _gen_missing_data(self) -> str:
         """Missing data handling."""
         pp = self.ctx.get("preprocessing_per_model", {})
+        recorded = self.manuscript_context.get("missing_data_by_model") or {}
+        if recorded:
+            said = self._missing_data_from_pipelines(recorded)
+            if said:
+                return said
         if not pp:
             return ""
 
@@ -1229,6 +1400,55 @@ class NarrativeEngine:
                 f"Missing values were handled using model-specific imputation strategies: "
                 f"{method_list}.{missing_pct_str}"
             )
+
+    def _missing_data_from_pipelines(self, recorded: Dict[str, Any]) -> str:
+        """Imputation as each model's pipeline was built: numeric and categorical
+        strategies and missing-value indicators. Read only `imputation`, the
+        draft said "median imputation" and nothing about categorical columns or
+        indicators."""
+        _label = {"median": "the median", "mean": "the mean",
+                  "constant": "a constant (0)", "iterative": "iterative imputation",
+                  "most_frequent": "the most frequent category"}
+        groups: Dict[tuple, List[str]] = {}
+        for model_key, cfg in recorded.items():
+            if not isinstance(cfg, dict):
+                continue
+            key = (str(cfg.get("numeric_imputation") or ""),
+                   str(cfg.get("categorical_imputation") or ""),
+                   bool(cfg.get("numeric_missing_indicators")))
+            groups.setdefault(key, []).append(model_key)
+        if not groups:
+            return ""
+
+        def _one(key) -> str:
+            num, cat, ind = key
+            bits = []
+            if num:
+                bits.append(f"numeric predictors with {_label.get(num, num)}")
+            if cat:
+                bits.append(f"categorical predictors with {_label.get(cat, cat)}")
+            text = ("missing values were imputed within each model's preprocessing "
+                    "pipeline, " + " and ".join(bits)) if bits else ""
+            if ind:
+                text += ("; an indicator column marking which values were missing "
+                         "was added for each numeric predictor with missing values")
+            return text
+
+        parts = []
+        if len(groups) == 1:
+            said = _one(next(iter(groups)))
+            if said:
+                parts.append(said[0].upper() + said[1:] + ".")
+        else:
+            for key, models in groups.items():
+                said = _one(key)
+                if said:
+                    names = _oxford_join([self._model_name(m) for m in models])
+                    parts.append(f"For {names}, {said}.")
+        n_missing = self.ctx.get("n_features_with_missing", 0)
+        if n_missing:
+            parts.append(f"{n_missing} features contained missing values.")
+        return " ".join(parts)
 
     def _gen_data_preprocessing(self) -> str:
         """Data preprocessing: per-model pipeline description.
@@ -1299,6 +1519,9 @@ class NarrativeEngine:
         parts.append(
             f"The following model candidates were trained and compared: {models_str}."
         )
+        _marked_sentence = self._marked_models_sentence()
+        if _marked_sentence:
+            parts.append(_marked_sentence)
 
         # Model-selection rationale (a TRIPOD reporting item) — compiled from
         # the coach's recorded reasoning rather than reconstructed from memory.
@@ -1324,6 +1547,15 @@ class NarrativeEngine:
                 f"informed this shortlist ({coach_probe}); screen scores were "
                 f"advisory and are not reported as results."
             )
+
+        # The GLM has no penalty, and the draft never said so beside a
+        # "Logistic Regression" that has one (`models/glm.py`).
+        if "glm" in models:
+            parts.append(
+                f"{self._model_name('glm')} was fitted without a penalty: "
+                + ("unpenalized maximum-likelihood logistic regression."
+                   if self.ctx.get("task_type") == "classification"
+                   else "ordinary least squares."))
 
         # Hyperparameters — describe per model with human-readable prose
         hyperparams = self.ctx.get("hyperparameters", {})
@@ -1514,10 +1746,10 @@ class NarrativeEngine:
                 "but no manuscript-primary model was explicitly selected."
             )
         elif models:
-            parts.append(
-                "The model demonstrating the best performance on the primary evaluation "
-                "metric was selected for reporting."
-            )
+            # No model was named primary, and the draft says so and why. It used
+            # to say the best model on the primary metric "was selected for
+            # reporting", which no step of the run did.
+            parts.append(self._no_primary_sentence())
 
         # WHAT THE COMPARISON COSTS. Fired off a RECORDED fact rather than off a
         # substring of the criterion prose — `selected_on_holdout` defaults to
@@ -1605,10 +1837,49 @@ class NarrativeEngine:
 
         return " ".join(parts)
 
+    def _logged_steps(self) -> Dict[str, Any]:
+        """The methodology log by step: the export's copy, else the session's."""
+        steps = self.manuscript_context.get("logged_steps")
+        if isinstance(steps, dict):
+            return steps
+        try:
+            from ml.publication import generate_methods_from_log
+            return generate_methods_from_log() or {}
+        except Exception:
+            return {}
+
+    def _gen_explainability(self) -> str:
+        """What each explainability analysis measured, for which models, on
+        which rows (the development rows; the test rows too for models whose
+        test set was opened). The draft never said."""
+        from ml.publication import interpretability_methods_text
+        methods = (self.manuscript_context.get("explainability_methods")
+                   or self.ctx.get("explainability_methods") or [])
+        if not methods:
+            return ""
+        n_test = getattr(self.prov.split, "test_n", 0) if self.prov.split else 0
+        try:
+            return interpretability_methods_text(
+                self._logged_steps(), list(methods),
+                self.ctx.get("task_type", "") or "", int(n_test or 0))
+        except Exception:
+            return ""
+
     def _gen_sensitivity_analysis(self) -> str:
-        """Sensitivity analysis."""
+        """Sensitivity analysis: what was re-run, on which rows."""
         if not self.ctx.get("seed_stability") and not self.ctx.get("feature_dropout"):
             return ""
+
+        # The recorded procedure and its rows (`ml.publication.
+        # sensitivity_methods_text`). The two generic sentences below said what
+        # the analyses are for and nothing about the rows they used.
+        try:
+            from ml.publication import sensitivity_methods_text
+            said = sensitivity_methods_text(self._logged_steps())
+        except Exception:
+            said = ""
+        if said:
+            return said
 
         parts = []
         if self.ctx.get("seed_stability"):
@@ -1734,12 +2005,18 @@ class NarrativeEngine:
         return " ".join(parts)
 
     def _gen_software_environment(self) -> str:
-        """Software environment boilerplate."""
+        """The software the analysis ran on, with the versions the manifest records."""
+        from ml.publication import software_versions_sentence
+        versions = software_versions_sentence(
+            self.manuscript_context.get("software_versions"),
+            self.manuscript_context.get("app_version"),
+            self.manuscript_context.get("code_commit"))
         return (
             "All analyses were conducted using the Tabular ML Lab, "
             "an open-source research workbench for reproducible machine learning "
-            "on tabular data (Python, scikit-learn, Streamlit). "
-            "The complete analysis workflow, including all preprocessing configurations, "
+            "on tabular data"
+            + (f" ({versions})" if versions else " (Python, scikit-learn, Streamlit)")
+            + ". The complete analysis workflow, including all preprocessing configurations, "
             "model hyperparameters, and evaluation metrics, was automatically documented "
             "by the platform's provenance tracking system."
         )
@@ -1804,34 +2081,23 @@ class NarrativeEngine:
                              else f"{model_label} was the primary model.")
             
             elif task_type == "classification":
-                acc = best_metrics.get("Accuracy")
-                f1 = best_metrics.get("F1")
-                # eval writes 'ROC-AUC'; bootstrap and baselines write 'AUC'.
-                auc = best_metrics.get("ROC-AUC", best_metrics.get("AUC"))
-
+                # Discrimination and calibration lead, then F1 and accuracy at
+                # the 0.5 threshold — the order and names Train & Compare uses.
+                # This led with accuracy and an unlabeled F1.
+                from ml.headline_metrics import prose
                 lead = f"On the test set, the primary model, {model_label}, had "
-                
-                metric_strs = []
-                for metric_key, metric_val in [("Accuracy", acc), ("F1", f1), ("AUC", auc)]:
-                    if metric_val is not None:
-                        ci_lo = best_metrics.get(f"{metric_key}_ci_lower")
-                        ci_hi = best_metrics.get(f"{metric_key}_ci_upper")
-                        if ci_lo is not None and ci_hi is not None:
-                            metric_strs.append(
-                                f"{self._metric_name(metric_key)} = {self._fmt_param(metric_val)} "
-                                f"(95% CI: {self._fmt_param(ci_lo)}–{self._fmt_param(ci_hi)})"
-                            )
-                        else:
-                            metric_strs.append(f"{self._metric_name(metric_key)} = {self._fmt_param(metric_val)}")
-                
-                parts.append(lead + ", ".join(metric_strs) + "." if metric_strs
+                said = prose(self._classification_headline(primary_model))
+                parts.append(lead + said + "." if said
                              else f"{model_label} was the primary model.")
         
-        # Comparative table for all models. No ranking sentence: ordering the
+        # Where each model's numbers are. No ranking sentence: ordering the
         # models on their test metrics is the comparison D14 keeps the test
-        # set out of; the table states each model's numbers.
-        if len(models) > 1 and metrics:
-            parts.append("Performance across all candidate models is summarized in Table 1.")
+        # set out of. This pointed at "Table 1", which in the .tex is the
+        # population table and in this Markdown draft does not exist; the
+        # numbers are in Model Evaluation, above.
+        if len(metrics) > 1:
+            parts.append("The test-set performance of each model scored on it is "
+                         "given under Model Evaluation above.")
 
         # Feature importance findings — from the explainability context when
         # available; omitted entirely otherwise (never a placeholder in a
@@ -1882,7 +2148,7 @@ class NarrativeEngine:
                 r2 = best_metrics.get("R2")
                 if r2 is not None:
                     headline = f"R² = {self._fmt_param(r2)}"
-                    lead = f"{_named} achieved {headline} on the held-out test set"
+                    lead = f"{_named} achieved {headline} on the {self._held()}test set"
                     if r2 >= 0:
                         lead += (f", accounting for {int(r2*100)}% of variance "
                                  f"in {target_name}. ")
@@ -1890,28 +2156,35 @@ class NarrativeEngine:
                         # A negative R² is worse than predicting the mean — say so
                         # rather than dressing it up.
                         lead += (", which is below a mean-only baseline: the model "
-                                 "did not explain outcome variance in held-out data. ")
+                                 f"did not explain outcome variance in "
+                                 f"{'held-out' if self._held() else 'test-set'} data. ")
                     parts.append(lead)
                 else:
                     parts.append(f"{model_label} was selected as the primary model. ")
             elif task_type == "classification":
-                acc = best_metrics.get("Accuracy")
-                f1 = best_metrics.get("F1")
-                if acc is not None:
-                    headline = f"accuracy = {self._fmt_param(acc)}"
-                elif f1 is not None:
-                    headline = f"{self._metric_name('F1')} = {self._fmt_param(f1)}"
+                # The headline is discrimination and calibration (AUC with its
+                # interval, calibration slope, calibration-in-the-large), not
+                # accuracy, which depends on the 0.5 threshold and the event
+                # rate. F1 and accuracy stay in Results and Model Evaluation.
+                from ml.headline_metrics import prose
+                _parts = [p for p in self._classification_headline(primary_model)
+                          if p[0] == "AUC" or p[0].startswith("Calibration")]
+                headline = prose(_parts)
                 if headline:
-                    parts.append(f"{_named} achieved {headline} on the held-out test set. ")
+                    parts.append(f"{_named} achieved {headline} on the {self._held()}test set. ")
                 else:
                     parts.append(f"{model_label} was selected as the primary model. ")
         
-        # Note if multiple models were compared
+        # Note if multiple models were compared: every model trained, then the
+        # ones marked for the paper, which are the only ones with test results.
         if len(models) > 1:
             parts.append(
                 f"Performance was compared across {len(models)} candidate models "
                 f"({', '.join(self._model_name(m) for m in models)}). "
             )
+            _marked_sentence = self._marked_models_sentence()
+            if _marked_sentence:
+                parts.append(_marked_sentence + " ")
 
         # No sentence reads a pattern off the models' scores here: the family
         # comparison ranked TEST metrics within a 5% tolerance, and the
@@ -1984,6 +2257,8 @@ class NarrativeEngine:
             # `[:5]` removed — so the one limitation that is about the whole
             # study rather than about a single column disappeared from exactly
             # the manuscripts that had the most to disclose.
+            if self.ctx.get("test_set_sealed") is False and not self.ctx.get("exploratory_mode"):
+                limitations = [_NO_SEAL_LIMITATION] + list(limitations)
             if self.ctx.get("exploratory_mode"):
                 limitations = [
                     "the analysis was run in exploratory mode: the held-out test "
@@ -2061,6 +2336,9 @@ class NarrativeEngine:
 
             parts.append("\n")
         else:
+            # The study-wide caveat stands without a ledger to draw from.
+            if self.ctx.get("test_set_sealed") is False and not self.ctx.get("exploratory_mode"):
+                parts.append(f"**Limitations:** {_NO_SEAL_LIMITATION}. ")
             parts.append(
                 "[AUTHOR REQUIRED — Discuss methodological strengths "
                 "(e.g., sample size, data quality, validation approach) and limitations "
@@ -2095,7 +2373,7 @@ class NarrativeEngine:
         if primary_model and headline:
             parts.append(
                 f"In this dataset, {self._model_name(primary_model)} predicted "
-                f"{target_name} with {headline} on the held-out test set. "
+                f"{target_name} with {headline} on the {self._held()}test set. "
             )
         elif primary_model:
             parts.append(
@@ -2117,8 +2395,23 @@ class NarrativeEngine:
     # -- Helpers --------------------------------------------------------------
 
     def _describe_preprocessing(self, cfg: Dict[str, Any]) -> List[str]:
-        """Build list of preprocessing description sentences for one model config."""
+        """Build list of preprocessing description sentences for one model config.
+
+        Every step the record holds, including unit harmonization, plausibility
+        gating, missing-value indicators and cluster features, which the
+        TRIPOD+AI checklist (12b) reads from the same record: the draft said
+        nothing about them.
+        """
         sents = []
+        if cfg.get("unit_harmonization"):
+            sents.append("units harmonized")
+        if cfg.get("plausibility_gating"):
+            sents.append(
+                "training rows with a value outside its hard limits removed"
+                if cfg.get("plausibility_mode") == "filter" else
+                "values outside their hard limits set to missing, then imputed")
+        if cfg.get("missing_indicators"):
+            sents.append("missing-value indicator columns added")
         scaling = cfg.get("scaling", "none")
         sl = _SCALE_LABELS.get(scaling)
         if sl:
@@ -2150,6 +2443,11 @@ class NarrativeEngine:
         log_t = cfg.get("log_transform", False)
         if log_t:
             sents.append("log transform applied")
+
+        if cfg.get("use_kmeans"):
+            k = cfg.get("kmeans_n_clusters")
+            sents.append(f"k-means cluster features added (k={k})" if k
+                         else "k-means cluster features added")
 
         if cfg.get("use_pca"):
             pca_n = cfg.get("pca_n_components")
@@ -2209,6 +2507,74 @@ class NarrativeEngine:
         if len(metrics) == 1:
             return next(iter(metrics.keys()))
         return ""
+
+    def _classification_headline(self, model_key: str) -> list:
+        """(label, value, interval) for one model's test-set headline.
+
+        The export's composed headline when it handed one in; otherwise one
+        built from the metrics alone (no interval, no calibration pair, which
+        need the model's predictions).
+        """
+        given = (self.ctx.get("test_headline_by_model") or {}).get(model_key)
+        if given:
+            return [tuple(p) for p in given]
+        from ml.eval import f1_display_name
+        from ml.headline_metrics import classification_parts
+        metrics = (self.ctx.get("metrics_by_model") or {}).get(model_key) or {}
+        return classification_parts(metrics, None, None,
+                                    multiclass="macro" in f1_display_name().lower())
+
+    def _marked_models_sentence(self) -> str:
+        """Which of the trained models were marked for the paper, if recorded.
+
+        The marked models are the only ones the test set was opened for, so the
+        sentence says that too. Nothing is said when the caller recorded nothing
+        about marks, or when no model was marked (the primary-model sentence
+        states that case).
+        """
+        marked = self.ctx.get("models_marked") or []
+        if not marked:
+            return ""
+        trained = self.ctx.get("models_trained") or []
+        names = _oxford_join([self._model_name(m) for m in marked])
+        if len(marked) == len(trained) and set(marked) == set(trained):
+            if len(marked) == 1:
+                return (f"{names} was marked for the paper and scored on the "
+                        f"test set.")
+            return (f"All {len(marked)} were marked for the paper and scored on "
+                    f"the test set.")
+        if len(marked) == 1:
+            return (f"{names} was marked for the paper; only it was scored on "
+                    f"the test set.")
+        return (f"{names} were marked for the paper; only they were scored on "
+                f"the test set.")
+
+    def _held(self) -> str:
+        """'held-out ' when a test set was sealed at upload, else ''."""
+        return "" if self.ctx.get("test_set_sealed") is False else "held-out "
+
+    def _no_primary_sentence(self) -> str:
+        """Why no primary model was named, from what the export recorded.
+
+        A tie names the tied models and the metric they tied on; no marks says
+        that no model was marked; several marks with neither says how many. A
+        caller that recorded nothing about marks gets the bare fact.
+        """
+        tied = self.ctx.get("primary_tied") or []
+        if len(tied) >= 2:
+            criterion = self.ctx.get("primary_tie_criterion") or "the metric that ranks them"
+            return (f"No primary model was named: "
+                    f"{_oxford_join([self._model_name(m) for m in tied])}, among "
+                    f"the models marked for the paper, tied on {criterion}.")
+        if "models_marked" in self.ctx:
+            marked = self.ctx.get("models_marked") or []
+            if not marked:
+                return ("No primary model was named: no model was marked for "
+                        "the paper.")
+            if len(marked) >= 2:
+                return (f"No primary model was named among the {len(marked)} "
+                        f"models marked for the paper.")
+        return "No primary model was named."
 
     def _human_join(self, values: List[str]) -> str:
         """Join short phrase lists into publication-style prose."""
@@ -2360,8 +2726,13 @@ class NarrativeEngine:
             loss_names = {"huber": "Huber loss", "weighted_huber": "weighted Huber loss", "mae": "MAE loss"}
             desc_parts.append(loss_names.get(params["loss_function"], params["loss_function"]))
         
+        # Logistic regression names its penalty; C is its inverse strength.
+        if "C" in params and model_key in ("logreg", "logistic"):
+            penalty = str(params.get("penalty") or "l2").upper()
+            desc_parts.append(f"an {penalty} penalty, C={self._fmt_param(params['C'])} "
+                              f"(inverse regularization strength)")
         # SVM
-        if "C" in params:
+        elif "C" in params:
             desc_parts.append(f"C={self._fmt_param(params['C'])} (regularization)")
         
         if "kernel" in params:

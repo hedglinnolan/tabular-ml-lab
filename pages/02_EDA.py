@@ -3056,6 +3056,13 @@ with st.expander("📄 Table 1 — Publication Summary", expanded=False):
     all_categorical = get_categorical_columns(df)
 
     possible_groups = [c for c in all_categorical if c != target_col and df[c].nunique() <= 10]
+    # The export reads these settings after EDA has been left, when Streamlit
+    # has removed the widget keys: claim the parked values back before the
+    # widgets exist, and park them again below (`utils.table1_settings`).
+    from utils.table1_settings import claim_table1_widgets, park_table1_settings
+    claim_table1_widgets()
+    if st.session_state.get("table1_group") not in (["None"] + possible_groups):
+        st.session_state.pop("table1_group", None)
     grouping_var = st.selectbox(
         "Stratify by",
         options=["None"] + possible_groups,
@@ -3086,6 +3093,7 @@ with st.expander("📄 Table 1 — Publication Summary", expanded=False):
         show_smd = st.checkbox("Show SMD", value=False, key="table1_smd")
     with ct3:
         show_missing = st.checkbox("Show missing counts", value=True, key="table1_miss")
+    park_table1_settings(grouping_var, show_pvalues, show_smd, show_missing)
 
     if st.button("Generate Table 1", key="gen_table1", type="primary"):
         config = Table1Config(

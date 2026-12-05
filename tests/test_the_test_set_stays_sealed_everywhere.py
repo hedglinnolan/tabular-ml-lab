@@ -454,7 +454,8 @@ def test_the_methods_sentence_names_the_validation_rows(monkeypatch):
         "test_rows_models_by_analysis": {}}}]},
         explainability_methods=["shap", "permutation_importance"])
     assert "using a random sample of 100 of the 150 validation observations" in text
-    assert "for rf using the 150 validation observations." in text
+    # Models are named by their display names, not their session keys.
+    assert "for Random Forest using the 150 validation observations." in text
     assert "test observations" not in text
 
 
@@ -467,8 +468,8 @@ def test_the_methods_sentence_names_the_test_rows_only_for_opened_models(monkeyp
         "n_test_rows": 250}}]},
         explainability_methods=["permutation_importance"])
     assert "using the 150 validation observations." in text
-    assert ("For glm, marked for the paper, it was also computed after the test set was "
-            "opened for that model, using the 250 test observations.") in text
+    assert ("For GLM (OLS/Logistic), marked for the paper, it was also computed after the "
+            "test set was opened for that model, using the 250 test observations.") in text
 
 
 def test_the_methods_sentence_says_the_seed_sweep_left_the_test_set_alone(monkeypatch):

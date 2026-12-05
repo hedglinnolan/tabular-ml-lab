@@ -163,7 +163,10 @@ def comparison_table(runs: Sequence[Any]) -> pd.DataFrame:
     for r in runs:
         row: Dict[str, Any] = {
             "Group": getattr(r, "label", ""),
-            "Trained on": getattr(r, "n_train", None),
+            # Every non-test row of the group: training and validation
+            # together. "Trained on" named the training partition alone, which
+            # the group's manifest reports as a smaller `n_train`.
+            "Training + validation rows": getattr(r, "n_train", None),
             "Held out": getattr(r, "n_test", None),
         }
         for k in metric_keys:
@@ -202,10 +205,18 @@ def cohort_report_section(runs: Sequence[Any], caveats: Sequence[str],
     lines.append(table.to_markdown(index=False))
     lines.append("")
     if bundled:
-        lines.append("Full artifacts for each group are in this bundle:")
+        # A branch that was opened but never trained has a folder holding only
+        # its manifest. "Full artifacts" for it was a promise the folder did
+        # not keep, so such a folder is listed as what it is.
+        lines.append("Each other group has a folder in this bundle:")
         lines.append("")
-        for label, path in bundled:
-            lines.append(f"- **{label}** — `{path}/`")
+        for entry in bundled:
+            label, path = entry[0], entry[1]
+            fitted = entry[2] if len(entry) > 2 else True
+            lines.append(f"- **{label}** — `{path}/`" + (
+                "" if fitted else
+                " (no models were fitted in this group; the folder holds its "
+                "manifest only)"))
         lines.append("")
     if caveats:
         lines.append("### What these numbers cannot be read as")
@@ -214,6 +225,12 @@ def cohort_report_section(runs: Sequence[Any], caveats: Sequence[str],
             lines.append(f"- {c}")
         lines.append("")
     return lines
+
+
+def branch_has_models(snap: Any) -> bool:
+    """Whether an archived branch holds any fitted model."""
+    keys = getattr(snap, "keys", {}) or {}
+    return bool(keys.get("trained_models") or keys.get("model_results"))
 
 
 def add_cohort_bundles(

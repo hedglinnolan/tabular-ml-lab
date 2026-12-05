@@ -45,7 +45,8 @@ st.title("📄 Report Export")
 st.caption("This is the culmination of the workflow: package the strongest parts of your analysis into one manuscript-ready starting point.")
 render_breadcrumb("10_Report_Export")
 from utils.test_lockbox import render_lockbox_status
-render_lockbox_status("The exported report packages held-out (lockbox) results.")
+from utils.paper_marks import export_banner_context as _export_banner_context
+render_lockbox_status(_export_banner_context(st.session_state.get('model_results', {}) or {}))
 render_page_navigation("10_Report_Export")
 
 st.markdown("""
@@ -91,6 +92,10 @@ trained_models = st.session_state.get('trained_models', {})
 # Every table, figure and sentence below reports test-set numbers, so it reads
 # those models and no others; an unmarked model has nothing to report here.
 from utils.paper_marks import opened_results as _opened_results
+from utils.paper_marks import opened_models as _opened_models
+from utils.paper_marks import restored_openings as _restored_openings
+from ml.headline_metrics import headline_by_model as _headline_by_model
+from utils.table1_settings import export_table1_settings as _export_table1_settings
 _all_model_results = st.session_state.get('model_results', {}) or {}
 model_results = _opened_results(_all_model_results)
 if _all_model_results and not model_results:
@@ -168,8 +173,13 @@ st.markdown("""
 _WORKING_TREE_SUFFIX = '+wt'
 
 
-def _git_commit() -> Optional[str]:
+def _git_commit(why: Optional[list] = None) -> Optional[str]:
     """The commit this export was produced at, or None outside a repository.
+
+    `why`, when given, receives the reason for a None: 'not a checkout' when
+    git says this is not a repository, 'unreadable' when git did not answer (a
+    timeout, a missing binary, an ownership refusal). The two read differently
+    in the report: a timeout is not evidence that there is no checkout.
 
     `DRIVE8-31`. The reproducibility manifest reported `'commit': 'n/a'` — a
     record whose one job is to say which code produced these numbers, declining
@@ -184,9 +194,15 @@ def _git_commit() -> Optional[str]:
             cwd=root, capture_output=True, text=True, timeout=5,
         )
         if head.returncode != 0:
+            _err = str(getattr(head, 'stderr', '') or '').lower()
+            if why is not None:
+                why.append('not a checkout' if (not _err or 'not a git repository' in _err)
+                           else 'unreadable')
             return None
         commit = head.stdout.strip()
         if not commit:
+            if why is not None:
+                why.append('unreadable')
             return None
         dirty = subprocess.run(
             ['git', 'status', '--porcelain'],
@@ -198,14 +214,22 @@ def _git_commit() -> Optional[str]:
             commit += _WORKING_TREE_SUFFIX
         return commit
     except (OSError, subprocess.SubprocessError):
+        if why is not None:
+            why.append('unreadable')
         return None
 
 
 def get_git_info() -> Dict[str, str]:
     """Get app version info for export metadata. Excludes branch name to avoid leaking deployment details."""
-    commit = _git_commit()
-    return {'app_version': '1.0.0',
-            'commit': commit if commit else 'not a git checkout'}
+    why: list = []
+    commit = _git_commit(why)
+    if commit:
+        stamp = commit
+    elif why and why[0] == 'unreadable':
+        stamp = 'the commit could not be read (git did not answer)'
+    else:
+        stamp = 'not a git checkout'
+    return {'app_version': '1.0.0', 'commit': stamp}
 
 
 def _profile_scope_fields() -> Dict[str, Any]:
@@ -231,7 +255,10 @@ def _profile_scope_fields() -> Dict[str, Any]:
     n = scope.get('n_rows')
     total = scope.get('n_rows_total')
     if rows == 'training' and n is not None:
-        note = f"training rows only, n={n:,}"
+        # Every row that is not a test row: the training AND validation rows,
+        # as Train & Compare later divides them. "Training rows only, n=510"
+        # beside "420 training" read as a contradiction because it was one.
+        note = f"non-test rows only (training and validation together), n={n:,}"
         if total:
             note += f" of {total:,}; {scope.get('reason', '')}".rstrip('; ')
     elif rows == 'all' and n is not None:
@@ -375,11 +402,18 @@ def generate_metadata() -> Dict[str, Any]:
 
 
 def extract_model_coefficients(model, model_key: str, feature_names: list,
-                               pipeline=None) -> Optional[pd.DataFrame]:
+                               pipeline=None,
+                               class_names: Optional[List[Any]] = None) -> Optional[pd.DataFrame]:
     """Extract coefficients from linear models.
 
     With the model's fitted `pipeline`, a one-hot column of a feature whose
     reference level was dropped is labeled with it: "smoking_former (vs current)".
+
+    With three or more outcome classes the model holds one row of coefficients
+    per class. The table used to print the first row, unlabeled, as if it were
+    the model's only one; it now prints every class's column, headed by the
+    class (`class_names`, else the model's own `classes_`), ordered by the
+    largest magnitude across classes.
     """
     try:
         # Try to get coefficients from the model
@@ -394,9 +428,12 @@ def extract_model_coefficients(model, model_key: str, feature_names: list,
             intercept = model.intercept_ if hasattr(model, 'intercept_') else None
         
         if coef is not None:
-            # Handle multi-class case
-            if len(coef.shape) > 1:
-                coef = coef[0]  # Take first class for binary classification
+            coef = np.asarray(coef)
+            if coef.ndim > 1 and coef.shape[0] > 1:
+                return _per_class_coefficients(model, coef, intercept, feature_names,
+                                               pipeline, class_names)
+            if coef.ndim > 1:
+                coef = coef[0]      # binary: one row, the event's log-odds
 
             # A name/coefficient count mismatch means the names are from the
             # wrong space (raw vs post-transform); positional truncation would
@@ -425,6 +462,44 @@ def extract_model_coefficients(model, model_key: str, feature_names: list,
         logger.debug(f"Could not extract coefficients for {model_key}: {e}")
     
     return None
+
+
+def _per_class_coefficients(model, coef, intercept, feature_names, pipeline,
+                            class_names) -> Optional[pd.DataFrame]:
+    """One coefficient column per outcome class, headed by the class."""
+    if feature_names is None or len(feature_names) != coef.shape[1]:
+        return None
+    names = list(class_names) if class_names is not None else list(
+        getattr(getattr(model, 'model', model), 'classes_', []) or [])
+    if len(names) != coef.shape[0]:
+        names = [f"class {i}" for i in range(coef.shape[0])]
+    labels = list(feature_names)
+    if pipeline is not None:
+        from ml.pipeline import label_reference_levels
+        labels = label_reference_levels(labels, pipeline)
+    cols = [f"Coefficient ({c})" for c in names]
+    df = pd.DataFrame(coef.T, columns=cols)
+    df.insert(0, 'Feature', labels)
+    df = df.loc[df[cols].abs().max(axis=1).sort_values(ascending=False).index]
+    if intercept is not None and np.ndim(intercept) == 1 and len(intercept) == len(cols):
+        top = pd.DataFrame([['(Intercept)'] + [float(v) for v in intercept]],
+                           columns=['Feature'] + cols)
+        df = pd.concat([top, df], ignore_index=True)
+    return df.reset_index(drop=True)
+
+
+def _outcome_class_names(model) -> Optional[List[Any]]:
+    """The model's classes as the outcome names them, decoded when encoded."""
+    classes = getattr(getattr(model, 'model', model), 'classes_', None)
+    if classes is None:
+        return None
+    encoder = st.session_state.get('target_label_encoder')
+    if encoder is not None:
+        try:
+            return list(encoder.inverse_transform(np.asarray(classes)))
+        except Exception:
+            pass
+    return list(classes)
 
 
 def _export_basis():
@@ -634,12 +709,13 @@ def _build_manuscript_context(
     scoped_best_metric_name = scoped_pick['criterion_name'] if scoped_pick['marked'] else None
     # Why the model the export calls primary is primary: the author's pick
     # among the marked models, or the marked model that ranks first.
-    from ml.holdout_selection import marked_primary_phrase
+    from ml.holdout_selection import carried_from_of, marked_primary_phrase
     _primary_used = best_model or scoped_best_model_by_metric
     _basis_label = _export_basis().label
     primary_selection_criteria = (
         marked_primary_phrase(scoped_pick['metric'], _basis_label, len(scoped_pick['marked']),
-                              ranked_first=_primary_used == scoped_best_model_by_metric)
+                              ranked_first=_primary_used == scoped_best_model_by_metric,
+                              carried_from=carried_from_of(model_results))
         if _primary_used else '')
 
     top_features: List[str] = []
@@ -655,10 +731,22 @@ def _build_manuscript_context(
 
     from ml.publication import _resolve_workflow_feature_counts, generate_methods_from_log
 
+    # `original` is the predictor list as offered, before any engineering or
+    # selection. The selected list used to be passed here, so the "original"
+    # count was the post-selection one and an engineering stage was read off
+    # the gap between it and what selection screened.
+    try:
+        from utils.workflow_provenance import get_provenance as _gp_fc
+        _upload_features = list(getattr(getattr(_gp_fc(), 'upload', None), 'feature_cols', None) or [])
+    except Exception:
+        _upload_features = []
+    _logged_steps = generate_methods_from_log()
+    _git_info_now = get_git_info()
     feature_counts = _resolve_workflow_feature_counts(
         workflow_feature_names,
-        logged_steps=generate_methods_from_log(),
-        data_config={'feature_cols': list(st.session_state.get('selected_features') or data_config.feature_cols)},
+        logged_steps=_logged_steps,
+        data_config={'feature_cols': list(st.session_state.get('pre_fe_feature_cols')
+                                          or _upload_features)},
     )
 
     return {
@@ -673,6 +761,51 @@ def _build_manuscript_context(
         'primary_selection_criteria': primary_selection_criteria,
         # Nothing in this export was chosen on the test set (D14).
         'selected_on_holdout': False,
+        # What the Methods state that the draft never did: the methodology log
+        # (stability selection's q, cutoff and bound; the rows explainability
+        # and sensitivity used), whether the LASSO kept a predictor any class
+        # used, and each model's imputation as its pipeline was built.
+        # Whether a test set was sealed at upload; without one nothing scored on
+        # the test rows is held-out, and the draft says so.
+        'test_set_sealed': _test_set_sealed(),
+        # The outcome events in each partition, for a two-class outcome, counted
+        # as the TRIPOD+AI checklist counts them (item 21).
+        'events_by_partition': _events_by_partition(),
+        'logged_steps': _logged_steps,
+        # The versions the reproducibility manifest records, for the Methods.
+        'software_versions': _software_versions(),
+        'app_version': _git_info_now.get('app_version'),
+        'code_commit': _git_info_now.get('commit'),
+        'lasso_any_class': any(
+            str(getattr(r, 'method', '')).upper() == 'LASSO'
+            and (getattr(r, 'details', None) or {}).get('selected_if')
+            for r in (st.session_state.get('feature_selection_results') or [])),
+        'missing_data_by_model': {
+            mk: {'numeric_imputation': cfg.get('numeric_imputation'),
+                 'categorical_imputation': cfg.get('categorical_imputation'),
+                 'numeric_missing_indicators': bool(cfg.get('numeric_missing_indicators'))}
+            for mk, cfg in (st.session_state.get('preprocessing_config_by_model') or {}).items()
+            if isinstance(cfg, dict) and mk in (trained_models or {})},
+        # Each reported model's test-set headline, composed once from its full
+        # result: for classification the AUC with its interval, the calibration
+        # slope and calibration-in-the-large, then F1 and accuracy at the 0.5
+        # threshold (`ml.headline_metrics`), as Train & Compare shows them.
+        'test_headline_by_model': _headline_by_model(
+            data_config.task_type if data_config else 'regression',
+            selected_results or {}, selected_bootstrap or {}),
+        # Every model trained. The prose lists these and then names the marked
+        # ones; the scores above stay restricted to the marked ones.
+        'models_trained': list(trained_models.keys()),
+        # The models marked for the paper (the only ones the test set was
+        # opened for). Left out when a restored session holds marks whose test results were
+        # not restored: "none was marked" would then be false.
+        **({'models_marked': _opened_models(_all_model_results)}
+           if (_opened_models(_all_model_results)
+               or not _restored_openings(_all_model_results)) else {}),
+        # Why no primary model was named, when none was: a tie among the marked
+        # models on the metric that ranks them.
+        'primary_tied': list(scoped_pick.get('tied') or []),
+        'primary_tie_criterion': scoped_pick.get('criterion_name') or '',
         'explainability_methods': list(selected_explain),
         # MISC-028. THE THIRD PRODUCER, AND IT SAYS SO NOW. `analysis_total` is
         # the literal sum on the line below the three terms the validator's
@@ -709,6 +842,9 @@ def _build_manuscript_context(
                                  or st.session_state.get('exploratory_used', False)),
         # One sample-size sentence for both exports, with its AUDIT-022 gate:
         # the markdown report and the LaTeX Strengths read this, not their own.
+        # The column Table 1 is stratified by (EDA's parked choice), so the
+        # Table 1 check does not look for it among the rows.
+        'table1_group': _export_table1_settings()['group'],
         'sample_size_claim': _export_sample_size_claim({
             'analysis_total': train_n + val_n + test_n,
             'train_n': train_n, 'val_n': val_n, 'test_n': test_n,
@@ -716,15 +852,9 @@ def _build_manuscript_context(
     }
 
 
-def _build_reproducibility_manifest() -> Dict[str, Any]:
-    """Software versions, seeds, and a content hash of the analysis data.
-
-    The LaTeX supplementary promises reviewers that the exported package
-    contains exactly these; this function is what makes that claim true.
-    """
+def _software_versions() -> Dict[str, str]:
+    """Python and the packages the analysis ran on, as the manifest records them."""
     import platform
-    import hashlib as _hashlib
-
     versions: Dict[str, str] = {'python': platform.python_version()}
     for _pkg in ('numpy', 'pandas', 'sklearn', 'scipy', 'statsmodels',
                  'streamlit', 'torch', 'xgboost', 'lightgbm', 'shap', 'optuna'):
@@ -733,6 +863,18 @@ def _build_reproducibility_manifest() -> Dict[str, Any]:
             versions[_pkg] = str(getattr(_mod, '__version__', 'unknown'))
         except Exception:
             pass
+    return versions
+
+
+def _build_reproducibility_manifest() -> Dict[str, Any]:
+    """Software versions, seeds, and a content hash of the analysis data.
+
+    The LaTeX supplementary promises reviewers that the exported package
+    contains exactly these; this function is what makes that claim true.
+    """
+    import hashlib as _hashlib
+
+    versions = _software_versions()
 
     data_hash = None
     n_rows = n_cols = None
@@ -869,9 +1011,18 @@ def _build_manuscript_table1(
     if analysis_df.empty or not feature_names:
         return None, {}, None
 
-    grouping_var = st.session_state.get('table1_group')
+    # EDA's Table 1 settings, parked where they outlive the EDA widgets: the
+    # widget keys this read are removed as soon as EDA is left, so the export's
+    # Table 1 was never stratified and never showed SMD or tests by choice.
+    from utils.table1_settings import export_table1_features, export_table1_settings
+    _t1 = export_table1_settings()
+    grouping_var = _t1['group']
     if grouping_var in (None, "None") or grouping_var not in analysis_df.columns:
         grouping_var = None
+    # Identifiers and join keys describe no one: "patient_id, median [IQR]".
+    feature_names = [f for f in export_table1_features(feature_names) if f != grouping_var]
+    if not feature_names:
+        return None, {}, None
 
     from ml.table_one import generate_feature_table1
 
@@ -879,9 +1030,9 @@ def _build_manuscript_table1(
         analysis_df,
         feature_names,
         grouping_var=grouping_var,
-        show_pvalues=st.session_state.get('table1_pval', True),
-        show_smd=st.session_state.get('table1_smd', False),
-        show_missing=st.session_state.get('table1_miss', True),
+        show_pvalues=_t1['show_pvalues'],
+        show_smd=_t1['show_smd'],
+        show_missing=_t1['show_missing'],
     )
     if table1_df is None or table1_df.empty:
         return None, table1_metadata, table1_config
@@ -1471,6 +1622,48 @@ def _build_validation_report_text(bundle: Dict[str, Any]) -> str:
     return "\n".join(line for line in report_lines if line is not None)
 
 
+def _events_by_partition() -> Dict[str, Any]:
+    """{'event', 'counts': {partition: n}} for a two-class outcome, else {}."""
+    try:
+        from ml.tripod_ai import _event, _split_arrays
+        if (data_config.task_type if data_config else '') != 'classification':
+            return {}
+        arrays = _split_arrays(st.session_state)
+        code, name = _event(st.session_state)
+        if arrays is None or code is None:
+            return {}
+        return {'event': name,
+                'counts': {k: int((a == code).sum()) for k, a in arrays.items() if a.size}}
+    except Exception:
+        return {}
+
+
+def _test_set_sealed() -> bool:
+    """Whether a test set was sealed at upload (the lockbox exists).
+
+    Exploratory mode is disclosed on its own; this is the case where nothing was
+    sealed at all, and any target-aware step run before training saw the test rows.
+    """
+    from utils.test_lockbox import get_lockbox, is_exploratory
+    return get_lockbox() is not None or is_exploratory()
+
+
+def _held_word() -> str:
+    """'held-out ' when a test set was sealed at upload, else ''."""
+    return "held-out " if _test_set_sealed() else ""
+
+
+def _report_headline(model_key: str) -> List[Tuple[str, str, Optional[Tuple[float, float]]]]:
+    """One opened model's test-set headline for report.md (`ml.headline_metrics`)."""
+    from ml.headline_metrics import headline_by_model
+    result = (model_results or {}).get(model_key)
+    if not isinstance(result, dict):
+        return []
+    return headline_by_model(data_config.task_type if data_config else 'regression',
+                             {model_key: result},
+                             st.session_state.get('bootstrap_results') or {}).get(model_key, [])
+
+
 def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Report") -> str:
     """Generate markdown report with improved structure and aesthetics."""
     report_lines = []
@@ -1534,10 +1727,13 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                     f"not computed on the full held-out set."
                 )
         else:
-            if best_model_result['metrics'].get('Accuracy') is not None:
-                report_lines.append(f"**Test Accuracy:** {best_model_result['metrics']['Accuracy']:.4f}")
-            if best_model_result['metrics'].get('F1') is not None:
-                report_lines.append(f"**Test {f1_display_name()}:** {best_model_result['metrics']['F1']:.4f}")
+            # Discrimination and calibration first, then F1 and accuracy at the
+            # 0.5 threshold, named as Train & Compare names them. This printed
+            # accuracy and an unlabeled F1 as the headline.
+            from ml.headline_metrics import cell as _cell
+            for _label, _value, _ci in _report_headline(best_model_key):
+                report_lines.append(f"**Test {_label}"
+                                    f"{' [95% CI]' if _ci else ''}:** {_cell(_value, _ci)}")
     if manuscript_primary_model:
         report_lines.append(f"**Manuscript Primary Model:** {_export_model_label(manuscript_primary_model)}")
         if best_model_key and manuscript_primary_model != best_model_key:
@@ -1783,17 +1979,20 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     if best_model_key and best_model_key in model_results:
         best_model = model_results[best_model_key]
         if data_config.task_type == 'regression':
-            primary_metric = 'RMSE'
             primary_val = best_model['metrics'].get('RMSE')
+            if primary_val is not None:
+                report_lines.append(
+                    f"Primary model: **{_export_model_label(best_model_key)}**, RMSE = {primary_val:.4f} on the {_held_word()}test set."
+                )
+                report_lines.append("")
         else:
-            primary_metric = 'F1' if 'F1' in best_model['metrics'] else 'Accuracy'
-            primary_val = best_model['metrics'].get(primary_metric)
-        
-        if primary_val is not None:
-            report_lines.append(
-                f"Primary model: **{_export_model_label(best_model_key)}**, {primary_metric} = {primary_val:.4f} on the held-out test set."
-            )
-            report_lines.append("")
+            from ml.headline_metrics import prose as _prose
+            _said = _prose(_report_headline(best_model_key))
+            if _said:
+                report_lines.append(
+                    f"Primary model: **{_export_model_label(best_model_key)}**. On the "
+                    f"{_held_word()}test set it had {_said}.")
+                report_lines.append("")
     
     # Metrics table
     comparison_data = []
@@ -1824,7 +2023,14 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
             report_lines.append(values)
     report_lines.append("")
     
-    # Cross-Validation Results
+    # Cross-Validation Results — on the metric the models are RANKED on
+    # (`ml.unseen_performance.PRIMARY`: AUC for classification, RMSE for
+    # regression). The table and the fold differences showed accuracy, while
+    # the primary model was chosen on cross-validated AUC.
+    from ml.eval import cv_results_on_metric as _cv_on_metric
+    from ml.unseen_performance import PRIMARY as _PRIMARY
+    _ranked_metric = _PRIMARY.get(data_config.task_type or 'regression', _PRIMARY['regression'])[0]
+    model_results = _cv_on_metric(model_results, _ranked_metric)
     cv_results_exist = any(r.get('cv_results') for r in model_results.values())
     if cv_results_exist:
         report_lines.append("### Cross-Validation Results")
@@ -1845,6 +2051,12 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                 break
         if _cv_definition:
             report_lines.append(f"Mean CV {_cv_metric} is {_cv_definition}.")
+            report_lines.append("")
+        elif _cv_metric == _ranked_metric:
+            report_lines.append(
+                f"Mean CV {_cv_metric} is the mean over folds of each fold's {_cv_metric} "
+                f"on its out-of-fold rows, the metric the models marked for the paper are "
+                f"ranked on.")
             report_lines.append("")
         report_lines.append(f"| Model | Mean CV {_cv_metric} | SD across folds | Folds Scored |")
         report_lines.append("|-------|------------|---------|--------------|")
@@ -1914,7 +2126,7 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     if _baselines_for_report:
         report_lines.append("### Baseline Comparison")
         report_lines.append("")
-        report_lines.append("Null and simple baselines, evaluated on the same held-out test set "
+        report_lines.append(f"Null and simple baselines, evaluated on the same {_held_word()}test set "
                             "(original target scale):")
         report_lines.append("")
         _b_metric_names = sorted({m for b in _baselines_for_report.values() for m in b.get('metrics', {})})
@@ -1963,7 +2175,7 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                           or (st.session_state.get('preprocessing_pipelines_by_model') or {}).get(model_key))
             coef_df = extract_model_coefficients(
                 model_wrapper, model_key, _post_transform_names or feature_names,
-                pipeline=_coef_pipe,
+                pipeline=_coef_pipe, class_names=_outcome_class_names(model_wrapper),
             )
             if coef_df is None:
                 report_lines.append("_Coefficient table omitted: post-transform feature names "
@@ -1971,13 +2183,18 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                                     "are worse than none._")
                 report_lines.append("")
             if coef_df is not None:
-                report_lines.append("**Model Coefficients (Top 10 by magnitude), a description of the fitted model:**")
+                _by_class = any(str(c).startswith("Coefficient (") for c in coef_df.columns)
+                report_lines.append(
+                    "**Model Coefficients (Top 10 by magnitude), a description of the fitted model"
+                    + (", one column per outcome class (each against the model's reference "
+                       "for that class):**" if _by_class else ":**"))
                 report_lines.append("")
                 try:
                     report_lines.append(coef_df.head(10).to_markdown(index=False, floatfmt='.4f'))
                 except:
                     for _, row in coef_df.head(10).iterrows():
-                        report_lines.append(f"- {row['Feature']}: {row['Coefficient']:.4f}")
+                        report_lines.append(f"- {row['Feature']}: " + ", ".join(
+                            f"{c}={row[c]:.4f}" for c in coef_df.columns if c != 'Feature'))
                 report_lines.append("")
 
                 # Interpretation note. The scale is read from THIS model's
@@ -2175,15 +2392,17 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     if best_model_key and best_model_key in model_results:
         best_model = model_results[best_model_key]
         if data_config.task_type == 'regression':
-            primary_metric = 'RMSE'
             primary_val = best_model['metrics'].get('RMSE')
+            _said = f"RMSE of {primary_val:.4f}" if primary_val is not None else ""
         else:
-            primary_metric = 'F1' if 'F1' in best_model['metrics'] else 'Accuracy'
-            primary_val = best_model['metrics'].get(primary_metric)
-        
-        if primary_val is not None:
+            # Discrimination and calibration, as the headline everywhere else.
+            from ml.headline_metrics import prose as _prose
+            _said = _prose([p for p in _report_headline(best_model_key)
+                            if p[0] == "AUC" or p[0].startswith("Calibration")])
+        if _said:
             report_lines.append(
-                f"The {_export_model_label(best_model_key)} achieved {primary_metric} of {primary_val:.4f} on held-out data. "
+                f"The {_export_model_label(best_model_key)} achieved {_said} on "
+                f"{'held-out' if _held_word() else 'test-set'} data. "
                 "[PLACEHOLDER: Interpret this performance in clinical context]"
             )
         else:
@@ -2265,11 +2484,16 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     # addressed" three lines from a narrative built with _is_narrative_worthy —
     # six button presses, "6 observation(s) identified and addressed", narrative
     # says 0. One filter feeds both.
-    _resolved_count = _report_ledger.narrative_summary()["resolved"]
+    #
+    # And only findings ABOUT THE DATA: the narrative-worthy resolved entries
+    # include the test-set seal and the preprocessing build, which are steps,
+    # not observations, so a session that acted on no data finding claimed two.
+    _resolved_count = _report_ledger.data_findings_acted_on()
     if _resolved_count > 0:
         strength_items.append(
-            f"Systematic data quality audit: {_resolved_count} observation(s) "
-            f"identified and addressed with documented provenance"
+            f"Systematic data quality audit: {_resolved_count} data "
+            f"finding{'' if _resolved_count == 1 else 's'} identified and "
+            f"addressed with documented provenance"
         )
     if pipelines_by_model and len(pipelines_by_model) > 1:
         strength_items.append("Per-model preprocessing pipelines tailored to each model family's assumptions")
@@ -2340,7 +2564,11 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     report_lines.append("## 📝 Notes")
     report_lines.append("")
     report_lines.append("- This report was generated automatically by Tabular ML Lab")
-    report_lines.append("- All models were evaluated on the same held-out test set")
+    from utils.paper_marks import export_test_set_sentence as _test_set_sentence
+    report_lines.append(f"- {_test_set_sentence(_all_model_results, _export_model_label)}")
+    if not _test_set_sealed():
+        from ml.narrative_engine import _NO_SEAL_SENTENCE
+        report_lines.append(f"- {_NO_SEAL_SENTENCE}")
     if pipelines_by_model:
         report_lines.append("- Preprocessing was applied per model (see Preprocessing section)")
     else:
@@ -2359,8 +2587,8 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     # until now all four existed only as an `st.warning` on page 06, which the
     # reader of this file never saw.
     try:
-        from utils.cohort_export import (branch_dir, cohort_report_section,
-                                         same_partition)
+        from utils.cohort_export import (branch_dir, branch_has_models,
+                                         cohort_report_section, same_partition)
         from utils.cohorts import (BRANCH_ARCHIVE_KEY as _ARCHIVE_KEY,
                                    active_cohort, branch_key,
                                    comparison_caveats, completed_runs)
@@ -2377,8 +2605,9 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
         if len(_banked) >= 2:
             _active = branch_key(_run)
             _bundled = [
-                ("Everyone" if k == ("", "") else f"{k[0]} = {k[1]}", branch_dir(k))
-                for k in (st.session_state.get(_ARCHIVE_KEY) or {})
+                ("Everyone" if k == ("", "") else f"{k[0]} = {k[1]}", branch_dir(k),
+                 branch_has_models(_snap))
+                for k, _snap in (st.session_state.get(_ARCHIVE_KEY) or {}).items()
                 if k != _active and same_partition(k, _active)
             ]
             report_lines.extend(cohort_report_section(
@@ -2669,7 +2898,8 @@ if table1_bundle.get("table1_df_local") is not None:
 
         col_t1_exp1, col_t1_exp2 = st.columns(2)
         with col_t1_exp1:
-            csv_data = table1_display.to_csv(index=False)
+            from ml.table_one import table1_to_csv
+            csv_data = table1_to_csv(table1_display)
             st.download_button("📥 Download CSV", csv_data, "table1_final.csv", "text/csv", key="dl_table1_final_csv")
         with col_t1_exp2:
             from ml.table_one import table1_test_notes, table1_to_latex
@@ -2777,9 +3007,11 @@ with _preview_tab_pdf:
     else:
         # Cache PDF compilation (only recompile when LaTeX changes)
         if st.session_state.get("_pdf_cache_key") != st.session_state.get("_latex_cache_key"):
+            _pdf_diag: Dict[str, Any] = {}
             with st.spinner("Compiling PDF..."):
-                _pdf_bytes = _compile_latex_to_pdf(_latex_src)
+                _pdf_bytes = _compile_latex_to_pdf(_latex_src, diagnostics=_pdf_diag)
             st.session_state["compiled_pdf"] = _pdf_bytes
+            st.session_state["compiled_pdf_diagnostics"] = _pdf_diag
             st.session_state["_pdf_cache_key"] = st.session_state.get("_latex_cache_key")
 
         _pdf_bytes = st.session_state.get("compiled_pdf")
@@ -2793,10 +3025,11 @@ with _preview_tab_pdf:
             st.download_button("Download PDF", _pdf_bytes, "manuscript.pdf", "application/pdf",
                                key="dl_pdf_preview", disabled=exports_blocked)
         else:
-            st.warning(
-                "PDF compilation requires `pdflatex` installed on the server. "
-                "Download the `.tex` file and compile locally, or paste into [Overleaf](https://overleaf.com)."
-            )
+            from ml.latex_report import pdf_failure_message as _pdf_failure_message
+            _pdf_diag = st.session_state.get("compiled_pdf_diagnostics") or {}
+            st.warning(_pdf_failure_message(_pdf_diag))
+            if _pdf_diag.get("log_tail"):
+                st.code(_pdf_diag["log_tail"], language="text")
 
 # ============================================================================
 # SECTION 6: SUPPORTING ARTIFACTS

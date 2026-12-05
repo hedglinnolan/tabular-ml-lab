@@ -893,6 +893,14 @@ class WorkflowProvenance:
                     "use_pca": cfg.use_pca,
                     "pca_n_components": cfg.pca_n_components,
                     "pca_mode": cfg.pca_mode,
+                    # The predictor handling the TRIPOD+AI checklist (12b)
+                    # reads, carried so the draft can state it too.
+                    "missing_indicators": getattr(cfg, "missing_indicators", False),
+                    "unit_harmonization": getattr(cfg, "unit_harmonization", False),
+                    "plausibility_gating": getattr(cfg, "plausibility_gating", False),
+                    "plausibility_mode": getattr(cfg, "plausibility_mode", ""),
+                    "use_kmeans": getattr(cfg, "use_kmeans", False),
+                    "kmeans_n_clusters": getattr(cfg, "kmeans_n_clusters", None),
                 }
                 for mk, cfg in self.preprocessing.per_model.items()
             }
@@ -908,16 +916,20 @@ class WorkflowProvenance:
             # word was also the DEFAULT here, so a record that never got a
             # criterion written to it acquired the claim on the way out. A sweep
             # that stops at the sites the finding cited stops one surface early.
-            from ml.holdout_selection import criterion_phrase
+            #
+            # Since K7 the test set chooses nothing: a primary model is marked
+            # and ranked on unseen rows (cross-validation, else the validation
+            # set) on the task's ranking metric. The default said "the held-out
+            # F1", a choice no part of the app makes any more.
+            from ml.holdout_selection import unseen_criterion_phrase
+            from ml.unseen_performance import PRIMARY
 
             selection_criteria = self.training.selection_criteria
             if not selection_criteria and self.upload:
                 task_type = self.upload.task_type
-                if task_type == "regression":
-                    selection_criteria = criterion_phrase("RMSE")
-                elif task_type == "classification":
-                    from ml.eval import f1_display_name
-                    selection_criteria = criterion_phrase(f1_display_name())
+                if task_type in PRIMARY:
+                    selection_criteria = unseen_criterion_phrase(
+                        PRIMARY[task_type][0], "")
             ctx["selection_criteria"] = selection_criteria
             ctx["selected_on_holdout"] = self.training.selected_on_holdout
             ctx["use_cv"] = self.training.use_cv

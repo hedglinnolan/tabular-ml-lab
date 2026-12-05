@@ -210,6 +210,40 @@ def sealed_note(model_results: Dict[str, Dict[str, Any]], n_test: int,
             f"Models not marked are never scored on it.")
 
 
+def export_test_set_sentence(model_results: Dict[str, Dict[str, Any]],
+                             label: Callable[[str], str] = lambda m: str(m).upper()) -> str:
+    """What the export may say about who was scored on the test set.
+
+    The report's notes said "All models were evaluated on the same held-out test
+    set" whatever happened. Only the models marked for the paper are scored on
+    it, and with nothing marked it was never opened; the sentence says which.
+    """
+    opened = opened_models(model_results)
+    if opened:
+        n = len(opened)
+        what = "model" if n == 1 else f"{n} models"
+        return (f"The test set was opened only for the {what} marked for the paper: "
+                f"{_names(opened, label)}. No other model was scored on it.")
+    if restored_openings(model_results):
+        return ("The test set was opened in the saved session this one was restored "
+                "from; the retrained models carry no test-set results.")
+    return ("The test set was never opened: no model was marked for the paper, so no "
+            "model was scored on it.")
+
+
+def export_banner_context(model_results: Dict[str, Dict[str, Any]]) -> str:
+    """The export page's line under the test-set chip.
+
+    It said the report "packages held-out (lockbox) results" when nothing had
+    been opened, so there were none to package.
+    """
+    if opened_models(model_results):
+        return ("The exported report packages the test-set results of the models "
+                "marked for the paper.")
+    return ("No model has been scored on the test set, so the exported report holds "
+            "no test-set results.")
+
+
 def _names(models: Sequence[str], label: Callable[[str], str]) -> str:
     names = [label(m) for m in models]
     if len(names) <= 1:
@@ -373,7 +407,8 @@ def export_primary(model_results: Dict[str, Dict[str, Any]], task_type: str,
     ("the RMSE in 5-fold cross-validation"), `criterion` the Methods phrase for
     why `model` is primary. Never reads a test metric to rank.
     """
-    from ml.holdout_selection import marked_primary_phrase, unseen_criterion_phrase
+    from ml.holdout_selection import (carried_from_of, marked_primary_phrase,
+                                      unseen_criterion_phrase)
     from ml.unseen_performance import PRIMARY, primary_among
     marked = opened_models(model_results)
     if among is not None:
@@ -383,7 +418,10 @@ def export_primary(model_results: Dict[str, Dict[str, Any]], task_type: str,
     model, tied = primary_among(model_results, marked, task_type, basis) if marked else (None, [])
     return {"model": model, "tied": list(tied), "marked": list(marked), "metric": metric,
             "criterion_name": unseen_criterion_phrase(metric, label),
-            "criterion": (marked_primary_phrase(metric, label, len(marked)) if model else "")}
+            "criterion": (marked_primary_phrase(
+                metric, label, len(marked),
+                carried_from=carried_from_of({m: model_results[m] for m in marked}))
+                if model else "")}
 
 
 def record_opening_in_provenance(model_results: Dict[str, Dict[str, Any]],
@@ -400,7 +438,7 @@ def record_opening_in_provenance(model_results: Dict[str, Dict[str, Any]],
     """
     try:
         from utils.workflow_provenance import get_provenance
-        from ml.holdout_selection import marked_phrase
+        from ml.holdout_selection import carried_from_of, marked_phrase
         prov = get_provenance()
         training = getattr(prov, "training", None)
         if training is None:
@@ -411,11 +449,13 @@ def record_opening_in_provenance(model_results: Dict[str, Dict[str, Any]],
         if len(opened) > 1 and task_type and basis is not None:
             pick = export_primary(model_results, task_type, basis)
             training.primary_model = pick["model"] or ""
-            training.selection_criteria = pick["criterion"] or marked_phrase(basis_label)
+            training.selection_criteria = pick["criterion"] or marked_phrase(
+                basis_label, carried_from_of(model_results))
         else:
             training.primary_model = opened[0] if len(opened) == 1 else ""
             if opened:
-                training.selection_criteria = marked_phrase(basis_label)
+                training.selection_criteria = marked_phrase(
+                    basis_label, carried_from_of(model_results))
         training.selected_on_holdout = False
     except Exception:
         pass  # provenance must never break the page

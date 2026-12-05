@@ -608,6 +608,7 @@ def assess_data_sufficiency(
     minority_class_size: Optional[int] = None,
     n_parameters: Optional[int] = None,
     population: str = "",
+    parameters_basis: str = "",
 ) -> Tuple[DataSufficiencyLevel, str]:
     """
     Assess data sufficiency for modeling.
@@ -698,7 +699,8 @@ def assess_data_sufficiency(
             elif epv < _ss.CAUTION_EPV:
                 _at_most(DataSufficiencyLevel.SCARCE, "the events per candidate parameter")
             narratives.append(
-                _ss.epv_sentence(epv, minority_class_size, n_parameters))
+                _ss.epv_sentence(epv, minority_class_size, n_parameters,
+                                 parameters_basis))
 
     # The row-count sentence leads. When a later check lowered the rating, it
     # does not call the sample adequate for most models: it states the count
@@ -879,7 +881,12 @@ def generate_warnings(profile: DatasetProfile) -> List[DataWarning]:
         warnings.append(DataWarning(
             category="physiologic_plausibility",
             level=WarningLevel.CAUTION,
-            short_message=f"{len(profile.physio_plausibility_flags)} physiologic flags",
+            # Each flag is one column; "1 physiologic flags" named neither the
+            # count's noun nor what was flagged.
+            short_message=(
+                f"{len(profile.physio_plausibility_flags)} "
+                f"column{'' if len(profile.physio_plausibility_flags) == 1 else 's'} "
+                f"with values outside the NHANES improbability band (p01–p99)"),
             detailed_message=(
                 "Empirical plausibility checks found values outside the NHANES "
                 "improbability band (p01\u2013p99), which is not a reference interval. "
@@ -903,9 +910,17 @@ def compute_dataset_profile(
     task_type: Optional[str] = None,
     outlier_method: str = "iqr",
     plausibility_preset: Optional[str] = None,
+    candidate_cols: Optional[List[str]] = None,
 ) -> DatasetProfile:
     """
     Compute a comprehensive dataset profile.
+
+    `candidate_cols` are the predictors that were candidates BEFORE feature
+    selection, when a selection has been applied (`feature_cols` is then the
+    kept set). Events per candidate parameter counts the candidates: sample-size
+    guidance (Riley et al., BMJ 2020) charges every parameter the selection
+    considered, not only the ones it kept, and the same report says how many
+    were screened.
     
     Args:
         df: The dataframe to profile
@@ -999,8 +1014,13 @@ def compute_dataset_profile(
     # both now call `ml.sample_size`, so the two doors cannot report different
     # numbers for the same frame (`AUDIT-020`).
     from ml import sample_size as _ss
+    _candidates = [c for c in (candidate_cols or []) if c in df.columns]
+    _screened_more = bool(_candidates) and set(_candidates) != set(feature_cols)
     n_candidate_parameters = _ss.candidate_parameters(
-        df, feature_cols)["total"]
+        df, _candidates if _screened_more else feature_cols)["total"]
+    _parameters_basis = (f"counted over the {len(_candidates)} predictors offered to "
+                         f"feature selection, before it kept {len(feature_cols)}"
+                         if _screened_more else "")
 
     # ── The population every sufficiency and dimensionality claim describes ──
     # `n` counts every row of the frame handed in. A row with no outcome value
@@ -1021,6 +1041,7 @@ def compute_dataset_profile(
         n_analysis, p, task_type or 'regression', minority_class_size,
         n_parameters=n_candidate_parameters,
         population=population_phrase,
+        parameters_basis=_parameters_basis,
     )
 
     # Events per candidate parameter

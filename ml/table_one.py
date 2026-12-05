@@ -612,5 +612,14 @@ def table1_to_latex(table_df: pd.DataFrame, caption: str = "Characteristics of s
 
 
 def table1_to_csv(table_df: pd.DataFrame) -> str:
-    """Export Table 1 to CSV."""
-    return table_df.to_csv()
+    """Table 1 as CSV, with its row labels.
+
+    The characteristics ("age, mean ± SD", "sex, n (%)") are the frame's
+    index. Written with `index=False` (as the export page did) the CSV kept the
+    numbers and lost every label, so no row said what it described. The index
+    column is headed "Characteristic" when it has no name of its own.
+    """
+    if table_df is None or table_df.empty:
+        return ""
+    return table_df.to_csv(index=True,
+                           index_label=table_df.index.name or "Characteristic")

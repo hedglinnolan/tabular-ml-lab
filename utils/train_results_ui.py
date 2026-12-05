@@ -865,15 +865,12 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
         if bl:
             primary = "RMSE" if task_type == "regression" else "AUC"
             # Plain names: "Logistic Regression" here is the baseline's own
-            # model, not the researcher's, and must not read as the same thing.
-            plain = {"Mean": "Predict the mean", "Majority Class": "Predict the majority class",
-                     "Linear Regression": "Plain linear regression",
-                     "Logistic Regression": "Plain logistic regression"}
+            # model, not the researcher's (`ml.baseline_models`).
+            from ml.baseline_models import baseline_display_name
             rows = []
             for bname, bres in bl.items():
                 met = bres.get("metrics") or {}
-                short = bname.replace("Baseline: ", "")
-                rows.append({"Baseline": plain.get(short, short),
+                rows.append({"Baseline": baseline_display_name(bname),
                              **{up.metric_label(k, _f1_name()): up.fmt_metric(k, v)
                                 for k, v in met.items()
                                 if k in ("RMSE", "MAE", "R2", "AUC", "ROC-AUC", "Accuracy", "F1")}})

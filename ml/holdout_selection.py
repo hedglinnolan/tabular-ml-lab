@@ -53,6 +53,8 @@ A claim composed in five places is a claim with five chances to drift back.
 """
 from __future__ import annotations
 
+from typing import Any
+
 #: The surface the comparison actually happened on. One word, in one place, so
 #: `validation` cannot come back through a producer nobody updated.
 HELD_OUT = "held-out"
@@ -83,20 +85,42 @@ def unseen_criterion_phrase(metric: str, basis_label: str) -> str:
     return f"the {metric} in {basis}" if basis else f"the {metric} on unseen rows"
 
 
-def marked_phrase(basis_label: str) -> str:
+def marked_phrase(basis_label: str, carried_from: str = "") -> str:
     """Why a model is the primary model once the researcher has marked it (D14).
 
     The marks are recorded in the decision log before the test set is opened,
     so the choice was made without the test set; this says on what it was made.
+
+    Marks carried from another group's run were made in that run, and the
+    decision log says so ("carried from the sex = F run"). Described as a fresh
+    review of this group's results, the sentence named a review that did not
+    happen here, so a carried mark says where it came from instead.
     """
+    carried = str(carried_from or "").strip()
+    if carried:
+        return (f"the marks carried from the {carried} run, recorded for this "
+                f"group before its test set was opened")
     basis = str(basis_label or "").strip() or "unseen rows"
     where = f"on the {basis}" if basis.startswith("validation set") else f"in {basis}"
     return (f"the researcher's review of its performance {where} and of the "
             f"validity checks, recorded before the test set was opened")
 
 
+def carried_from_of(model_results: Any) -> str:
+    """The group the opened models' marks were carried from, or ''.
+
+    Read from each opened model's own record of its opening
+    (`model_results[m]['test_opened']['carried_from']`).
+    """
+    for res in (model_results or {}).values():
+        opened = res.get("test_opened") if isinstance(res, dict) else None
+        if isinstance(opened, dict) and opened.get("carried_from"):
+            return str(opened["carried_from"])
+    return ""
+
+
 def marked_primary_phrase(metric: str, basis_label: str, n_marked: int,
-                          ranked_first: bool = True) -> str:
+                          ranked_first: bool = True, carried_from: str = "") -> str:
     """Why this marked model is the primary one, for the Methods sentence.
 
     With one model marked, the marking is the whole reason (`marked_phrase`).
@@ -104,7 +128,7 @@ def marked_primary_phrase(metric: str, basis_label: str, n_marked: int,
     unseen rows (`ml.unseen_performance.primary_among`), or the one the
     researcher named primary among them; the test set chose neither.
     """
-    base = marked_phrase(basis_label)
+    base = marked_phrase(basis_label, carried_from)
     n = int(n_marked or 0)
     if n < 2:
         return base

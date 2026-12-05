@@ -177,5 +177,8 @@ def test_train_and_compare_records_the_label_and_names_its_columns():
     assert 'up.metric_label(m, _f1_name())' in ui
     assert 'f"{_f1_name()} at 0.5 [95% CI]"' in ui
     report = _source("pages", "10_Report_Export.py")
-    assert "**Test {f1_display_name()}:**" in report
+    # The report's headline is composed by `ml.headline_metrics`, which
+    # names F1 by the recorded label.
+    assert "_report_headline(best_model_key)" in report
+    assert "f1_display_name()" in _source("ml", "headline_metrics.py")
     assert "rename(columns={'F1': f1_display_name()})" in report
