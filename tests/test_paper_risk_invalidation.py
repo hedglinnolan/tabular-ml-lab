@@ -474,10 +474,10 @@ class TestAudit042CountMatchesList:
         ledger = self._ledger()
         text = ledger.narrative_for_report()
 
-        assert "identified 1 " in text, (
+        assert "records 1 observation " in text, (
             f"the count still includes activity records:\n{text}")
-        assert "0 were addressed during the modeling workflow" in text
-        assert "Addressed observations:" not in text, (
+        assert "0 were acted on during the workflow" in text
+        assert "Acted on during the workflow:" not in text, (
             "a count above an empty list is the assertion this row is about")
 
     def test_the_second_producer_reads_the_same_filter(self):
@@ -491,9 +491,13 @@ class TestAudit042CountMatchesList:
         assert ledger.narrative_summary() == {
             "total": 1, "resolved": 0, "unresolved": 1}
 
+        # The strengths line now reads the data findings only, a subset of the
+        # narrative-worthy resolved entries (the seal and the pipeline build
+        # are steps, not findings).
+        assert ledger.data_findings_acted_on() == 0
         page10 = (REPO / "pages" / "10_Report_Export.py").read_text(encoding="utf-8")
-        strengths = page10.index('f"Systematic data quality audit: {_resolved_count}')
-        assert "_resolved_count = _report_ledger.narrative_summary()" in \
+        strengths = page10.index('f"Systematic data quality audit: {_resolved_count} data "')
+        assert "_resolved_count = _report_ledger.data_findings_acted_on()" in \
             page10[strengths - 900:strengths], (
                 "the strengths line counts activity records as addressed "
                 "observations")
@@ -511,10 +515,11 @@ class TestAudit042CountMatchesList:
             resolution_details={"action_type": "transform", "columns_affected": ["glucose"]},
         ))
         text = ledger.narrative_for_report()
-        assert "identified 2 " in text
-        assert "1 were addressed" in text
-        assert "Addressed observations:" in text
-        assert "1 were documented and accepted" in text
+        assert "records 2 observations " in text
+        assert "1 was acted on" in text
+        assert "Acted on during the workflow:" in text
+        assert "1 was recorded and accepted" in text
+        assert ledger.data_findings_acted_on() == 1
 
 
 # ── MINE-010 / STATE-044: unknown means changed ───────────────────────────

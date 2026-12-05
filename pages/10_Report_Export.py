@@ -2295,11 +2295,16 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     # addressed" three lines from a narrative built with _is_narrative_worthy —
     # six button presses, "6 observation(s) identified and addressed", narrative
     # says 0. One filter feeds both.
-    _resolved_count = _report_ledger.narrative_summary()["resolved"]
+    #
+    # And only findings ABOUT THE DATA: the narrative-worthy resolved entries
+    # include the test-set seal and the preprocessing build, which are steps,
+    # not observations, so a session that acted on no data finding claimed two.
+    _resolved_count = _report_ledger.data_findings_acted_on()
     if _resolved_count > 0:
         strength_items.append(
-            f"Systematic data quality audit: {_resolved_count} observation(s) "
-            f"identified and addressed with documented provenance"
+            f"Systematic data quality audit: {_resolved_count} data "
+            f"finding{'' if _resolved_count == 1 else 's'} identified and "
+            f"addressed with documented provenance"
         )
     if pipelines_by_model and len(pipelines_by_model) > 1:
         strength_items.append("Per-model preprocessing pipelines tailored to each model family's assumptions")

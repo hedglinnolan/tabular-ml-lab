@@ -583,6 +583,21 @@ CATEGORIES = (
 
 SEVERITIES = ("blocker", "warning", "info", "opportunity")
 
+#: The categories that are findings about the data itself, as opposed to the
+#: study design, the method or the models' results.
+DATA_FINDING_CATEGORIES = ("data_quality", "distribution", "relationship", "sufficiency")
+
+
+def _join_finding(finding: str, implication: str) -> str:
+    """A finding and its implication in one line, without a ".:" between them."""
+    finding = str(finding or "").strip()
+    implication = str(implication or "").strip()
+    if not implication:
+        return finding
+    if finding.endswith((".", "!", "?")):
+        return f"{finding} {implication}"
+    return f"{finding}: {implication}"
+
 # Page identifiers used throughout the app
 PAGES = (
     "01_Upload_and_Audit",
@@ -1396,6 +1411,19 @@ class InsightLedger:
             "unresolved": sum(1 for i in worthy if not i.resolved),
         }
 
+    def data_findings_acted_on(self) -> int:
+        """How many findings ABOUT THE DATA were acted on.
+
+        `narrative_summary()["resolved"]` counts every resolved entry a
+        narrative may name, which includes workflow steps recorded as resolved
+        — the test-set seal at upload, the preprocessing build. A sentence
+        claiming data-quality observations were "identified and addressed"
+        counted those two as findings. This counts only the data categories.
+        """
+        return sum(1 for i in self._insights
+                   if i.resolved and self._is_narrative_worthy(i)
+                   and i.category in DATA_FINDING_CATEGORIES)
+
     def narrative_for_report(self) -> str:
         """Generate a concise methods-section narrative.
 
@@ -1412,16 +1440,25 @@ class InsightLedger:
         unresolved = [i for i in self.get_unresolved()
                       if self._is_narrative_worthy(i)]
 
+        # Not "Exploratory analysis identified N data observations": the
+        # entries come from every page — the test-set seal, the preprocessing
+        # build, overfitting and cross-validation notes from training, interval
+        # notes from the test set — and the counts are each their own noun.
+        def _were(n: int) -> str:
+            return "was" if n == 1 else "were"
         lines = []
         lines.append(
-            f"Exploratory analysis identified {len(worthy)} "
-            f"data observations. {len(resolved)} were addressed during the "
-            f"modeling workflow; {len(unresolved)} were documented and accepted."
+            f"The analysis ledger records "
+            f"{len(worthy)} observation{'' if len(worthy) == 1 else 's'} made "
+            f"across the workflow (data checks, preprocessing, training and "
+            f"test-set results). {len(resolved)} {_were(len(resolved))} acted on "
+            f"during the workflow; {len(unresolved)} {_were(len(unresolved))} "
+            f"recorded and accepted."
         )
 
         if resolved:
             lines.append("")
-            lines.append("Addressed observations:")
+            lines.append("Acted on during the workflow:")
             for i in resolved:
                 if i.resolution_details.get("action_type"):
                     detail_prose = format_resolution_detail(
@@ -1436,10 +1473,10 @@ class InsightLedger:
 
         if unresolved:
             lines.append("")
-            lines.append("Accepted/unresolved observations:")
+            lines.append("Recorded and accepted:")
             for i in unresolved:
                 lines.append(
-                    f"  - [{i.severity.upper()}] {i.finding}: {i.implication}"
+                    f"  - [{i.severity.upper()}] {_join_finding(i.finding, i.implication)}"
                 )
 
         return "\n".join(lines)
