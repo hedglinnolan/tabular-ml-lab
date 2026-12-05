@@ -1,4 +1,4 @@
-# Tabular ML Lab — Setup Script (Windows PowerShell)
+﻿# Tabular ML Lab — Setup Script (Windows PowerShell)
 
 Write-Host "🔬 Setting up Tabular ML Lab..." -ForegroundColor Cyan
 
