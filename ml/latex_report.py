@@ -766,8 +766,14 @@ def _metrics_to_latex_table(
     task_type: str = "regression",
     bootstrap_results: Optional[Dict] = None,
     headlines: Optional[Dict[str, Any]] = None,
+    sealed: bool = True,
 ) -> str:
-    """Generate a LaTeX metrics comparison table with width containment."""
+    """Generate a LaTeX metrics comparison table with width containment.
+
+    `sealed` False (no test set sealed at upload) drops "held-out" from the
+    caption: the test rows were seen by the target-aware steps.
+    """
+    held = "held-out " if sealed else ""
     if task_type != "regression" and headlines and any(headlines.get(n) for n in model_results):
         header, rows = _headline_latex_table(model_results, headlines)
         if header:
@@ -777,7 +783,7 @@ def _metrics_to_latex_table(
             note = (" F1 and accuracy are read at the 0.5 probability threshold."
                     if any("threshold" in h for h in header) else "")
             lines = [r"\begin{table}[htbp]", r"\begin{spacing}{1.0}", r"\centering",
-                     r"\caption{Model performance on the held-out test set." + note + "}",
+                     r"\caption{Model performance on the " + held + "test set." + note + "}",
                      r"\label{tab:model_performance}",
                      r"\begin{adjustbox}{max width=\textwidth}", r"\footnotesize",
                      r"\begin{tabular}{" + col_spec + "}", r"\toprule",
@@ -788,14 +794,14 @@ def _metrics_to_latex_table(
             return "\n".join(lines)
     if task_type == "regression":
         metric_names = ["RMSE", "MAE", "R2", "MedianAE"]
-        caption = "Model performance on the held-out test set (regression metrics)."
+        caption = f"Model performance on the {held}test set (regression metrics)."
     else:
         # 'ROC-AUC' is the key ml/eval.py writes. This list said 'AUC', which
         # no classification result ever contained, so the filter below dropped
         # the discipline's headline metric from every manuscript table while
         # the app and the markdown report showed it.
         metric_names = ["Accuracy", "F1", "ROC-AUC"]
-        caption = "Model performance on the held-out test set (classification metrics)."
+        caption = f"Model performance on the {held}test set (classification metrics)."
 
     # Determine which metrics are actually present
     all_metrics = set()
@@ -1220,10 +1226,13 @@ def generate_latex_report(
                 f"The primary model was \\textbf{{{_escape_latex(_model_display_name(best_model_by_metric))}}}, "
                 f"chosen on {_escape_latex(why)}."
             )
-        sections.append("Table \\ref{tab:model_performance} summarizes held-out performance across the evaluated models.")
+        _held = "held-out " if (manuscript_context or {}).get('test_set_sealed', True) else ""
+        sections.append(f"Table \\ref{{tab:model_performance}} summarizes {_held or 'test-set '}"
+                        f"performance across the evaluated models.")
         sections.append(_metrics_to_latex_table(
             model_results, task_type, bootstrap_results,
-            headlines=(manuscript_context or {}).get('test_headline_by_model')))
+            headlines=(manuscript_context or {}).get('test_headline_by_model'),
+            sealed=bool((manuscript_context or {}).get('test_set_sealed', True))))
 
         baselines = manuscript_facts.get('baseline_results') or {}
         if baselines:
@@ -1238,7 +1247,7 @@ def generate_latex_report(
                     b_recipes.append(recipe)
             sections.append(
                 "For reference, null and simple baseline models evaluated on the same "
-                "held-out test set achieved: " + "; ".join(b_parts) + "."
+                + _held + "test set achieved: " + "; ".join(b_parts) + "."
             )
             # `MODELS-009`: "the same held-out test set" is true and "the same
             # preprocessing" is not — the baselines have their own fixed recipe.

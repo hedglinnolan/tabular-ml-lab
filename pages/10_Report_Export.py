@@ -765,6 +765,9 @@ def _build_manuscript_context(
         # (stability selection's q, cutoff and bound; the rows explainability
         # and sensitivity used), whether the LASSO kept a predictor any class
         # used, and each model's imputation as its pipeline was built.
+        # Whether a test set was sealed at upload; without one nothing scored on
+        # the test rows is held-out, and the draft says so.
+        'test_set_sealed': _test_set_sealed(),
         'logged_steps': _logged_steps,
         # The versions the reproducibility manifest records, for the Methods.
         'software_versions': _software_versions(),
@@ -1616,6 +1619,21 @@ def _build_validation_report_text(bundle: Dict[str, Any]) -> str:
     return "\n".join(line for line in report_lines if line is not None)
 
 
+def _test_set_sealed() -> bool:
+    """Whether a test set was sealed at upload (the lockbox exists).
+
+    Exploratory mode is disclosed on its own; this is the case where nothing was
+    sealed at all, and the test rows were seen by the target-aware steps.
+    """
+    from utils.test_lockbox import get_lockbox, is_exploratory
+    return get_lockbox() is not None or is_exploratory()
+
+
+def _held_word() -> str:
+    """'held-out ' when a test set was sealed at upload, else ''."""
+    return "held-out " if _test_set_sealed() else ""
+
+
 def _report_headline(model_key: str) -> List[Tuple[str, str, Optional[Tuple[float, float]]]]:
     """One opened model's test-set headline for report.md (`ml.headline_metrics`)."""
     from ml.headline_metrics import headline_by_model
@@ -1945,7 +1963,7 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
             primary_val = best_model['metrics'].get('RMSE')
             if primary_val is not None:
                 report_lines.append(
-                    f"Primary model: **{_export_model_label(best_model_key)}**, RMSE = {primary_val:.4f} on the held-out test set."
+                    f"Primary model: **{_export_model_label(best_model_key)}**, RMSE = {primary_val:.4f} on the {_held_word()}test set."
                 )
                 report_lines.append("")
         else:
@@ -1953,8 +1971,8 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
             _said = _prose(_report_headline(best_model_key))
             if _said:
                 report_lines.append(
-                    f"Primary model: **{_export_model_label(best_model_key)}**. On the held-out "
-                    f"test set it had {_said}.")
+                    f"Primary model: **{_export_model_label(best_model_key)}**. On the "
+                    f"{_held_word()}test set it had {_said}.")
                 report_lines.append("")
     
     # Metrics table
@@ -2089,7 +2107,7 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     if _baselines_for_report:
         report_lines.append("### Baseline Comparison")
         report_lines.append("")
-        report_lines.append("Null and simple baselines, evaluated on the same held-out test set "
+        report_lines.append(f"Null and simple baselines, evaluated on the same {_held_word()}test set "
                             "(original target scale):")
         report_lines.append("")
         _b_metric_names = sorted({m for b in _baselines_for_report.values() for m in b.get('metrics', {})})
@@ -2364,7 +2382,8 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
                             if p[0] == "AUC" or p[0].startswith("Calibration")])
         if _said:
             report_lines.append(
-                f"The {_export_model_label(best_model_key)} achieved {_said} on held-out data. "
+                f"The {_export_model_label(best_model_key)} achieved {_said} on "
+                f"{'held-out' if _held_word() else 'test-set'} data. "
                 "[PLACEHOLDER: Interpret this performance in clinical context]"
             )
         else:
@@ -2528,6 +2547,9 @@ def generate_report(export_ctx: Dict[str, Any], title: str = "Tabular ML Lab Rep
     report_lines.append("- This report was generated automatically by Tabular ML Lab")
     from utils.paper_marks import export_test_set_sentence as _test_set_sentence
     report_lines.append(f"- {_test_set_sentence(_all_model_results, _export_model_label)}")
+    if not _test_set_sealed():
+        from ml.narrative_engine import _NO_SEAL_SENTENCE
+        report_lines.append(f"- {_NO_SEAL_SENTENCE}")
     if pipelines_by_model:
         report_lines.append("- Preprocessing was applied per model (see Preprocessing section)")
     else:

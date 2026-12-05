@@ -297,6 +297,18 @@ _TRANSFORM_LABELS = {
 }
 
 
+#: Said when no test set was sealed at upload (`test_set_sealed` False).
+_NO_SEAL_SENTENCE = (
+    "No test set was sealed at upload: the test partition was drawn at Train & "
+    "Compare, after the target-aware steps (exploratory target views, feature "
+    "engineering, feature selection) had seen every row, so the test-set results "
+    "reported here are not held-out performance.")
+_NO_SEAL_LIMITATION = (
+    "no test set was sealed at upload, so the test rows were seen by the "
+    "target-aware steps before the models were scored on them; the test-set "
+    "results are not held-out performance and may be optimistically biased")
+
+
 def _count_phrase(count: int, singular: str, plural: Optional[str] = None) -> str:
     """Return a count-aware noun phrase."""
     noun = singular if count == 1 else (plural or f"{singular}s")
@@ -873,6 +885,12 @@ class NarrativeEngine:
         if self.manuscript_context.get("exploratory_mode"):
             self.ctx["exploratory_mode"] = True
 
+        # Whether a test set was sealed at upload. Without one, the test rows
+        # were drawn at Train & Compare after feature engineering and selection
+        # had seen every row, and nothing scored on them is held-out.
+        if "test_set_sealed" in self.manuscript_context:
+            self.ctx["test_set_sealed"] = bool(self.manuscript_context["test_set_sealed"])
+
     def _gen_study_design(self) -> str:
         """Study design: task type, sample size, split strategy."""
         parts = []
@@ -1009,6 +1027,9 @@ class NarrativeEngine:
                 f"Prior to analysis, {len(cleaning)} data cleaning operations were performed"
                 f"{f', removing {total_removed:,} observations' if total_removed > 0 else ''}."
             )
+
+        if self.ctx.get("test_set_sealed") is False and not self.ctx.get("exploratory_mode"):
+            parts.append(_NO_SEAL_SENTENCE)
 
         # The quarantine timing is the study design's strongest methodological
         # guarantee — state it explicitly when the lockbox governed the run.
@@ -2052,7 +2073,7 @@ class NarrativeEngine:
                 r2 = best_metrics.get("R2")
                 if r2 is not None:
                     headline = f"R² = {self._fmt_param(r2)}"
-                    lead = f"{_named} achieved {headline} on the held-out test set"
+                    lead = f"{_named} achieved {headline} on the {self._held()}test set"
                     if r2 >= 0:
                         lead += (f", accounting for {int(r2*100)}% of variance "
                                  f"in {target_name}. ")
@@ -2060,7 +2081,8 @@ class NarrativeEngine:
                         # A negative R² is worse than predicting the mean — say so
                         # rather than dressing it up.
                         lead += (", which is below a mean-only baseline: the model "
-                                 "did not explain outcome variance in held-out data. ")
+                                 f"did not explain outcome variance in "
+                                 f"{'held-out' if self._held() else 'test-set'} data. ")
                     parts.append(lead)
                 else:
                     parts.append(f"{model_label} was selected as the primary model. ")
@@ -2074,7 +2096,7 @@ class NarrativeEngine:
                           if p[0] == "AUC" or p[0].startswith("Calibration")]
                 headline = prose(_parts)
                 if headline:
-                    parts.append(f"{_named} achieved {headline} on the held-out test set. ")
+                    parts.append(f"{_named} achieved {headline} on the {self._held()}test set. ")
                 else:
                     parts.append(f"{model_label} was selected as the primary model. ")
         
@@ -2160,6 +2182,8 @@ class NarrativeEngine:
             # `[:5]` removed — so the one limitation that is about the whole
             # study rather than about a single column disappeared from exactly
             # the manuscripts that had the most to disclose.
+            if self.ctx.get("test_set_sealed") is False and not self.ctx.get("exploratory_mode"):
+                limitations = [_NO_SEAL_LIMITATION] + list(limitations)
             if self.ctx.get("exploratory_mode"):
                 limitations = [
                     "the analysis was run in exploratory mode: the held-out test "
@@ -2237,6 +2261,9 @@ class NarrativeEngine:
 
             parts.append("\n")
         else:
+            # The study-wide caveat stands without a ledger to draw from.
+            if self.ctx.get("test_set_sealed") is False and not self.ctx.get("exploratory_mode"):
+                parts.append(f"**Limitations:** {_NO_SEAL_LIMITATION}. ")
             parts.append(
                 "[AUTHOR REQUIRED — Discuss methodological strengths "
                 "(e.g., sample size, data quality, validation approach) and limitations "
@@ -2271,7 +2298,7 @@ class NarrativeEngine:
         if primary_model and headline:
             parts.append(
                 f"In this dataset, {self._model_name(primary_model)} predicted "
-                f"{target_name} with {headline} on the held-out test set. "
+                f"{target_name} with {headline} on the {self._held()}test set. "
             )
         elif primary_model:
             parts.append(
@@ -2426,6 +2453,10 @@ class NarrativeEngine:
                     f"the test set.")
         return (f"{names} were marked for the paper; only they were scored on "
                 f"the test set.")
+
+    def _held(self) -> str:
+        """'held-out ' when a test set was sealed at upload, else ''."""
+        return "" if self.ctx.get("test_set_sealed") is False else "held-out "
 
     def _no_primary_sentence(self) -> str:
         """Why no primary model was named, from what the export recorded.
