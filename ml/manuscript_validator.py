@@ -431,9 +431,15 @@ def validate_manuscript_bundle(
     )
 
     expected_feature_names = context.get("feature_names_for_manuscript") or []
+    # Identifier and join-key columns are kept out of Table 1 on purpose
+    # (`utils.table1_settings.export_table1_features`), and so is the column
+    # Table 1 is stratified by, which becomes its columns rather than a row.
+    from utils.table1_settings import is_identifier_column
+    _strata = context.get("table1_group")
     missing_table1_features = [
         feature_name for feature_name in expected_feature_names
-        if not _table1_contains_feature(table1_df, feature_name)
+        if not is_identifier_column(feature_name) and feature_name != _strata
+        and not _table1_contains_feature(table1_df, feature_name)
     ]
     checks.append(
         ManuscriptValidationCheck(

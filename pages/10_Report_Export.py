@@ -95,6 +95,7 @@ from utils.paper_marks import opened_results as _opened_results
 from utils.paper_marks import opened_models as _opened_models
 from utils.paper_marks import restored_openings as _restored_openings
 from ml.headline_metrics import headline_by_model as _headline_by_model
+from utils.table1_settings import export_table1_settings as _export_table1_settings
 _all_model_results = st.session_state.get('model_results', {}) or {}
 model_results = _opened_results(_all_model_results)
 if _all_model_results and not model_results:
@@ -814,6 +815,9 @@ def _build_manuscript_context(
                                  or st.session_state.get('exploratory_used', False)),
         # One sample-size sentence for both exports, with its AUDIT-022 gate:
         # the markdown report and the LaTeX Strengths read this, not their own.
+        # The column Table 1 is stratified by (EDA's parked choice), so the
+        # Table 1 check does not look for it among the rows.
+        'table1_group': _export_table1_settings()['group'],
         'sample_size_claim': _export_sample_size_claim({
             'analysis_total': train_n + val_n + test_n,
             'train_n': train_n, 'val_n': val_n, 'test_n': test_n,
@@ -974,9 +978,18 @@ def _build_manuscript_table1(
     if analysis_df.empty or not feature_names:
         return None, {}, None
 
-    grouping_var = st.session_state.get('table1_group')
+    # EDA's Table 1 settings, parked where they outlive the EDA widgets: the
+    # widget keys this read are removed as soon as EDA is left, so the export's
+    # Table 1 was never stratified and never showed SMD or tests by choice.
+    from utils.table1_settings import export_table1_features, export_table1_settings
+    _t1 = export_table1_settings()
+    grouping_var = _t1['group']
     if grouping_var in (None, "None") or grouping_var not in analysis_df.columns:
         grouping_var = None
+    # Identifiers and join keys describe no one: "patient_id, median [IQR]".
+    feature_names = [f for f in export_table1_features(feature_names) if f != grouping_var]
+    if not feature_names:
+        return None, {}, None
 
     from ml.table_one import generate_feature_table1
 
@@ -984,9 +997,9 @@ def _build_manuscript_table1(
         analysis_df,
         feature_names,
         grouping_var=grouping_var,
-        show_pvalues=st.session_state.get('table1_pval', True),
-        show_smd=st.session_state.get('table1_smd', False),
-        show_missing=st.session_state.get('table1_miss', True),
+        show_pvalues=_t1['show_pvalues'],
+        show_smd=_t1['show_smd'],
+        show_missing=_t1['show_missing'],
     )
     if table1_df is None or table1_df.empty:
         return None, table1_metadata, table1_config
