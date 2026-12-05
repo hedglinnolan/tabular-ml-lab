@@ -1642,7 +1642,7 @@ def _test_set_sealed() -> bool:
     """Whether a test set was sealed at upload (the lockbox exists).
 
     Exploratory mode is disclosed on its own; this is the case where nothing was
-    sealed at all, and the test rows were seen by the target-aware steps.
+    sealed at all, and any target-aware step run before training saw the test rows.
     """
     from utils.test_lockbox import get_lockbox, is_exploratory
     return get_lockbox() is not None or is_exploratory()

@@ -352,16 +352,18 @@ AUTHOR_ONLY_ITEMS = {
 }
 
 
-#: Said when no test set was sealed at upload (`test_set_sealed` False).
+#: Said when no test set was sealed at upload (`test_set_sealed` False). "Any
+#: ... run": the export does not know which target-aware steps the session ran,
+#: so it names none as having happened.
 _NO_SEAL_SENTENCE = (
     "No test set was sealed at upload: the test partition was drawn at Train & "
-    "Compare, after the target-aware steps (exploratory target views, feature "
-    "engineering, feature selection) had seen every row, so the test-set results "
-    "reported here are not held-out performance.")
+    "Compare, so any target-aware step run before it (exploratory target views, "
+    "feature engineering, feature selection) saw the test rows, and the test-set "
+    "results reported here cannot be called held-out performance.")
 _NO_SEAL_LIMITATION = (
-    "no test set was sealed at upload, so the test rows were seen by the "
-    "target-aware steps before the models were scored on them; the test-set "
-    "results are not held-out performance and may be optimistically biased")
+    "no test set was sealed at upload, so any target-aware step run before "
+    "training saw the test rows; the test-set results cannot be called held-out "
+    "performance and may be optimistically biased")
 
 
 def _count_phrase(count: int, singular: str, plural: Optional[str] = None) -> str:
@@ -947,8 +949,8 @@ class NarrativeEngine:
             self.ctx["exploratory_mode"] = True
 
         # Whether a test set was sealed at upload. Without one, the test rows
-        # were drawn at Train & Compare after feature engineering and selection
-        # had seen every row, and nothing scored on them is held-out.
+        # were drawn at Train & Compare, so any target-aware step run before
+        # that saw them, and nothing scored on them can be called held-out.
         if "test_set_sealed" in self.manuscript_context:
             self.ctx["test_set_sealed"] = bool(self.manuscript_context["test_set_sealed"])
 

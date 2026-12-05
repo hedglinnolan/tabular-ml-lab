@@ -772,7 +772,7 @@ def _metrics_to_latex_table(
     """Generate a LaTeX metrics comparison table with width containment.
 
     `sealed` False (no test set sealed at upload) drops "held-out" from the
-    caption: the test rows were seen by the target-aware steps.
+    caption: any target-aware step run before training saw the test rows.
     """
     held = "held-out " if sealed else ""
     if task_type != "regression" and headlines and any(headlines.get(n) for n in model_results):
