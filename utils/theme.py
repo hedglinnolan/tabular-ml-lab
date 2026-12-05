@@ -924,6 +924,12 @@ def render_sidebar_workflow(current_page: str = ""):
         # Session save/load controls
         render_session_controls()
 
+        # Rendered here, the one sidebar every page draws, and only when a
+        # desktop starter or run.sh / run.ps1 started the server: never on a
+        # shared deployment, where one click would stop it for everyone.
+        from utils.local_launch import render_quit_control
+        render_quit_control()
+
         st.markdown("---")
 
 
