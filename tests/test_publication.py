@@ -40,18 +40,24 @@ def _isolated_session_state():
 
 
 def test_tripod_tracker():
+    """TRIPOD+AI: the count covers only the items the app can help with."""
     tracker = TRIPODTracker()
     done, total = tracker.get_progress()
     assert done == 0
-    assert total == len(TRIPOD_ITEMS)
+    app_side = [i for i in TRIPOD_ITEMS if i["owner"] != "researcher"]
+    # 6b and 26 are the researcher's when the app recorded nothing for them.
+    assert total == len(app_side) - 2
 
     tracker.mark_complete("outcome_defined", note="Glucose level", page_ref="Upload")
     done, total = tracker.get_progress()
     assert done == 1
+    # An item the app cannot know cannot be ticked by the app.
+    tracker.mark_complete("funding", note="ticked by hand")
+    assert tracker.get_progress()[0] == 1
 
     df = tracker.get_checklist_df()
-    assert len(df) == len(TRIPOD_ITEMS)
-    assert "✅" in df["Status"].values
+    assert len(df) == len(TRIPOD_ITEMS) == 65
+    assert df["Status"].str.startswith("◐").sum() == 1
 
 
 def test_methods_section():

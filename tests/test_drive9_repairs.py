@@ -269,7 +269,7 @@ def _entry(**kw):
 
 
 def test_d9_04_a_dtype_recode_does_not_certify_the_missing_data_item():
-    """TRIPOD 9 is how missing values were HANDLED; this left them all blank."""
+    """TRIPOD+AI 11 is how missing values were HANDLED; this left them all blank."""
     from utils.insight_ledger import tripod_keys_certified
 
     recode = _entry(
@@ -312,7 +312,11 @@ def test_d9_04_the_imputation_record_does_certify_it():
 
 
 def test_d9_04_one_explainability_line_certifies_neither_15a_nor_19a():
-    """An importance ranking is not the model, and it is not the Discussion."""
+    """An importance ranking is not the model, and it is not the Discussion.
+
+    TRIPOD+AI numbers these 22 (the full model) and 25 (the interpretation),
+    and 25 is the researcher's: no decision-log entry can certify it.
+    """
     from utils.insight_ledger import tripod_keys_certified
 
     explain = _entry(
@@ -323,7 +327,7 @@ def test_d9_04_one_explainability_line_certifies_neither_15a_nor_19a():
         resolution_details={"analyses": ["permutation_importance", "shap"],
                             "models": ["logreg", "rf", "histgb_clf"]},
     )
-    assert explain.tripod_keys == ["full_model", "interpretation"], explain.tripod_keys
+    assert explain.tripod_keys == ["full_model"], explain.tripod_keys
     certified = tripod_keys_certified(explain)
     assert "full_model" not in certified, (
         "a permutation-importance run ticked 'Present the full prediction model "
@@ -357,14 +361,15 @@ def test_d9_04_each_tick_can_name_the_entry_that_certified_it():
 
 def test_d9_04_the_missing_data_tick_reads_where_the_strategy_lives():
     """`preprocessing_config` has held no `numeric_imputation` since per-model."""
-    page = _source("pages/10_Report_Export.py")
-    block = page[page.index("prep_config = st.session_state.get('preprocessing_config'"):]
-    block = block[:block.index("done, total = tracker.get_progress()")]
-    assert "preprocessing_config_by_model" in block, (
+    import inspect
+    from ml import tripod_ai
+    check = inspect.getsource(tripod_ai._check_missing_data)
+    assert "preprocessing_config_by_model" in check, (
         "the missing-data tick still reads a key the per-model preprocessing "
         "config does not carry, so it never fires and the item is certified by "
         "whatever else happens to hold the key")
-    assert "get_tripod_evidence" in page, page[:0]
+    assert "get_tripod_evidence" in inspect.getsource(tripod_ai), "the decision log fallback"
+    assert "TRIPODTracker.from_session" in _source("pages/10_Report_Export.py")
 
 
 # ── D9-05 · both counts name their universe ──────────────────────────────────

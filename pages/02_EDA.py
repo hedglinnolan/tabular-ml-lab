@@ -30,6 +30,7 @@ from utils.session_state import (
     TaskTypeDetection, CohortStructureDetection, log_methodology
 )
 from utils.storyline import render_breadcrumb, render_page_navigation
+from utils.faq_links import render_faq_link
 from data_processor import get_numeric_columns
 from utils.perf_cache import cached_numeric_summary, cached_target_correlations
 from utils.theme import (
@@ -1251,6 +1252,7 @@ with _eda_tabs[1]:
                      f"Informative missingness — none of the {_mt['n_tested']} columns tested track {target_col}"),
                     expanded=bool(_mt_sig),
                 ):
+                    render_faq_link("missingness-screen")
                     st.caption(
                         f"Each row compares **{target_col}** between the rows where that column is "
                         f"missing and the rows where it is present. A real gap means the values are "
@@ -2085,6 +2087,7 @@ with _eda_tabs[2]:
                     else:
                         _labels = _fit["labels"]
                         _stability = _clus.seed_stability(_X, int(_k_choice))
+                        render_faq_link("clustering-stability")
 
                         # -- Sizes and stability, above the profile ------------
                         _size_rows = []
@@ -2206,6 +2209,7 @@ with _eda_tabs[2]:
                                     )
 
                         with _km_tabs[3]:
+                            render_faq_link("clustering-and-the-outcome")
                             if not _has_target:
                                 st.caption("No target selected, so there is nothing held out to test against.")
                             else:
@@ -2489,8 +2493,9 @@ if regime.show_macro_shape and numeric_features:
                         source_page="02_EDA", category="topology", severity="opportunity",
                         finding=f"Persistent loops detected in data manifold (H₁ max persistence = {h1_info['max_persistence']:.3f})",
                         implication="Data has non-trivial topological structure that linear models cannot capture",
-                        recommended_action="Consider TDA features in Feature Engineering",
-                        relevant_pages=["03_Feature_Engineering"],
+                        recommended_action=("Compare a flexible model (for example a tree ensemble) "
+                                            "with a linear one on cross-validation"),
+                        relevant_pages=["06_Train_and_Compare"],
                         resolved=True, resolved_by="Positive signal — no action needed",
                         resolved_on_page="02_EDA", auto_generated=True,
                     ))
@@ -2739,8 +2744,19 @@ ACTION_NEXT_STEPS = {
 }
 
 
+#: The Technical FAQ entry for each diagnostic that has one.
+_FAQ_FOR_ACTION = {
+    "plausibility_check": "plausibility-band",
+    "normality_residuals": "residual-normality",
+    "multicollinearity_vif": "variance-inflation-factor",
+    "influence_diagnostics": "leverage-and-cooks-distance",
+}
+
+
 def _run_and_show(action_id: str, title: str, run_action: str):
     """Run a diagnostic and display its figures, narrative, and next step."""
+    if action_id in _FAQ_FOR_ACTION:
+        render_faq_link(_FAQ_FOR_ACTION[action_id])
     from utils.llm_ui import build_llm_context, build_eda_full_results_context, render_interpretation_with_llm_button, gather_session_context
 
     # MERGE NOTE: `tab_key` went with main's tab strip, so the key prefix is
@@ -3028,6 +3044,7 @@ else:
 st.markdown("---")
 with st.expander("📄 Table 1 — Publication Summary", expanded=False):
     st.caption("Academic/publication-oriented cohort summary with CSV and LaTeX export.")
+    render_faq_link("table-one")
 
     from ml.table_one import Table1Config, generate_table1, table1_to_csv, table1_to_latex
     from data_processor import get_categorical_columns

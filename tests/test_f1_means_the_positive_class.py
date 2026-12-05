@@ -93,8 +93,8 @@ def test_a_resample_missing_the_positive_class_is_not_scored_on_the_other_class(
 
 def test_the_label_names_the_class_or_says_macro():
     from ml.eval import f1_label
-    assert f1_label(["no", "yes"], positive_name="yes") == "F1 (positive class: yes)"
-    assert f1_label([0, 1]) == "F1 (positive class: 1)"
+    assert f1_label(["no", "yes"], positive_name="yes") == "F1 (event: yes)"
+    assert f1_label([0, 1]) == "F1 (event: 1)"
     assert f1_label([0, 1, 2]) == "Macro F1"
 
 
@@ -111,8 +111,8 @@ def test_the_eda_probe_names_its_f1():
     tables = [f[1] for f in result.get("figures", []) if f[0] == "table"]
     cols = set().union(*[set(t.columns) for t in tables]) if tables else set()
     assert "F1 (weighted)" not in cols
-    # 'yes' is class 1 because it sorts after 'no', and the label says so.
-    assert "F1 (positive class: y = yes, chosen alphabetically)" in cols
+    # 'yes' is the conventional event of a yes/no outcome, and the label says so.
+    assert "F1 (event: yes)" in cols
 
 
 def _source(*parts):

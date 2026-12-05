@@ -18,6 +18,7 @@ from utils.session_state import (
 )
 from ml.splits import SplitIdentityError
 from utils.storyline import render_breadcrumb, render_page_navigation
+from utils.faq_links import render_faq_link
 from ml.estimator_utils import is_estimator_fitted
 from ml.model_registry import get_registry
 from ml.pipeline import get_feature_names_after_transform
@@ -290,9 +291,14 @@ def _get_pipeline_and_data(name, rows):
                     y_raw = np.asarray(y_rows)
                 else:
                     y_raw = raw_candidate[data_config.target_col].values
-                    # Encode string labels to match what the model was trained on
+                    # Encode the labels as the model was trained on them. A
+                    # two-class outcome is encoded with its event as 1 whatever
+                    # its dtype (`ml.event_class.EventEncoder`), so a 0/1
+                    # outcome whose event is 0 is recoded here too.
                     label_encoder = st.session_state.get('target_label_encoder')
-                    if label_encoder is not None and y_raw.dtype == object:
+                    from ml.event_class import EventEncoder as _EventEncoder
+                    if label_encoder is not None and (
+                            y_raw.dtype == object or isinstance(label_encoder, _EventEncoder)):
                         y_raw = label_encoder.transform(y_raw)
 
                 if len(X_raw.columns) > 0:
@@ -1432,6 +1438,7 @@ with _explain_tabs[0]:
 
                 # ── Permutation Importance Tab ──────────────────────
                 with analysis_tabs[0]:
+                    render_faq_link("permutation-importance")
                     if _perm_rec:
                         pd_info = _perm_rec
                         _rows_note = caption_for(pd_info.get('rows'))
@@ -1509,6 +1516,7 @@ with _explain_tabs[0]:
 
                 # ── SHAP Tab ────────────────────────────────────────
                 with analysis_tabs[1]:
+                    render_faq_link("shap-values")
                     if _shap_rec:
                         import matplotlib
                         matplotlib.use('Agg')
@@ -1751,6 +1759,7 @@ with _explain_tabs[0]:
 
                 # ── Partial Dependence Tab ──────────────────────────
                 with analysis_tabs[2]:
+                    render_faq_link("partial-dependence")
                     if _pdp_rec:
                         pd_info = _pdp_rec
                         _pdp_n = int((pd_info.get('rows') or {}).get('n') or 0)
@@ -1918,6 +1927,7 @@ with _explain_tabs[0]:
     # ════════════════════════════════════════════════════════════════
 with _explain_tabs[1]:
     st.header("Bland–Altman Plot")
+    render_faq_link("bland-altman")
     with st.expander("What is a Bland–Altman Plot?", expanded=False):
         st.markdown(
             "Compares **agreement** between two measurement methods (e.g. two models' predictions). "
@@ -2152,11 +2162,25 @@ with _explain_tabs[2]:
                         from utils.workflow_provenance import get_provenance
 
                         ext_y = ext_df[data_config.target_col].values
+                        # The models predict the encoded classes (a two-class
+                        # outcome's event is 1), so the external outcome is
+                        # encoded the same way before it is compared.
+                        _ext_enc = st.session_state.get('target_label_encoder')
+                        if data_config.task_type != "regression" and _ext_enc is not None:
+                            from ml.event_class import EventEncoder as _ExtEventEncoder
+                            if isinstance(_ext_enc, _ExtEventEncoder) or ext_y.dtype == object:
+                                try:
+                                    ext_y = _ext_enc.transform(ext_y)
+                                except ValueError as _ext_err:
+                                    st.error(f"The external file's outcome holds a class the "
+                                             f"training data did not: {_ext_err}")
+                                    st.stop()
                         ext_X = ext_df[selected_features]
                         _n_boot = 500
                         ext_per_model = {}
 
                         st.subheader("External Validation Results")
+                        render_faq_link("bootstrap-bca-intervals")
                         for name in st.session_state.get('trained_models', {}):
                             model_obj = st.session_state.trained_models[name]
                             pipeline_local = st.session_state.get("fitted_preprocessing_pipelines", {}).get(name)

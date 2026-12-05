@@ -209,6 +209,8 @@ _sens_tabs = st.tabs(["🎲 Seed Sensitivity", "🔀 Feature Dropout"])
 
 with _sens_tabs[0]:
     st.header("🎲 Random Seed Sensitivity")
+    from utils.faq_links import render_faq_link
+    render_faq_link("seed-sensitivity")
     # What a seed re-splits: the development rows only. The sealed test rows
     # are never trained on or scored here (decision D14).
     _pool = development_pool()

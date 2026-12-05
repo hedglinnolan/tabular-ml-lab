@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software in your research, please cite it as below."
 type: software
 title: "Tabular ML Lab"
-abstract: "An interactive research workbench that takes tabular data from upload to a manuscript-ready starting point: guided exploratory analysis, feature engineering and selection, model comparison with bootstrap confidence intervals, explainability, sensitivity analysis, and a generated LaTeX manuscript draft with a TRIPOD checklist."
+abstract: "An interactive research workbench that takes tabular data from upload to a manuscript-ready starting point: guided exploratory analysis, feature engineering and selection, model comparison with bootstrap confidence intervals, explainability, sensitivity analysis, and a generated LaTeX manuscript draft with a TRIPOD+AI checklist."
 authors:
   - family-names: Hedglin
     given-names: Nolan
@@ -17,4 +17,5 @@ keywords:
   - clinical prediction models
   - reproducible research
   - TRIPOD
+  - TRIPOD+AI
   - Streamlit

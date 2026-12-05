@@ -37,23 +37,23 @@ An interactive research workbench for scientists who work with tabular data and 
 |------|------|-------------|
 | 1 | **Upload & Audit** | Load CSV, Excel, Parquet, TSV or JSON; join or stack several files into one table; transpose wide assay exports; full data-quality audit |
 | 2 | **EDA** | Distributions, correlations, Table 1, missing-data analysis, and a findings panel that counts blockers, warnings and opportunities, with classical diagnostics (VIF, residual normality, influence) one click away |
-| 3 | **Feature Engineering** *(optional)* | PCA, polynomial features, log transforms, ratios, binning, UMAP, missingness indicators, TDA\* |
+| 3 | **Feature Engineering** *(optional)* | PCA, polynomial features, log transforms, ratios, binning, UMAP\*, missingness indicators |
 | 4 | **Feature Selection** | LASSO path, RFE-CV, univariate, stability selection, consensus ranking |
 | 5 | **Preprocess** | Per-model pipelines: imputation, scaling, encoding, outlier handling, power transforms |
 | 6 | **Train & Compare** | Up to 13 models for a regression target or 12 for classification (22 in the library), with bootstrap CIs, automatic baseline comparison, calibration analysis, optional Optuna tuning, and a time estimate measured on your own machine before you click Train |
 | 7 | **Explain & Validate** | SHAP, permutation importance, PDP, Bland–Altman agreement, external validation against a second file, subgroup checks, and cohort runs — the same study fitted separately on each group and exported side by side |
 | 8 | **Sensitivity Analysis** *(optional)* | Seed robustness, feature dropout — prove your results aren't fragile |
 | 9 | **Statistical Validation** *(optional)* | Traditional stats for Table 1: t-test / Mann–Whitney, ANOVA / Kruskal–Wallis, chi-square / Fisher, correlation, normality and paired tests — with FDR correction, and results that flow straight into Table 1 |
-| 10 | **Report Export** | LaTeX manuscript (compiled to PDF too, if pdflatex is installed), markdown report with a decision audit trail, TRIPOD checklist, and one ZIP holding your models, predictions, figures and a reproducibility manifest |
+| 10 | **Report Export** | LaTeX manuscript (compiled to PDF too, if pdflatex is installed), markdown report with a decision audit trail, TRIPOD+AI checklist, and one ZIP holding your models, predictions, figures and a reproducibility manifest |
 
-*\* TDA and UMAP come from two extra packages. Every install path adds them on a best-effort basis (Python 3.12 on Windows, Mac and Linux x86-64) and the Feature Engineering page tells you if they're missing.*
+*\* UMAP, and the persistence diagram on Exploratory Data Analysis, come from two extra packages. Every install path adds them on a best-effort basis (Python 3.12 on Windows, Mac and Linux x86-64) and the page that uses one tells you if it is missing.*
 
 The shortest defensible path is the 7 core steps. The three optional branches
 are folded into an "Advanced workflow" group in the sidebar's default "Quick
 workflow" mode, and open whenever you want them.
 
 **📖 Theory Reference.** An eleventh page that is not a workflow step: eight cited
-chapters with interactive demos, from data quality to TRIPOD. The app's inline
+chapters with interactive demos, from data quality to TRIPOD+AI. The app's inline
 advice links straight to the relevant chapter and names the section, so "why does
 skew matter?" is one click from the number that raised the question.
 
@@ -67,7 +67,7 @@ it fires. Details under [How much data can it handle?](#how-much-data-can-it-han
 
 **What the app writes:** Sample sizes, split ratios, preprocessing parameters, model hyperparameters, metrics with bootstrap confidence intervals, feature importance rankings, sensitivity results, and a reproducibility manifest of exact software versions and seeds — a compilable LaTeX manuscript with methods, results, and a structured discussion skeleton populated from your actual analysis.
 
-Also generates: Table 1 with stratified descriptives and statistical tests, a 22-item TRIPOD checklist part-filled from your workflow (the items the app cannot infer stay blank for you to complete), and a markdown report for quick review.
+Also generates: Table 1 with stratified descriptives and statistical tests, the TRIPOD+AI checklist (27 items and their 52 sub-items, plus the 13 abstract items) with each item marked covered by the app, partly covered, or yours to write, beside what the app recorded for it, and a markdown report for quick review.
 
 <a name="for-researchers"></a>
 ### 🔬 For Researchers
@@ -79,7 +79,7 @@ This tool enforces methodological rigor so reviewers don't have to:
 - ✅ Automatic comparison against null and simple baselines
 - ✅ Calibration analysis for clinical prediction models
 - ✅ Sensitivity analysis to demonstrate robustness
-- ✅ TRIPOD reporting evidence collected as you work, and a part-filled checklist at export
+- ✅ TRIPOD+AI reporting evidence collected as you work, and a checklist at export that says which items the app covered and which are yours
 - ✅ Reproducibility manifest (seeds, versions, configurations)
 - ✅ Methods section generated from your actual analysis choices with specific parameters
 - ✅ LaTeX manuscript template populated with your results

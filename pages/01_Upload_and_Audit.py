@@ -1363,6 +1363,15 @@ if task_mode == "prediction":
         elif target_col in _repairs:
             st.caption(f"🔧 {_repairs[target_col]}")
 
+    # ── which class is the event? ────────────────────────────────────────
+    # A two-class outcome's F1, precision, recall, precision-recall curve and
+    # calibration are all about one class. The split encodes the class named
+    # here as 1 (`ml.event_class`), so no metric depends on how labels sort.
+    event_class = None
+    if target_col:
+        from utils.event_class_ui import render_event_class_choice
+        event_class = render_event_class_choice(df, target_col)
+
     # Feature selection with "Select All" option
     if target_col:
         # Bookkeeping and identifier columns must never be offered as
@@ -1541,22 +1550,27 @@ if task_mode == "prediction":
         task_type_final = task_detection.final
         
         # Save configuration
+        _prev_event = getattr(existing_config, 'event_class', None) if existing_config else None
         data_config = DataConfig(
             target_col=target_col,
             feature_cols=selected_features,
-            task_type=task_type_final
+            task_type=task_type_final,
+            event_class=event_class if task_type_final == 'classification' else None,
         )
         st.session_state.data_config = data_config
         st.session_state.selected_features = list(selected_features)
 
         import hashlib
         # Invalidation must key on everything that defines the modeling
-        # problem: the feature set, the target, and the task type. A target
-        # swap with unchanged features previously kept the old target's
-        # models/metrics/SHAP alive under the new outcome's name.
+        # problem: the feature set, the target, the task type, and the event
+        # class of a two-class outcome. A target swap with unchanged features
+        # previously kept the old target's models/metrics/SHAP alive under the
+        # new outcome's name; an event swap would keep every F1 and calibration
+        # number about the other class.
         _config_sig = (
             ','.join(sorted(data_config.feature_cols))
             + f"|target={data_config.target_col}|task={data_config.task_type}"
+            + (f"|event={data_config.event_class}" if data_config.event_class else "")
         )
         _new_hash = hashlib.md5(_config_sig.encode()).hexdigest()[:8]
         _old_hash = st.session_state.get('_data_config_features_hash', '')
@@ -1566,7 +1580,20 @@ if task_mode == "prediction":
             # Keep feature engineering: page-01 selectors operate on the
             # engineered frame, so a re-selection does not invalidate it.
             reset_downstream_results(clear_feature_engineering=False)
-            if _old_hash:  # Only warn if this isn't the first save
+            # The split's record of which class it encoded as 1, and the F1 name
+            # read from it, describe the split just reset; labels must not keep
+            # naming the old event (`ml.event_class.recorded_event`).
+            from ml.eval import F1_LABEL_KEY as _F1_LABEL_KEY
+            st.session_state.pop('target_class_encoding', None)
+            st.session_state.pop(_F1_LABEL_KEY, None)
+            _event_changed = (existing_config is not None
+                              and existing_config.target_col == target_col
+                              and _prev_event != data_config.event_class)
+            if _old_hash and _event_changed:
+                st.info(f"The event class is now **{data_config.event_class}**. Splits and "
+                        f"models have been reset: train again on Train & Compare to "
+                        f"recompute every result for this class.")
+            elif _old_hash:  # Only warn if this isn't the first save
                 st.info('Feature configuration changed — downstream preprocessing, splits, and models have been reset.')
 
         # Quarantine the test set NOW, before any target-aware analysis can
@@ -1884,7 +1911,9 @@ if task_mode == "prediction":
         # Log methodology
         log_methodology(
             step='Upload & Audit',
-            action=f"Configured {task_type_final} task with {len(selected_features)} features, target: {target_col}",
+            action=(f"Configured {task_type_final} task with {len(selected_features)} features, "
+                    f"target: {target_col}"
+                    + (f" (event: {data_config.event_class})" if data_config.event_class else "")),
             details={
                 'target': target_col,
                 'task_type': task_type_final,
@@ -1892,6 +1921,9 @@ if task_mode == "prediction":
                 'features': selected_features,
                 'n_samples': len(df),
                 'data_source': st.session_state.get('data_source', 'unknown'),
+                # The class every two-class metric is about, and how it was set.
+                'event_class': data_config.event_class,
+                'event_class_set_by': st.session_state.get('_event_class_set_by'),
             }
         )
         try:
@@ -1952,7 +1984,7 @@ if (st.session_state.get('task_mode') == 'prediction'
 You've uploaded your data and selected a target variable. Here's your workflow:
 
 1. **Explore Your Data (EDA)** — Distributions, correlations, missing patterns, Table 1
-2. **Optional: Engineer Features** — Create polynomial, ratio, or TDA features if needed
+2. **Optional: Engineer Features** — Create polynomial, ratio, or binned features if needed
 3. **Select Features** — Identify the most predictive variables
 4. **Train Models** — Compare up to 22 models with bootstrap CIs
 5. **Validate & Export** — SHAP, calibration, sensitivity, publication-ready reports

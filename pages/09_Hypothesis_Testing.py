@@ -21,6 +21,7 @@ from utils.session_state import init_session_state, get_data, log_methodology
 from utils.storyline import render_breadcrumb, render_page_navigation
 from utils.theme import inject_custom_css, render_guidance, render_sidebar_workflow
 from utils.table_export import table
+from utils.faq_links import render_faq_link
 from data_processor import get_numeric_columns, get_categorical_columns
 from ml.table_one import format_pvalue
 from ml.stats_tests import (
@@ -37,6 +38,19 @@ from ml.stats_tests import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _faq_anchor(test_name: str) -> str:
+    """The Technical FAQ entry for the test that produced a result."""
+    name = str(test_name or "").lower()
+    for start, anchor in (("welch's t", "welch-t-test"), ("wilcoxon rank-sum", "mann-whitney"),
+                          ("welch's anova", "welch-anova"), ("kruskal", "kruskal-wallis"),
+                          ("fisher", "fisher-exact"), ("chi", "chi-square"),
+                          ("shapiro", "shapiro-wilk"), ("paired t", "paired-t-test"),
+                          ("wilcoxon signed-rank", "wilcoxon-signed-rank")):
+        if name.startswith(start):
+            return anchor
+    return "correlation-tests"
 
 # ── Which family of test the DATA asks for ────────────────────────────────
 # The parametric/non-parametric switch used to default to parametric whatever
@@ -380,6 +394,7 @@ if test_type == "Correlation (two numeric variables)":
     if st.session_state.get('hypothesis_test_results') and st.session_state.hypothesis_test_results.get('test_type') == 'correlation':
         results = st.session_state.hypothesis_test_results
         st.subheader("Results")
+        render_faq_link(_faq_anchor(results.get('test_name')))
         
         is_significant = results['p'] < alpha_level
         
@@ -574,6 +589,7 @@ elif test_type == "Two-sample comparison (numeric variable, two groups)":
     if st.session_state.get('hypothesis_test_results') and st.session_state.hypothesis_test_results.get('test_type') == 'two_sample':
         results = st.session_state.hypothesis_test_results
         st.subheader("Results")
+        render_faq_link(_faq_anchor(results.get('test_name')))
         
         col1, col2, col3, col4 = st.columns(4)
         with col1:
@@ -741,6 +757,7 @@ elif test_type == "Multi-group comparison (numeric variable, multiple groups)":
     if st.session_state.get('hypothesis_test_results') and st.session_state.hypothesis_test_results.get('test_type') == 'multi_group':
         results = st.session_state.hypothesis_test_results
         st.subheader("Results")
+        render_faq_link(_faq_anchor(results.get('test_name')))
         
         # Welch's ANOVA has no value when a group has fewer than two values or
         # no spread; `nan < alpha` would otherwise read as "not significant".
@@ -893,6 +910,7 @@ elif test_type == "Categorical association (two categorical variables)":
     if st.session_state.get('hypothesis_test_results') and st.session_state.hypothesis_test_results.get('test_type') == 'categorical_assoc':
         results = st.session_state.hypothesis_test_results
         st.subheader("Results")
+        render_faq_link(_faq_anchor(results.get('test_name')))
         
         # Contingency table
         contingency = pd.DataFrame(results['contingency'])
@@ -1037,6 +1055,7 @@ elif test_type == "Normality test (one numeric variable)":
     if st.session_state.get('hypothesis_test_results') and st.session_state.hypothesis_test_results.get('test_type') == 'normality':
         results = st.session_state.hypothesis_test_results
         st.subheader("Results")
+        render_faq_link(_faq_anchor(results.get('test_name')))
         
         col1, col2, col3, col4 = st.columns(4)
         with col1:
@@ -1150,6 +1169,7 @@ elif test_type == "Paired comparison (numeric variable, before/after)":
     if st.session_state.get('hypothesis_test_results') and st.session_state.hypothesis_test_results.get('test_type') == 'paired':
         results = st.session_state.hypothesis_test_results
         st.subheader("Results")
+        render_faq_link(_faq_anchor(results.get('test_name')))
         
         col1, col2, col3, col4 = st.columns(4)
         with col1:
@@ -1229,6 +1249,7 @@ if len(_comparisons) > 1:
         f"Consider Bonferroni-adjusted α = 0.05/{_n} = **{_bonf:.4f}** when interpreting results, "
         f"or use FDR correction if you have many planned comparisons."
     )
+    render_faq_link("multiplicity")
 
     # AUDIT-001. The warning above has been here all along and the MANUSCRIPT
     # did not carry it: the draft reported how many tests reached a raw

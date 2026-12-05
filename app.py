@@ -1,5 +1,5 @@
 """
-Tabular ML Lab — Publication-grade machine learning for tabular research data.
+Tabular ML Lab — Machine learning for tabular research data.
 
 A guided, interactive platform for researchers working with tabular data
 who need defensible methodology and publication-ready outputs.
@@ -93,7 +93,7 @@ with col_prob:
             <li>Tracking dozens of preprocessing decisions</li>
             <li>Generating Table 1, calibration plots, SHAP values</li>
             <li>Writing methods sections from scratch</li>
-            <li>Manually creating TRIPOD checklists</li>
+            <li>Manually creating TRIPOD+AI checklists</li>
         </ul>
         <p><strong>Result:</strong> Weeks of work, inconsistent methodology, reproducibility issues.</p>
     </div>
@@ -201,7 +201,7 @@ with col_out3:
         <h3>📝 Draft Methods Section</h3>
         <ul>
             <li>Auto-generated from your choices</li>
-            <li>TRIPOD checklist tracker</li>
+            <li>TRIPOD+AI checklist tracker</li>
             <li>Flow diagram (CONSORT-style)</li>
             <li>Ready to edit for your paper</li>
         </ul>
@@ -264,14 +264,13 @@ with st.expander("🔍 Full Capabilities & Technical Details", expanded=False):
         - Mathematical transforms (log, sqrt, reciprocal)
         - Ratio features (pairwise divisions)
         - Binning (quantile, K-means, equal-width)
-        - Topological Data Analysis (persistent homology)
         - PCA/UMAP dimensionality reduction
 
         **Publication Tools:**
         - Table 1 generator (stratified, automatic tests)
         - Statistical validation (Welch's t-test, Welch's ANOVA, chi-square, correlation)
         - Auto-generated methods section reflecting your workflow
-        - TRIPOD checklist tracking
+        - TRIPOD+AI checklist tracking
         - CONSORT-style flow diagrams
         - LaTeX and CSV table export
 
@@ -297,7 +296,7 @@ with st.expander("❓ Frequently Asked Questions", expanded=False):
     A: CSV and Excel (.xlsx, .xls). You can also merge multiple files.
     
     **Q: Can I use this for my thesis/dissertation?**  
-    A: Yes. The app generates draft methods sections and TRIPOD checklists. You'll need to review, interpret, and adapt the outputs for your specific study.
+    A: Yes. The app generates draft methods sections and a TRIPOD+AI checklist. You'll need to review, interpret, and adapt the outputs for your specific study.
     
     **Q: What if my models perform poorly?**  
     A: The app includes a diagnostic assistant that explains possible causes (weak features, class imbalance, insufficient data, high missingness) and suggests next steps.
@@ -340,7 +339,7 @@ st.markdown("""
     <div style="font-size: 0.9rem; color: rgba(255,255,255,0.88); line-height: 1.55; max-width: 560px; margin: 0 auto;">
         The <strong style="color: #fff;">Theory Reference</strong> explains the statistical
         reasoning behind every coaching prompt, preprocessing choice, and model assumption — from
-        missing data mechanisms to SHAP values to TRIPOD reporting standards.
+        missing data mechanisms to SHAP values to TRIPOD+AI reporting standards.
         Open it from the sidebar anytime.
     </div>
 </div>

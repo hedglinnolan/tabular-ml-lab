@@ -30,6 +30,7 @@ import streamlit as st
 from ml import model_validity as mv
 from ml import unseen_performance as up
 from utils import paper_marks as pm
+from utils.faq_links import render_faq_link
 
 _ICON = {mv.PASS: "✓", mv.WARN: "⚠", mv.NOT_APPLICABLE: "–", mv.NOT_COMPUTED: "?"}
 _CELL_STYLE = {
@@ -97,6 +98,13 @@ def classification_caption(rows_label: str, n_classes: int) -> str:
                 f"each row the class with the highest predicted probability. Calibration "
                 f"slope and calibration-in-the-large are defined for a two-class outcome "
                 f"only, so they are not shown.")
+    from ml.event_class import recorded_event
+    event = recorded_event()
+    if event:
+        return (f"The event is {event}. Calibration slope and calibration-in-the-large "
+                f"are read for it on the pooled {rows_label}; {_f1_name()} and accuracy "
+                f"count a row as {event} when its predicted probability of {event} is "
+                f"at least 0.5.")
     return (f"Calibration slope and calibration-in-the-large are read on the pooled "
             f"{rows_label}; {_f1_name()} and accuracy count a row as positive when its "
             f"predicted probability is at least 0.5.")
@@ -770,7 +778,9 @@ def _test_table(mr: Dict[str, Any], opened: List[str], task_type: str) -> pd.Dat
                 if not why:
                     fit = mv.calibration_fit(yb, pb)
             row["Calibration slope"] = up.fmt_metric("Calibration slope", fit.get("slope"))
-            row["Calibration-in-the-large"] = up.fmt_metric("CITL", fit.get("citl"))
+            # It changes sign when the other class is the event, so it names it.
+            from ml.event_class import with_event as _with_event
+            row[_with_event("Calibration-in-the-large")] = up.fmt_metric("CITL", fit.get("citl"))
             row[f"{_f1_name()} at 0.5 [95% CI]"] = _ci(b, "F1", met.get("F1"), "F1")
             row["Accuracy at 0.5 [95% CI]"] = _ci(b, "Accuracy", met.get("Accuracy"), "Accuracy")
         scoring = mr[m].get("test_scoring")
@@ -840,6 +850,7 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
     st.caption(f"Data scope: computed on the held-out test set (n={n_test:,}) for the marked "
                f"models only; nothing above this section used it. Intervals are 95% BCa "
                f"bootstrap intervals over 1,000 resamples of those rows.")
+    render_faq_link("bootstrap-bca-intervals")
     table(_test_table(mr, opened, task_type), key="test_metrics_marked")
     if is_multiclass(task_type):
         st.caption(classification_caption("test rows", n_outcome_classes())
@@ -872,7 +883,10 @@ def _render_test_set(mr: Dict[str, Any], task_type: str, basis: up.Basis,
             st.caption("Baselines could not be computed: "
                        + (st.session_state.get("_baseline_error") or "no baseline result."))
     with c2:
-        st.markdown("**Calibration on the test set**")
+        from ml.event_class import with_event as _with_event
+        st.markdown(f"**{_with_event('Calibration on the test set') if task_type != 'regression' else 'Calibration on the test set'}**")
+        render_faq_link("regression-calibration" if task_type == "regression"
+                        else "calibration-curve-brier-ece")
         cal = st.session_state.get("calibration_results") or {}
         if task_type == "regression":
             rows = [{"Model": model_label(m, task_type),
@@ -921,6 +935,8 @@ def _render_details(mr: Dict[str, Any], task_type: str, basis: up.Basis, data_co
     names = list((st.session_state.get("trained_models") or {}).keys())
     st.caption(f"Plots use the {basis.rows} ({basis.label}), the rows the validity matrix "
                f"reads. The test set appears only in the section above.")
+    if task_type == "regression":
+        render_faq_link("residual-summaries")
     tabs = st.tabs([model_label(n, task_type) for n in names])
     fn_by_model = st.session_state.get("feature_names_by_model", {})
     bg = gather_session_context()
@@ -1048,9 +1064,14 @@ def _render_details(mr: Dict[str, Any], task_type: str, basis: up.Basis, data_co
                         # PR-AUC (`ml.eval.METRIC_DISPLAY_NAMES`), not the
                         # trapezoidal area under this curve.
                         from sklearn.metrics import average_precision_score
+                        from ml.event_class import recorded_event as _recorded_event
+                        _ev = _recorded_event()
+                        # The event on its own line: the half-width column cuts
+                        # a longer one-line title.
                         fig = px.area(x=rec, y=prec, labels=dict(x="Recall", y="Precision"),
-                                      title=f"Precision–recall curve, pooled (average precision = "
-                                            f"{average_precision_score(yb, pos):.3f})")
+                                      title=(f"Precision–recall curve, pooled (average precision = "
+                                             f"{average_precision_score(yb, pos):.3f})"
+                                             + (f"<br><sup>Event: {_ev}</sup>" if _ev else "")))
                         fig.add_shape(type="line", x0=0, x1=1, y0=yb.mean(), y1=yb.mean(),
                                       line=dict(dash="dash", color="gray"))
                         fig.update_layout(template="plotly_white", height=320)
@@ -1098,9 +1119,11 @@ def render_results(task_type: str, data_config: Any, use_cv: bool) -> Tuple[up.B
 
     _render_run_line(task_type, data_config)
     st.header("Performance on unseen data")
+    render_faq_link("cross-validation-summaries")
     _render_performance(mr, task_type, basis, order, best)
     st.markdown("---")
     st.header("Validity")
+    render_faq_link("validity-residual-checks" if task_type == "regression" else "validity-fit-checks")
     matrix = _render_validity(mr, task_type, basis, order)
     st.markdown("---")
     st.header("Coach summary")

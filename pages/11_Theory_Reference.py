@@ -194,6 +194,17 @@ st.markdown("---")
 st.markdown(
     """
 <div class="guidance-card">
+<strong>How every number is computed:</strong> the <a href="#technical-faq">Technical FAQ</a>
+at the end of every chapter documents each number the app reports, with a worked example you
+can check step by step and in R.
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+<div class="guidance-card">
 <strong>How to use this page as a learner:</strong> move in this order — first read <em>why the concept matters</em>, then study the equation, then use the worked example and visual prompt to build intuition, and finally check yourself with the misconception and self-check boxes. The goal is not to memorize formulas, but to understand what the app is doing and why it matters for your study.
 </div>
 """,
@@ -1785,9 +1796,8 @@ that PCA misses, but its components are even less interpretable than PCA's.
 """)
         section("Topological Data Analysis (TDA)")
         st.markdown(f"""
-TDA is an advanced feature engineering technique that captures the *shape* and
-*structure* of your data using concepts from algebraic topology — specifically,
-**persistent homology**. {cite("Carlsson, 2009")}
+TDA describes the *shape* and *structure* of a point cloud using concepts from
+algebraic topology — specifically, **persistent homology**. {cite("Carlsson, 2009")}
 
 The intuition: imagine your data points as stars in the sky. Now imagine drawing
 a growing circle around each point. As the circles expand:
@@ -1799,33 +1809,27 @@ a growing circle around each point. As the circles expand:
 Persistent homology tracks when these topological features (components, loops, voids)
 *appear* and *disappear* as the radius grows. Features that persist over a wide
 range of radii represent genuine structure; features that appear and vanish quickly
-are noise. This birth-death information is summarized in a **persistence diagram**,
-from which numerical features are extracted. The app extracts the persistence entropy,
-three amplitudes and the number of points in each diagram.
+are noise. This birth-death information is summarized in a **persistence diagram**.
 
 **When TDA adds value:** Datasets where the spatial *arrangement* of points carries
 signal beyond what individual feature values capture. Examples include protein
 structure data, sensor networks, and datasets with complex nonlinear manifold
 structure. {cite("Otter et al., 2017")}
 
-**How this app uses it:** the Feature Engineering page treats all the training rows
-as *one* point cloud. Each TDA feature is therefore a single number about the whole
-dataset, repeated on every row. A column with the same value on every row cannot help
-a model tell one person from another; it describes the dataset's shape and nothing more.
-
-**When to avoid:** TDA features are computationally expensive (the Vietoris-Rips
-complex scales poorly beyond a few thousand points) and nearly impossible to
-interpret in domain terms. For publication, using TDA features requires substantial
-justification and typically a supplementary methods section. If simpler features
-achieve comparable performance, prefer them.
+**Why the app does not offer TDA features:** a persistence diagram is computed from
+a whole point cloud. The Feature Engineering page used to treat all the training rows
+as *one* point cloud, so each TDA "feature" was a single number about the whole
+dataset, copied onto every row. A column with the same value on every row cannot help
+a model tell one person from another, so the option was removed. The Exploratory Data
+Analysis page still draws a persistence diagram as a picture of the data's shape;
+it adds nothing to the models.
 """, unsafe_allow_html=True)
         app_connection(
             "The <strong>Feature Engineering</strong> page offers all of these transforms: "
             "polynomial features (degree 2–3), mathematical transforms (log, log(x+1), sqrt, "
             "square, cube, reciprocal), ratio features, binning (equal-width, quantile, K-means), "
-            "PCA, UMAP, and even TDA (topological data analysis). New columns are added beside "
-            "the originals, and anything fitted to data (PCA, binning, UMAP, TDA) is fitted on "
-            "the training rows. Each technique has an explainability impact rating to help you "
+            "PCA and UMAP. New columns are added beside the originals, and anything fitted to "
+            "data (PCA, binning, UMAP) is fitted on the training rows. Each technique has an explainability impact rating to help you "
             "weigh the predictive benefit against interpretability cost."
         )
 
@@ -1841,13 +1845,10 @@ highly opaque. The Feature Engineering page rates each technique:
   but your original features stay in the model beside it.
 - 🔴 **High impact** — Polynomial features. "Age × BMI interaction" is harder to
   explain than either feature alone.
-- 🔴 **Very high impact** — TDA. "Persistent homology entropy of dimension 1" is
-  nearly impossible to explain to a clinical reader.
 
 For publication, this tradeoff matters. Readers can follow "we log-transformed
 skewed features" easily. "We used the first 5 principal components" needs more
-justification. "We computed persistent homology on the Vietoris-Rips complex" may
-need an entire supplementary section. {cite("ISLR, §2.1.3")}
+justification. {cite("ISLR, §2.1.3")}
 
 The right choice depends on your audience and goals. If interpretability is paramount
 (clinical prediction models), stay in the green zone. If raw prediction accuracy
@@ -3238,8 +3239,10 @@ scaling parameters, or encoding mappings.
             "The <strong>Preprocess</strong> page has two configuration modes: "
             "<strong>Smart Defaults</strong> (recommended), which sets each model's pipeline "
             "from the EDA findings, and <strong>Advanced</strong> (full control), which gives "
-            "each model its own configuration tab. An <strong>Interpretability preference</strong> "
-            "(High, Balanced or Performance) sits beside both."
+            "each model its own configuration tab. The transforms that replace a measured "
+            "variable (power and log transforms, PCA, cluster features) are off unless you "
+            "choose them, and each says at its control what it does to the model's "
+            "explanation."
         )
 
     # ── Scaling Methods ──────────────────────────────────────────────────────
@@ -3322,19 +3325,19 @@ For neural networks, capping also limits the input range explicitly, preventing
 extreme activations.
 """)
 
-        section("Interpretability Mode")
+        section("Transforms and What a Coefficient Means")
         st.markdown("""
-The Preprocess page's Interpretability preference has three levels:
+A power or log transform, PCA, or cluster-based (K-means) features change what the
+model's inputs are. After a log transform a coefficient describes the log of the
+variable; after PCA, coefficients and importances describe components, not the
+variables you measured; cluster features add distances to cluster centers beside
+your predictors. The Preprocess page leaves all of these off unless you choose them,
+and says this at each control when you turn one on.
 
-- **High** — when the pipelines are built, power and log transforms, PCA and
-  cluster-based (K-means) features are switched off for every model. Pipelines are
-  transparent and easy to describe in a methods section.
-- **Balanced** (the default) and **Performance** — every transform is allowed. The
-  app builds the same pipelines for both; the choice is recorded with your settings.
-
-This is a design choice, not a mathematical one. The preference reflects the tradeoff
-discussed in the Feature Engineering chapter: every preprocessing step sits on a
-spectrum from transparent to opaque, and the right position depends on your audience.
+Whether a transform helps accuracy is a separate question, and the data answer it:
+compare the models with and without it on cross-validation. Earlier versions had an
+"Interpretability preference" whose only effect was to switch these transforms off;
+it was removed because choosing a transform already decides it.
 """)
 
         app_connection(
@@ -5361,30 +5364,31 @@ credible range:
 def render_reporting():
     intro(
         "The app's last step is a report you can defend and reproduce. Reporting "
-        "standards like TRIPOD exist because readers need to assess <em>how</em> you "
+        "standards like TRIPOD+AI exist because readers need to assess <em>how</em> you "
         "built your model, not just <em>how well</em> it performed. This chapter explains "
-        "the standards the <strong>Report Export</strong> page helps you meet."
+        "the standard the <strong>Report Export</strong> page helps you meet."
     )
 
     tabs = st.tabs([
-        "TRIPOD Guidelines",
+        "TRIPOD+AI Guidelines",
         "Methods Section Writing",
         "Reproducibility",
     ])
 
-    # ── TRIPOD ───────────────────────────────────────────────────────────────
+    # ── TRIPOD+AI ────────────────────────────────────────────────────────────
     with tabs[0]:
         st.markdown(f"""
 **TRIPOD** (Transparent Reporting of a multivariable prediction model for Individual
-Prognosis or Diagnosis) is a reporting checklist for prediction model studies,
+Prognosis Or Diagnosis) is a reporting checklist for prediction model studies,
 written by an international group of methodologists to address poor reporting in
-prediction modeling research. The 2015 statement has 22 items. {cite("Collins et al., 2015")}
-In 2024 it was replaced by **TRIPOD+AI**, 27 items that cover regression and
-machine-learning models alike; its authors ask that the 2015 checklist no longer be
-used. {cite("Collins et al., 2024")}
+prediction modeling research. The 2015 statement had 22 items. {cite("Collins et al., 2015")}
+In 2024 it was replaced by **TRIPOD+AI**: 27 items (52 with their sub-items) that
+cover regression and machine-learning models alike, and a separate 13-item checklist
+for abstracts. Its authors ask that the 2015 checklist no longer be used.
+{cite("Collins et al., 2024")}
 """, unsafe_allow_html=True)
 
-        section("Why TRIPOD Exists")
+        section("Why TRIPOD+AI Exists")
         st.markdown("""
 Systematic reviews have found that most published prediction model studies fail
 to report basic information needed to evaluate or reproduce the work:
@@ -5394,51 +5398,64 @@ to report basic information needed to evaluate or reproduce the work:
 - Few describe the full modeling process (feature selection, hyperparameter tuning).
 - Performance is often reported without confidence intervals or on training data only.
 
-TRIPOD provides a standardized checklist so that readers and future researchers can
-evaluate the quality and applicability of a prediction model.
+TRIPOD+AI gives a standard checklist so that readers and future researchers can
+evaluate the quality and applicability of a prediction model. It describes what to
+report, not how to build the model.
 """)
 
-        section("Key TRIPOD Items")
+        section("Key TRIPOD+AI Items")
         st.markdown("""
 The items span the whole study, section by section. Some of the main ones:
 
-**Title & Abstract:**
-- Identify the study as developing and/or validating a prediction model.
-- Specify the target population and outcome.
+**Title & Abstract (1–2):**
+- Identify the study as developing or evaluating a prediction model, and name the
+  target population and the outcome.
+- Write the abstract to the 13-item TRIPOD+AI for Abstracts checklist.
 
-**Methods:**
-- Describe the data source, eligibility criteria, and study dates.
-- Report the outcome definition and how it was measured.
-- Describe all candidate predictors and how they were handled.
-- Explain how the sample size was arrived at, and report the number of outcome events.
-- Describe the modeling approach: selection method, model type, any shrinkage/regularization.
-- Describe how missing data was handled.
+**Methods (5–17):**
+- The data sources and dates, the setting, and the eligibility criteria.
+- Data preparation and quality checks (7), the outcome and its time horizon (8a),
+  and how the predictors were chosen and defined (9a–9b).
+- How the sample size was arrived at (10) and how missing data were handled (11).
+- How the data were partitioned, how predictors were handled, the model type with
+  its reason, tuning and internal validation, and every performance measure (12a–12e).
+- New in TRIPOD+AI: class imbalance methods (13), fairness (14) and what the model
+  outputs, with how any threshold was chosen (15).
 
-**Results:**
-- Report the flow of participants (how many excluded and why — often as a flow diagram).
-- Describe participant characteristics (**Table 1**).
-- Report model performance with confidence intervals.
-- Report discrimination (AUROC) and calibration (a calibration plot, with the
-  calibration slope and calibration-in-the-large).
+**Open science and patient involvement (18–19):**
+- Funding, conflicts of interest, protocol, registration, and data and code sharing.
+- Any patient and public involvement, or a statement that there was none.
 
-**Discussion:**
-- Discuss limitations, including overfitting risk and generalizability.
-- Discuss implications for clinical use.
+**Results (20–24):**
+- The flow of participants, often as a flow diagram, and their characteristics
+  (**Table 1**).
+- The participants and outcome events in each analysis, and the full model.
+- Performance with confidence intervals, including in key subgroups. For a
+  probability model that means discrimination (AUROC) and calibration (a calibration
+  plot, with the calibration slope and calibration-in-the-large).
+
+**Discussion (25–27):**
+- An overall interpretation, including fairness, and the limitations.
+- How the model would be used in practice, and the next steps for research.
 """)
 
         app_connection(
-            "The <strong>Report Export</strong> page includes a TRIPOD checklist tracker "
-            "that automatically checks items based on your workflow (e.g., Table 1 generated, "
-            "calibration computed, CI reported). Items that need manual attention are flagged. "
-            "The tracker lists 22 items drawn from the 2015 checklist, so check your report "
-            "against the TRIPOD+AI checklist as well. The generated methods section is "
-            "structured to address TRIPOD reporting items."
+            "The <strong>Report Export</strong> page lists every TRIPOD+AI item and abstract "
+            "item, and reads each one from the record the app keeps for it: the split, the "
+            "preprocessing, the training record, the opened test set, the bootstrap "
+            "intervals, Table 1, the flow diagram. An item is <strong>covered</strong> only "
+            "when that record holds all of what the item asks (for example how missing data "
+            "were handled, or how the data were partitioned), <strong>partly</strong> when the "
+            "app has some of it and you add the rest, and <strong>yours</strong> when the app "
+            "cannot know it, such as funding, ethics approval, data sharing or patient "
+            "involvement. The count above the table covers only the items the app can help "
+            "with. The generated methods section is structured to address these items."
         )
 
         references([
             "Collins, G.S., Reitsma, J.B., Altman, D.G., & Moons, K.G.M. (2015). Transparent Reporting of a multivariable prediction model for Individual Prognosis or Diagnosis (TRIPOD): The TRIPOD Statement. *Annals of Internal Medicine*, 162(1), 55–63.",
             "Collins, G.S., Moons, K.G.M., Dhiman, P., et al. (2024). TRIPOD+AI statement: Updated guidance for reporting clinical prediction models that use regression or machine learning methods. *BMJ*, 385, e078378.",
-            "Moons, K.G.M., Altman, D.G., Reitsma, J.B., et al. (2015). Transparent Reporting of a multivariable prediction model for Individual Prognosis or Diagnosis (TRIPOD): Explanation and Elaboration. *Annals of Internal Medicine*, 162(1), W1–W73.",
+            "Moons, K.G.M., Altman, D.G., Reitsma, J.B., et al. (2015). Transparent Reporting of a multivariable prediction model for Individual Prognosis or Diagnosis (TRIPOD): Explanation and Elaboration. *Annals of Internal Medicine*, 162(1), W1–W73. (The TRIPOD+AI authors still point to it for background and examples.)",
         ])
 
     # ── Methods Section ──────────────────────────────────────────────────────
@@ -5542,7 +5559,7 @@ The app generates a flow diagram showing how data moved through the pipeline:
 how many observations were in the original dataset, how many were excluded (and why),
 how many ended up in training vs. test sets, and how many were used for each analysis.
 This is modeled on the CONSORT flow diagram used in randomized controlled trials.
-TRIPOD asks you to report the flow of participants, and a diagram is the usual way.
+TRIPOD+AI asks you to report the flow of participants (item 20a), and a diagram is the usual way.
 """)
 
         app_connection(
@@ -5550,7 +5567,7 @@ TRIPOD asks you to report the flow of participants, and a diagram is the usual w
             "and predictions, the plots, a LaTeX version, and a manifest that records software "
             "versions, seeds and a hash of the data. It can also hold the fitted models and "
             "pipelines as joblib files; those load only with matching library versions, and, "
-            "like any pickle, should be opened only from a trusted source. The TRIPOD checklist "
+            "like any pickle, should be opened only from a trusted source. The TRIPOD+AI checklist "
             "downloads separately, the flow diagram is generated in its own panel, and the "
             "session itself is saved from the sidebar."
         )
@@ -5574,15 +5591,17 @@ CHAPTER_RENDERERS = {
 CHAPTER_RENDERERS[chapter]()
 
 # ── Technical FAQ ────────────────────────────────────────────────────────────
-# Shown under every chapter, so a link to one of its anchors always lands. The
-# first entry is the hard limits, rendered from the bundle the Upload & Audit
-# card reads; the card's "Where these limits come from" opens it.
-from utils.hard_limit_card import (TECHNICAL_FAQ_ANCHOR,
-                                   render_hard_limit_sources_section)
+# Shown under every chapter, so a link to one of its anchors always lands. Every
+# entry comes from the registry in ml/technical_faq; the first is the hard
+# limits, rendered from the bundle the Upload & Audit card reads, whose "Where
+# these limits come from" link opens it. Other pages link here with
+# utils.faq_links.render_faq_link.
+from utils.faq_links import TECHNICAL_FAQ_ANCHOR
+from utils.technical_faq_ui import render_technical_faq
 
 st.markdown("---")
 st.header("Technical FAQ", anchor=TECHNICAL_FAQ_ANCHOR)
-render_hard_limit_sources_section()
+render_technical_faq()
 
 # ── Footer ───────────────────────────────────────────────────────────────────
 st.markdown("---")

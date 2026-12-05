@@ -286,8 +286,9 @@ def plausibility_check(
             manuscript_text=manuscript,
             affected_features=list(out_of_range),
             relevant_pages=["01_Upload_and_Audit", "10_Report_Export"],
-            # Explicit: the category default for data_quality is TRIPOD 9
+            # Explicit: the category default for data_quality is TRIPOD+AI 11
             # (missing data), and a units check does not satisfy that item.
+            # A declaration only; `ml.tripod_ai` reads 9b from the predictor list.
             tripod_keys=["predictors_defined"],
             # model_scope omitted -> implausible values affect every model family.
             metadata={
@@ -1859,9 +1860,13 @@ def quick_probe_baselines(
     if grouped:
         probe_frame[entity_col] = df.loc[valid_mask, entity_col]
 
+    # The event the researcher named on Upload & Audit, so the probe's F1 is
+    # about the same class as Train & Compare's.
+    _dc = session_state.get('data_config') if hasattr(session_state, 'get') else None
     spec = SplitSpec(train_size=0.70, val_size=0.10, test_size=0.20,
                      random_state=42, use_group_split=grouped,
-                     entity_id_col=entity_col if grouped else None)
+                     entity_id_col=entity_col if grouped else None,
+                     event_class=getattr(_dc, 'event_class', None))
     try:
         split = make_split(probe_frame, list(X.columns), target,
                            signals.task_type_final or 'regression', spec)

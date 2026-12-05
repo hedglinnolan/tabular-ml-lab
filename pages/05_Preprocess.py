@@ -564,18 +564,18 @@ if use_smart_defaults:
 
     st.caption("These defaults are applied to every model you train. Model-specific adjustments (e.g., enabling scaling for SVM) are handled automatically.")
 
-# Interpretability preference (both modes)
-_imode_opts = ["high", "balanced", "performance"]
-_imode_stored = st.session_state.get("interpretability_mode", "balanced")
-_imode_idx = _imode_opts.index(_imode_stored) if _imode_stored in _imode_opts else 1
-interpretability_mode = st.selectbox(
-    "Interpretability preference",
-    _imode_opts,
-    index=_imode_idx,
-    key="interpretability_mode",
-    format_func=lambda x: {"high": "🔍 High (simple pipelines, no PCA/KMeans)", "balanced": "⚖️ Balanced (recommended)", "performance": "🚀 Performance (all transforms allowed)"}[x],
-    help="Controls whether advanced transforms (PCA, KMeans, log) are allowed. High keeps pipelines simple and explainable.",
-)
+# What each optional transform does to a model's explanation. There used to be
+# an "Interpretability preference" here; only its "High" level did anything,
+# and all it did was switch these transforms off. They are off unless chosen,
+# so the note sits at the control instead (owner decision, Dec 2026).
+_MEANING_NOTE = {
+    "power": ("Coefficients and importances will then refer to the transformed values, "
+              "not the variables on the scale you measured them."),
+    "pca": ("Coefficients and importances will then refer to the PCA components, not "
+            "the variables you measured."),
+    "kmeans": ("Coefficients and importances for the added cluster features refer to "
+               "distances to cluster centers, not to a variable you measured."),
+}
 
 # `AUDIT-013`. Every scaling decision on this page now comes from
 # `ml.pipeline.scaling_from_recipe`, which asks `turbotab.recipes.resolve` —
@@ -631,39 +631,14 @@ if use_smart_defaults:
     for _dep_mk, _dep in sorted(_recipe_scale_departures.items()):
         st.warning(f"**{_dep_mk.upper()}** — {_dep}", icon="⚠️")
 
-def _interpretability_guidance(
-    profile: Optional[Any],
-    insights: List[Dict],
-    eda_results: Dict,
-    selected: List[str],
-    registry: Dict,
-) -> List[str]:
-    bullets = []
-    pn = getattr(profile, "p_n_ratio", 0) if profile else 0
-    has_collinearity = any("collinearity" in str(k).lower() or "multicollinearity" in str(k).lower() for k in (eda_results or {}))
-    has_outliers = bool(profile and profile.features_with_outliers)
-    linear = [m for m in selected if m in ["ridge", "lasso", "elasticnet", "glm", "logreg"]]
-    trees = [m for m in selected if m in ["rf", "extratrees_reg", "extratrees_clf", "histgb_reg", "histgb_clf", "xgb_reg", "xgb_clf", "lgbm_reg", "lgbm_clf"]]
-    nn_only = selected and all(m == "nn" for m in selected)
-    if pn > 0.3 and linear:
-        bullets.append(f"High feature-to-sample ratio ({pn:.2f}) and linear models → **performance** can help accuracy; **high** keeps pipelines simple for stakeholders.")
-    if has_collinearity and linear:
-        bullets.append("Collinearity detected and linear models → **balanced** or **performance**; consider PCA or regularization.")
-    if has_outliers and (linear or selected and "nn" in selected):
-        bullets.append("Outliers present → **performance** (e.g. robust scaling) or **balanced**; **high** avoids extra transforms.")
-    if trees and not linear and not (selected and "nn" in selected):
-        bullets.append("Mostly tree models → interpretability preference mainly affects optional preprocessing (log, PCA, KMeans); **balanced** is a reasonable default.")
-    if nn_only:
-        bullets.append("Neural network only → interpretability affects only preprocessing; use **performance** if you care more about accuracy than explainability.")
-    if not bullets:
-        bullets.append("**Balanced** is a reasonable default. Use **high** when you need simple, explainable pipelines; **performance** when accuracy matters most.")
-    return bullets[:4]
-
-_guidance = _interpretability_guidance(profile, [], eda_results or {}, selected_models, registry_prep)
-if _guidance:
-    st.caption("**Interpretability guidance:**")
-    for _g in _guidance:
-        st.caption(f"• {_g}")
+    _auto_power = [m for m in (selected_models or [])
+                   if st.session_state.get(f"preprocess_{m}_numeric_power_transform") == "yeo-johnson"]
+    if _auto_power:
+        st.caption(
+            f"ℹ️ Smart Defaults apply a Yeo-Johnson power transform for "
+            f"{', '.join(m.upper() for m in _auto_power)}, because EDA found skewed "
+            f"features. {_MEANING_NOTE['power']}"
+        )
 
 _config_keys = ["default"] if not selected_models else selected_models
 
@@ -790,6 +765,8 @@ else:
                 help="Power transforms make skewed features more Gaussian, which helps linear models and neural nets.",
             )
             st.caption(f"ℹ️ {_transform_help.get(_sel_transform, '')}")
+            if _sel_transform != "none":
+                st.caption(f"ℹ️ {_MEANING_NOTE['power']}")
             # Map back to old log_transform key for pipeline compatibility
             st.session_state[f"preprocess_{_mk}_numeric_log_transform"] = (_sel_transform == "log1p")
 
@@ -913,11 +890,7 @@ else:
                 help="Replaces original features with principal components (PC1, PC2, …). Eliminates multicollinearity but DESTROYS feature interpretability.",
             )
             if _up:
-                st.warning(
-                    "⚠️ **Interpretability impact:** After PCA, you can no longer say 'BMI was the strongest predictor.' "
-                    "SHAP values will refer to PC1, PC2, etc. Use only when: (1) severe multicollinearity, "
-                    "(2) features >> samples, or (3) black-box model where only prediction accuracy matters."
-                )
+                st.caption(f"ℹ️ {_MEANING_NOTE['pca']}")
                 if _eda_collinearity:
                     st.info("✅ Collinearity was detected in EDA — PCA may be justified here.")
                 if _eda_high_pn:
@@ -957,10 +930,9 @@ else:
                 st.warning(
                     "⚠️ **Experimental feature.** Adds derived columns (distance to each KMeans centroid) "
                     "**alongside** your existing predictors, which are kept. "
-                    "Increases feature count. Makes SHAP/coefficient interpretation harder — "
-                    "'distance to cluster 3' is not meaningful to domain experts. "
                     "Most useful for neural nets or when you suspect latent subgroups in your data."
                 )
+                st.caption(f"ℹ️ {_MEANING_NOTE['kmeans']}")
                 st.number_input("Number of clusters", 2, 20, int(_cfg(_mk, "kmeans_n_clusters", 5)), key=f"preprocess_{_mk}_kmeans_n_clusters")
                 st.checkbox("Add distance features", value=bool(_cfg(_mk, "kmeans_add_distances", True)), key=f"preprocess_{_mk}_kmeans_distances")
                 st.checkbox("Add one-hot cluster labels", value=bool(_cfg(_mk, "kmeans_add_onehot", False)), key=f"preprocess_{_mk}_kmeans_onehot")
@@ -1055,22 +1027,6 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                 numeric_features, unit_config["conversion_factors"],
                 unit_clear=unit_config.get("unit_clear"),
                 unit_candidates=unit_config.get("unit_candidates")) if (unit_config and any_plaus) else None
-
-            def apply_interpretability_overrides(c: Dict[str, Any], imode: str) -> List[str]:
-                notes = []
-                if imode != "high":
-                    return notes
-                if c.get("numeric_log_transform") or c.get("numeric_power_transform", "none") != "none":
-                    c["numeric_log_transform"] = False
-                    c["numeric_power_transform"] = "none"
-                    notes.append("Disabled power transform to preserve interpretability.")
-                if c.get("use_pca"):
-                    c["use_pca"] = False
-                    notes.append("Disabled PCA for interpretability.")
-                if c.get("use_kmeans_features"):
-                    c["use_kmeans_features"] = False
-                    notes.append("Disabled KMeans features for interpretability.")
-                return notes
 
             def apply_model_requirements(c: Dict[str, Any], model_key: str) -> List[str]:
                 """`AUDIT-013`: the recipe table decides, and the note says so.
@@ -1189,7 +1145,6 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
             # left alone for classification, where it resolves binary vs
             # multiclass correctly and task_type_final cannot.
             _te_target_type = "continuous" if task_type_final == "regression" else "auto"
-            imode = st.session_state.get("interpretability_mode", "balanced")
 
             for model_key in model_keys:
                 ot = _get(model_key, "numeric_outlier_treatment", "none")
@@ -1227,7 +1182,6 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     "unit_harmonization": use_unit,
                     "plausibility_gating": use_plaus,
                     "plausibility_mode": _get(model_key, "plausibility_mode", "clip"),
-                    "interpretability_mode": imode,
                 }
                 if unit_config:
                     model_config["unit_harmonization_config"] = unit_config
@@ -1235,7 +1189,6 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                     model_config["plausibility_bounds"] = plausibility_bounds
 
                 override_notes = []
-                override_notes.extend(apply_interpretability_overrides(model_config, imode))
                 override_notes.extend(apply_model_requirements(model_config, model_key))
 
                 uf = unit_config["conversion_factors"] if unit_config and use_unit else None
@@ -1441,8 +1394,6 @@ if st.button("🔨 Build Pipelines", type="primary", key="preprocess_build_butto
                         parts.append(f"scaling {scaling}; the recipe table does not require scaling here.")
                     else:
                         parts.append("no scaling; the recipe table does not require it here.")
-                if any("interpretability" in str(o).lower() for o in ov):
-                    parts.append("Interpretability overrides applied (e.g. PCA/KMeans disabled).")
                 if high_card and cfg.get("categorical_encoding") == "onehot":
                     parts.append("High cardinality in EDA; one-hot may inflate feature count — consider alternatives.")
                 model_check_bullets.append(" ".join(parts))
