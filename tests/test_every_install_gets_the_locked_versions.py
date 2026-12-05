@@ -137,6 +137,24 @@ def _read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("rel,names", [
+    ("setup.sh", ("macos-arm64", "macos-x86_64", "linux-x86_64")),
+    ("setup.ps1", ("windows-x86_64",)),
+])
+def test_the_setup_scripts_install_the_lock(rel, names):
+    text = _read(rel)
+    for name in names:
+        assert f"requirements-{name}.txt" in text, (rel, name)
+    assert "--constraint" in text, rel
+
+
+def test_ci_installs_the_linux_lock_and_keys_its_cache_on_it():
+    ci = _read(".github/workflows/ci.yml")
+    assert "pip install -r locks/requirements-linux-x86_64.txt" in ci
+    assert "hashFiles('locks/requirements-linux-x86_64.txt')" in ci
+    assert "pip install -r requirements.txt" not in ci
+
+
 def test_the_release_bundle_keeps_the_locks():
     """release.yml zips the repo minus a list of excludes; locks/ must survive it."""
     release = _read(".github/workflows/release.yml")
